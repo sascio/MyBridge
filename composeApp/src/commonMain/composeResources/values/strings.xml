@@ -615,6 +615,8 @@
     <string name="compose_settings_page_debrid">Connected Services</string>
     <string name="compose_settings_page_homescreen">Home Layout</string>
     <string name="compose_settings_page_integrations">Integrations</string>
+    <string name="compose_settings_page_integration_credentials">Integration credentials</string>
+    <string name="settings_integrations_credentials_description">Client IDs and API keys for Trakt, Simkl, MDBList, AniList and WeTrakr, plus a connection test</string>
     <string name="compose_settings_page_licenses_attributions">Licenses &amp; Attribution</string>
     <string name="compose_settings_page_live_tv">Live TV</string>
     <string name="compose_settings_page_mdblist_ratings">MDBList Ratings</string>
@@ -2247,6 +2249,7 @@
     <string name="trakt_library_load_failed">Failed to load Trakt library</string>
     <string name="trakt_list_fallback_title">List %1$d</string>
     <string name="trakt_missing_auth_code">Trakt did not return an authorization code</string>
+    <string name="trakt_missing_code_verifier">Trakt sign-in could not be completed on this device. Start the sign-in again from Settings.</string>
     <string name="trakt_missing_credentials">Trakt is not configured in this build</string>
     <string name="trakt_progress_load_failed">Failed to load Trakt progress</string>
     <string name="trakt_public_list">Trakt public list</string>

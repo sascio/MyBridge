@@ -855,7 +855,9 @@ private fun MobileSettingsScreen(
                     onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                     onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                     onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                    onCredentialsClick = { onPageChange(SettingsPage.IntegrationCredentials) },
                 )
+                SettingsPage.IntegrationCredentials -> integrationCredentialsContent(isTablet = false)
                 SettingsPage.Debrid -> debridSettingsContent(
                     isTablet = false,
                     settings = debridSettings,
@@ -1320,7 +1322,9 @@ private fun TabletSettingsScreen(
                         onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                         onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                         onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                        onCredentialsClick = { onPageChange(SettingsPage.IntegrationCredentials) },
                     )
+                    SettingsPage.IntegrationCredentials -> integrationCredentialsContent(isTablet = true)
                     SettingsPage.Debrid -> debridSettingsContent(
                         isTablet = true,
                         settings = debridSettings,

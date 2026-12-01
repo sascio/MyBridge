@@ -1,6 +1,8 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.build.TrackingClientOverrides
+import com.nuvio.app.core.credentials.CredentialKey
+import com.nuvio.app.core.credentials.IntegrationCredentials
 
 object AniListConfig {
     /**
@@ -20,7 +22,13 @@ object AniListConfig {
      * implicit-token grant or the token handling below.
      */
     val CLIENT_ID: String =
-        TrackingClientOverrides.ANILIST_CLIENT_ID.ifBlank { DEFAULT_CLIENT_ID }
+        IntegrationCredentials.value(CredentialKey.ANILIST_CLIENT_ID)
+            .ifBlank { TrackingClientOverrides.ANILIST_CLIENT_ID }
+            .ifBlank { DEFAULT_CLIENT_ID }
+
+    /** True when a build-time or on-device client id replaced the compiled-in default. */
+    val isOverridden: Boolean
+        get() = CLIENT_ID != DEFAULT_CLIENT_ID
 
     const val REDIRECT_URI = "nuvio://auth/anilist"
     const val AUTHORIZE_URL = "https://anilist.co/api/v2/oauth/authorize"

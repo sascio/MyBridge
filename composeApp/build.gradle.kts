@@ -60,6 +60,12 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     abstract val traktRedirectUri: Property<String>
 
     @get:Input
+    abstract val wetrakrApiKey: Property<String>
+
+    @get:Input
+    abstract val mdblistApiKey: Property<String>
+
+    @get:Input
     abstract val simklClientId: Property<String>
 
     @get:Input
@@ -186,10 +192,34 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.trakt
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective Trakt credentials.
+                | *
+                | * [BUILD_CLIENT_ID] / [BUILD_CLIENT_SECRET] / [BUILD_REDIRECT_URI] are what
+                | * the release build compiled in. The public values below prefer a
+                | * credential the user entered in Settings on this device, because a user
+                | * who types one is deliberately replacing the compiled-in registration.
+                | * See IntegrationCredentials for the precedence rules.
+                | */
                 |object TraktConfig {
-                |    const val CLIENT_ID = "${traktClientId.asKotlinLiteral()}"
-                |    const val CLIENT_SECRET = "${traktClientSecret.asKotlinLiteral()}"
-                |    const val REDIRECT_URI = "${traktRedirectUri.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${traktClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_SECRET = "${traktClientSecret.asKotlinLiteral()}"
+                |    const val BUILD_REDIRECT_URI = "${traktRedirectUri.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_CLIENT_ID)
+                |
+                |    /** Optional: only applications registered before 2026-10-01 have one. */
+                |    val CLIENT_SECRET: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_CLIENT_SECRET)
+                |
+                |    val REDIRECT_URI: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_REDIRECT_URI)
+                |            .ifBlank { BUILD_REDIRECT_URI }
+                |            .ifBlank { "nuvio://auth/trakt" }
                 |}
                 """.trimMargin()
             )
@@ -201,10 +231,20 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.simkl
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective Simkl credentials. [BUILD_CLIENT_ID] is the compiled-in value;
+                | * [CLIENT_ID] additionally honours a value entered in Settings.
+                | */
                 |object SimklConfig {
-                |    const val CLIENT_ID = "${simklClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${simklClientId.asKotlinLiteral()}"
                 |    const val REDIRECT_URI = "${simklRedirectUri.asKotlinLiteral()}"
                 |    const val APP_NAME = "${simklAppName.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.SIMKL_CLIENT_ID)
                 |}
                 """.trimMargin()
             )
@@ -216,8 +256,24 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.mdblist
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective MDBList credentials.
+                | *
+                | * [BUILD_CLIENT_ID] is the OAuth device-flow client id compiled into the build
+                | * (public: there is no client secret). [API_KEY] is the optional personal API
+                | * key used for rating lookups; it is never required for the OAuth sign-in.
+                | */
                 |object MdbListConfig {
-                |    const val CLIENT_ID = "${mdblistClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${mdblistClientId.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.MDBLIST_CLIENT_ID)
+                |
+                |    val API_KEY: String
+                |        get() = IntegrationCredentials.value(CredentialKey.MDBLIST_API_KEY)
                 |}
                 """.trimMargin()
             )
@@ -305,6 +361,54 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
+        // Single source of truth for the developer credentials that can be
+        // supplied at build time. Settings and the OAuth clients resolve
+        // credentials through IntegrationCredentials, which reads this map, so a
+        // newly added key only has to be wired here once.
+        //
+        // This map is also exported as an environment variable for the Android
+        // instrumentation tests (see the instrumentation gradle config), and the
+        // on-device Test button writes it out so the running app can prove which
+        // values the build actually carries. Only the value the build already
+        // compiled in is exported; nothing is invented.
+        val credentialEntries = listOf(
+            "TRAKT_CLIENT_ID" to traktClientId.get(),
+            "TRAKT_CLIENT_SECRET" to traktClientSecret.get(),
+            "TRAKT_REDIRECT_URI" to traktRedirectUri.get(),
+            "SIMKL_CLIENT_ID" to simklClientId.get(),
+            "MDBLIST_CLIENT_ID" to mdblistClientId.get(),
+            "MDBLIST_API_KEY" to mdblistApiKey.get(),
+            "ANILIST_CLIENT_ID" to anilistClientId.get(),
+            "WETRAKR_CLIENT_ID" to wetrakrClientId.get(),
+            "WETRAKR_API_KEY" to wetrakrApiKey.get(),
+        )
+        outDir.resolve("com/nuvio/app/core/build").apply {
+            mkdirs()
+            resolve("IntegrationCredentialBuildConfig.kt").writeText(
+                """
+                |package com.nuvio.app.core.build
+                |
+                |/**
+                | * Developer credentials compiled into this build from
+                | * local.properties / environment / -P properties.
+                | *
+                | * Generated by the generateRuntimeConfigs Gradle task. Values are
+                | * already present in the binary by definition, so this file adds no
+                | * exposure: it only lets Settings show which credentials the build
+                | * carries, and lets a value typed on the device take precedence.
+                | */
+                |object IntegrationCredentialBuildConfig {
+                |    val values: Map<String, String> = mapOf(
+                ${credentialEntries.joinToString("\n") { (name, value) -> "        \"$name\" to \"${value.asKotlinLiteral()}\"," }}
+                |    )
+                |
+                |    /** Non-blank names only: presence, never values. */
+                |    val configuredNames: Set<String> = values.filterValues { it.isNotBlank() }.keys
+                |}
+                """.trimMargin()
+            )
+        }
+
         outDir.resolve("com/nuvio/app/core/build").apply {
             mkdirs()
             resolve("AppVersionConfig.kt").writeText(
@@ -353,7 +457,10 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 // Overrides only; false means the compiled-in client id is used and
                 // is the expected state for a stock build.
                 "ANILIST_CLIENT_ID override=${anilistClientId.get().isNotBlank()} " +
-                "WETRAKR_CLIENT_ID override=${wetrakrClientId.get().isNotBlank()}"
+                "WETRAKR_CLIENT_ID override=${wetrakrClientId.get().isNotBlank()} " +
+                // Presence only. These two are optional extras; false is valid.
+                "WETRAKR_API_KEY present=${wetrakrApiKey.get().isNotBlank()} " +
+                "MDBLIST_API_KEY present=${mdblistApiKey.get().isNotBlank()}"
         )
     }
 }
@@ -639,6 +746,11 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     // default", and normalisation already maps blank to "".
     anilistClientId.set(runtimeConfigValue("ANILIST_CLIENT_ID"))
     wetrakrClientId.set(runtimeConfigValue("WETRAKR_CLIENT_ID"))
+    // Optional API keys that only unlock extra read-only functionality:
+    // WeTrakr's wetrakr-api-key header and MDBList's rating lookups. Both are
+    // non-required: a blank value leaves the integration working via OAuth.
+    wetrakrApiKey.set(runtimeConfigValue("WETRAKR_API_KEY"))
+    mdblistApiKey.set(runtimeConfigValue("MDBLIST_API_KEY"))
 
     // GIF search proxy base URL. Non-secret, so it may come from local.properties, an
     // environment variable, or a -P property like other NUVIO_* values.
