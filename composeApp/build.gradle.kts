@@ -128,13 +128,15 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
      * Without this, a value containing a quote, backslash or `$` produces a generated
      * file that either fails to compile or silently truncates the credential.
      */
-    private fun Property<String>.asKotlinLiteral(): String =
-        get()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("$", "\${'$'}")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
+    private fun Property<String>.asKotlinLiteral(): String = get().asKotlinLiteral()
+
+    /** Escapes an already-resolved value for a generated Kotlin string literal. */
+    private fun String.asKotlinLiteral(): String = this
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("$", "\${'$'}")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
 
     // From NuvioMobile-Enhanced: personal TMDB API key override (TmdbSettingsRepository
     // falls back to this build-time key when the user has not set their own).

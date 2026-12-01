@@ -24,8 +24,20 @@ import telegram_ledger as ledger
 import telegram_state as state
 
 TOKEN = "123456789:fake-bot-token-for-offline-tests"
-NOW = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
-CUTOFF = "2026-12-01T04:00:00Z"
+
+
+def _stamp(moment: dt.datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# The reviewed cutoff must be in the future, so anchoring these values to a fixed
+# calendar date made the suite start failing once that date passed. Anchor them to
+# the real clock instead; the relative offsets are what the assertions test.
+NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+CUTOFF = _stamp(NOW + dt.timedelta(days=2))
+PAST_CUTOFF = _stamp(NOW - dt.timedelta(days=1))
+LATER_CUTOFF = _stamp(NOW + dt.timedelta(days=2, hours=1))
+FUTURE_PUBLISHED_AT = _stamp(NOW + dt.timedelta(days=30))
 PRIVATE_TAG = "draft-tag-not-for-public-state"
 PRIVATE_ID = 991234567
 
@@ -103,11 +115,11 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ledger.LedgerError):
             snapshot(releases=releases[1:])  # omit a known published identity
         with self.assertRaises(cutover.CutoverError):
-            snapshot(cutoff="2026-12-01T00:30:00Z")
+            snapshot(cutoff=PAST_CUTOFF)
         with self.assertRaises(cutover.CutoverError):
             snapshot(legacy={"schema": 1, "releases": [{"release_id": 123, "tag_name": "old"}]})
         invalid = copy.deepcopy(releases)
-        invalid[0]["published_at"] = "2027-01-01T00:00:00Z"
+        invalid[0]["published_at"] = FUTURE_PUBLISHED_AT
         with self.assertRaises(cutover.CutoverError):
             snapshot(releases=invalid)
 
@@ -116,7 +128,7 @@ class SnapshotTests(unittest.TestCase):
         releases, refs = fixtures()
         refs.append({"ref": "refs/tags/new-public-tag", "object": {"type": "commit", "sha": "c" * 40}})
         self.assertNotEqual(ledger.digest(original), ledger.digest(snapshot(refs=refs)))
-        self.assertNotEqual(ledger.digest(original), ledger.digest(snapshot(cutoff="2026-12-01T05:00:00Z")))
+        self.assertNotEqual(ledger.digest(original), ledger.digest(snapshot(cutoff=LATER_CUTOFF)))
         releases[-1]["id"] += 1
         self.assertNotEqual(ledger.digest(original), ledger.digest(snapshot(releases=releases)))
         _, moved_refs = fixtures()

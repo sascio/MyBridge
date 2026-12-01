@@ -15,7 +15,7 @@ import platform.Security.*
  *
  * One Keychain item per credential (`kSecClassGenericPassword`), service
  * `com.nuvio.media.integration-credentials`, account = the credential's stable
- * storage id. Items are `kSecAttrAccessibleAfterFirstUnlock`, so playback and
+ * storage id. Items are `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so playback and
  * sync keep working after a reboot before the device is first unlocked, while
  * the values still never reach an unencrypted disk.
  *
@@ -53,7 +53,7 @@ internal actual object IntegrationCredentialStorage {
             val attributes = dictionary()
             try {
                 CFDictionarySetValue(attributes, kSecValueData, data)
-                CFDictionarySetValue(attributes, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock)
+                CFDictionarySetValue(attributes, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
                 val updated = SecItemUpdate(query, attributes)
                 if (updated == errSecItemNotFound) {
                     val inserted = dictionary()
@@ -62,7 +62,7 @@ internal actual object IntegrationCredentialStorage {
                         CFDictionarySetValue(inserted, kSecAttrService, service())
                         account(key)?.let { CFDictionarySetValue(inserted, kSecAttrAccount, it) }
                         CFDictionarySetValue(inserted, kSecValueData, data)
-                        CFDictionarySetValue(inserted, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlock)
+                        CFDictionarySetValue(inserted, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
                         val status = SecItemAdd(inserted, null)
                         check(status == errSecSuccess) { "Unable to save an integration credential (OSStatus $status)" }
                     } finally {

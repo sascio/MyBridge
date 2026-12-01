@@ -12,6 +12,15 @@ import zipfile
 SCRIPT = Path(__file__).resolve().parents[1] / 'audit-preflight-assets.sh'
 CERT = '5da621d8e6f5c4ffb7396de3fbf686f3bf61bcec71cccffba9bbbbdef56285fc'
 
+
+def expected_identity():
+    """The version the audit should accept, read from the tree it ships with."""
+    props = Path(__file__).resolve().parents[2] / 'streambridge.version.properties'
+    values = dict(line.split('=', 1) for line in props.read_text(encoding='utf-8').splitlines()
+                  if '=' in line and not line.startswith('#'))
+    return values['STREAMBRIDGE_VERSION_NAME'].strip(), values['STREAMBRIDGE_VERSION_CODE'].strip()
+
+
 class PreflightAssetsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -27,17 +36,21 @@ class PreflightAssetsTest(unittest.TestCase):
             lines.append(f'{hashlib.sha256(data).hexdigest()}  {path.relative_to(self.android)}')
         (self.android / 'checksums.sha256').write_text('\n'.join(lines) + '\n')
         self.ios = self.root / 'ios'; self.ios.mkdir()
-        self.ipa = self.ios / 'StreamBridge-0.1.21-iOS-unsigned.ipa'
+        self.version, self.code = expected_identity()
+        self.ipa = self.ios / f'StreamBridge-{self.version}-iOS-unsigned.ipa'
         self.write_ipa()
         tools = self.root / 'sdk/build-tools/35.0.0'; tools.mkdir(parents=True)
-        (tools / 'aapt').write_text("#!/bin/sh\necho \"package: name='com.streambridge.app' versionCode='121' versionName='0.1.21'\"\n")
+        (tools / 'aapt').write_text(
+            "#!/bin/sh\necho \"package: name='com.streambridge.app' "
+            f"versionCode='{self.code}' versionName='{self.version}'\"\n")
         (tools / 'apksigner').write_text(f'#!/bin/sh\necho "Signer #1 certificate SHA-256 digest: {CERT}"\n')
         for tool in tools.iterdir(): tool.chmod(0o755)
 
-    def write_ipa(self, version='0.1.21', signed=False):
+    def write_ipa(self, version=None, signed=False):
+        version = version or self.version
         with zipfile.ZipFile(self.ipa, 'w') as z:
             z.writestr('Payload/StreamBridge.app/Info.plist', plistlib.dumps({
-                'CFBundleIdentifier': 'com.streambridge.app', 'CFBundleShortVersionString': version, 'CFBundleVersion': '121'}))
+                'CFBundleIdentifier': 'com.streambridge.app', 'CFBundleShortVersionString': version, 'CFBundleVersion': self.code}))
             if signed: z.writestr('Payload/StreamBridge.app/_CodeSignature/CodeResources', b'signed')
 
     def audit(self):

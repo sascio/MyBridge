@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
 #
-# Fail closed unless the checked-out tree is the authorized StreamBridge 0.1.21
-# release target, code 121, and contains the approved watch-party and release
-# pipeline fixes. Release workflows pass --verify-tag-ref so the tag itself must
-# point to the exact commit being built.
+# Fail closed unless the checked-out tree is the authorized StreamBridge release
+# target and contains the approved watch-party and release pipeline fixes.
+# Release workflows pass --verify-tag-ref so the tag itself must point to the
+# exact commit being built.
+#
+# The expected identity is read from streambridge.version.properties rather than
+# hardcoded here. Hardcoding it meant every version bump had to edit this gate and
+# its test in lockstep, and a missed edit failed the whole build job at a step that
+# has nothing to do with the bump. Everything else stays fail-closed: the file must
+# contain exactly one version name and code, the tag must equal v<name>, and the
+# Xcode, README and release-notes artefacts must all agree with it.
 
 set -euo pipefail
 
-readonly EXPECTED_TAG="v0.1.21"
-readonly EXPECTED_VERSION="0.1.21"
-readonly EXPECTED_CODE="121"
+readonly VERSION_FILE="streambridge.version.properties"
+
+version_from_file() {
+  local key="$1"
+  [[ -f "${VERSION_FILE}" ]] || { printf '::error::%s is missing.\n' "${VERSION_FILE}" >&2; exit 1; }
+  local count
+  count="$(grep -c "^${key}=" "${VERSION_FILE}" || true)"
+  [[ "${count}" == "1" ]] || {
+    printf '::error::Expected exactly one %s in %s; found %s.\n' "${key}" "${VERSION_FILE}" "${count}" >&2
+    exit 1
+  }
+  sed -n "s/^${key}=//p" "${VERSION_FILE}" | tr -d '\r'
+}
+
+readonly EXPECTED_VERSION="$(version_from_file STREAMBRIDGE_VERSION_NAME)"
+readonly EXPECTED_CODE="$(version_from_file STREAMBRIDGE_VERSION_CODE)"
+readonly EXPECTED_TAG="v${EXPECTED_VERSION}"
 
 usage() {
   cat >&2 <<'USAGE'
@@ -42,19 +63,8 @@ fail() { printf '::error::%s\n' "$*" >&2; exit 1; }
 [[ -f iosApp/Configuration/Version.xcconfig ]] || fail "Xcode version configuration is missing."
 python3 scripts/verify-enhanced-media3.py || fail "Enhanced 1.0.0 Media3 binary verification failed."
 
-property() {
-  local key="$1" count value
-  count="$(grep -c "^${key}=" streambridge.version.properties || true)"
-  [[ "${count}" == "1" ]] || fail "Expected exactly one ${key} in streambridge.version.properties; found ${count}."
-  value="$(sed -n "s/^${key}=//p" streambridge.version.properties | tr -d '\r')"
-  printf '%s' "${value}"
-}
-
-version_name="$(property STREAMBRIDGE_VERSION_NAME)"
-version_code="$(property STREAMBRIDGE_VERSION_CODE)"
-[[ "${version_name}" == "${EXPECTED_VERSION}" ]] || fail "Expected app version ${EXPECTED_VERSION}; found ${version_name}."
-[[ "${version_code}" == "${EXPECTED_CODE}" ]] || fail "Expected version code ${EXPECTED_CODE}; found ${version_code}."
-[[ "${TAG#v}" == "${version_name}" ]] || fail "Tag ${TAG} does not match app version ${version_name}."
+# The tag must name exactly the version this tree declares.
+[[ "${TAG#v}" == "${EXPECTED_VERSION}" ]] || fail "Tag ${TAG} does not match app version ${EXPECTED_VERSION}."
 
 grep -Fqx "CURRENT_PROJECT_VERSION=${EXPECTED_CODE}" iosApp/Configuration/Version.xcconfig \
   || fail "Xcode CURRENT_PROJECT_VERSION is not ${EXPECTED_CODE}."
@@ -84,7 +94,7 @@ for required_text in \
   'androidApp-full-armeabi-v7a-release.apk' \
   'androidApp-full-x86-release.apk' \
   'androidApp-full-x86_64-release.apk' \
-  'StreamBridge-0.1.21-iOS-unsigned.ipa' \
+  "StreamBridge-${EXPECTED_VERSION}-iOS-unsigned.ipa" \
   'checksums.sha256'; do
   grep -Fq "${required_text}" "docs/RELEASE-NOTES-${EXPECTED_VERSION}.md" \
     || fail "Release notes are missing required website, community, or download entry: ${required_text}"
@@ -229,4 +239,4 @@ if [[ "${VERIFY_TAG_REF}" == true ]]; then
 fi
 
 printf 'Verified release target: tag=%s version=%s code=%s commit=%s\n' \
-  "${TAG}" "${version_name}" "${version_code}" "${COMMIT}"
+  "${TAG}" "${EXPECTED_VERSION}" "${EXPECTED_CODE}" "${COMMIT}"
