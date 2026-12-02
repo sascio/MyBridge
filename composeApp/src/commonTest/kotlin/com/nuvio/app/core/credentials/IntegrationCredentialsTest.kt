@@ -198,7 +198,13 @@ class IntegrationCredentialsTest {
             ),
         )
         assertTrue(status.credentialsConfigured)
-        assertEquals(2, status.credentials.size)
+        // One entry per credential Trakt accepts: client id, the optional legacy
+        // secret, and the redirect URI.
+        assertEquals(3, status.credentials.size)
+        assertEquals(
+            listOf("trakt_client_id", "trakt_client_secret", "trakt_redirect_uri"),
+            status.credentials.map { it.key.storageId },
+        )
     }
 
     private fun statusFor(

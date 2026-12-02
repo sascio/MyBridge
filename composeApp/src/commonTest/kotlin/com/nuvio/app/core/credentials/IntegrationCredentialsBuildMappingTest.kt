@@ -4,6 +4,7 @@ import com.nuvio.app.core.build.IntegrationCredentialBuildConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -29,17 +30,38 @@ class IntegrationCredentialsBuildMappingTest {
         "WETRAKR_API_KEY",
     )
 
+    /**
+     * The generated map is keyed by `UPPER_SNAKE` build names
+     * (`TRAKT_CLIENT_ID`), while the runtime resolver and storage use the
+     * `lower_snake` storage ids (`trakt_client_id`). `generateRuntimeConfigs` emits
+     * the build form verbatim, so the correspondence is the documented
+     * lowercase() mapping. Asserting it explicitly is what catches a rename on
+     * either side: a generated key with no `CredentialKey` would be dead
+     * configuration, and a credential with no generated key would silently always
+     * be MISSING.
+     */
+    private val generatedStorageIds = generatedKeys.map { it.lowercase() }.toSet()
+
     @Test
     fun theGeneratorEmitsExactlyTheKeysTheResolverReads() {
-        // A key that is stored but never generated is silently always-missing, and a
-        // generated key the resolver does not know is dead configuration. Both are
-        // release bugs, so both directions are asserted.
-        assertEquals(generatedKeys, IntegrationCredentialBuildConfig.values.keys)
-        assertEquals(generatedKeys, CredentialKey.entries.map { it.storageId }.toSet())
+        assertEquals(
+            generatedKeys,
+            IntegrationCredentialBuildConfig.values.keys,
+            "the generator must emit exactly these build keys",
+        )
+        // Every generated key maps to a typed credential the app can resolve.
+        generatedStorageIds.forEach { id ->
+            assertNotNull(CredentialKey.fromStorageId(id), "no CredentialKey for generated id $id")
+        }
+        // The correspondence is one-directional: every generated key must be a real
+        // credential, but not every credential needs a build input.
+        // ANILIST_CLIENT_SECRET is user-entered only, so it has none.
+        assertEquals(
+            generatedStorageIds.size,
+            CredentialKey.entries.count { it.storageId in generatedStorageIds },
+            "every generated id must correspond to exactly one credential",
+        )
     }
-
-    /** Credentials that carry a public, non-secret default, so they are never blank. */
-    private val defaultedKeys = setOf("TRAKT_REDIRECT_URI")
 
     @Test
     fun anUnconfiguredBuildResolvesEveryCredentialAsMissing() {
