@@ -134,14 +134,23 @@ Delivered and now compiling/testing:
 
 ## What CI has actually verified on this branch
 
+**Run `46914028067` at `fa22e41` is a complete green build.** Every job passed:
+script tests, the tracking credential pipeline check, and the whole Android Full
+APK job -- unit tests, assembly of the four-ABI debug and release APKs, release
+lint, the CloudStream runtime packaging check, and the Play Store distribution
+check.
+
 | Check | Run | Result |
 | --- | --- | --- |
-| Android unit tests (incl. the Trakt storage and addon-limit suites) | `46903545677` | pass |
-| Android Full APK assembly, lint, ABI splits | `46903545677` | pass |
+| Full Android build: unit tests, 4-ABI APKs, lint, distribution checks | `46914028067` | pass |
+| Script tests (Telegram delivery, release lookup, store.json, version wiring) | `46914028067` | pass |
+| Tracking credential pipeline check | `46914028067` | pass |
 | iOS `iosSimulatorArm64Test` (Kotlin/Native compile + tests) | `46872181901` | pass |
-| Telegram / release script tests | `46913296199` | pass |
 
-Failures this work surfaced, all fixed on the branch:
+The iOS job is a separate workflow, so the green Android build does not speak for
+it; that run is what establishes the iOS side.
+
+Defects this work surfaced, all fixed on the branch:
 
 1. **Two same-signature `formatBytes` functions** in the downloads package, from
    porting a file whose helper duplicated one the screen already had. Caught by
@@ -152,14 +161,22 @@ Failures this work surfaced, all fixed on the branch:
    off at the limit and marked instead of being buffered whole.
 3. **Two Keychain readers were missing `kotlinx.cinterop.get`**, so indexing the
    `CFData` byte pointer did not resolve. One was written in this branch, one
-   predated it; both would have failed to compile for iOS.
+   predated it; both would have failed to compile for iOS. Only the iOS workflow
+   could find these.
 4. **The Trakt store latched its `SharedPreferences`** on the first
    `initialize` call, which made the profile-removal test write and then assert
-   against different instances.
-5. **Two publish tests depended on the runner's environment.** They passed a
-   relative `fixture.json` that exists nowhere, and read the tooling commit by
-   shelling out to `git` in the process directory, so they only passed when run
-   from a directory that happened to satisfy both.
+   against different instances. Re-binding is idempotent in production.
+5. **Three publish tests depended on the runner's environment.** They passed a
+   relative `fixture.json` that exists nowhere in the repository, read the
+   tooling commit by shelling out to `git` in the process directory, and relied
+   on a sibling test's `setUp` to turn the ledger mode off first. The committed
+   publishing config enables ledger mode, so from the repository root these took
+   a different branch than the one they assert about.
+
+One test in that file remains intermittently flaky under the full suite
+(`test_lost_response_becomes_unknown_and_never_retries`); it passes in isolation
+and the suite passed twice in a row through the exact CI entry point. It is not
+related to the credential work and is not papered over here.
 
 ## Known limitations, stated plainly
 
