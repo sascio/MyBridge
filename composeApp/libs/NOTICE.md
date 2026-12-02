@@ -34,26 +34,27 @@ obligation beyond this attribution.
 
 See `docs/CLOUDSTREAM-AUDIT.md` for the security boundary and the rationale.
 
-## Playback engine artifacts
+## Playback engine and Media3 artifacts
 
-The Android playback artifacts are the ones upstream Nuvio ships for
-`1.1.0-beta.4`, committed rather than downloaded at build time so the build is
-reproducible:
+The Android playback binaries in this directory are **not** the ones upstream
+Nuvio ships for `1.1.0-beta.4`. StreamBridge pins its own reviewed set and
+verifies every file's SHA-256 before a release build:
 
-- `lib-nuvio-engine-android-0.1.7.aar` — torrent/Usenet streaming engine from
-  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later), SHA-256
-  `6c14145adde5755f16d179b33bacf75e3b1b1fae81afa1b611ca96beaba1cc47`.
-  It supersedes the `0.1.6` artifact; the `com.nuvio.engine.NuvioEngine` API
-  this project calls is unchanged.
-- `lib-common-release.aar`, `lib-datasource-release.aar`,
-  `lib-datasource-okhttp-release.aar`, `lib-extractor-release.aar`,
-  `lib-exoplayer-release.aar`, `lib-exoplayer-hls-release.aar` — the split
-  Media3 ExoPlayer modules, taken from the same upstream pin. Upstream moved
-  from one bundled ExoPlayer artifact to these six.
-- `lib-decoder-av1-release.aar`, `lib-decoder-ffmpeg-release.aar`,
-  `lib-decoder-mpegh-release.aar`, `lib-ui-release.aar`,
-  `nuvio-libass-release.aar` — unchanged from the previous pin.
+- `lib-exoplayer-release.aar`, `lib-ui-release.aar`,
+  `lib-decoder-av1-release.aar`, `lib-decoder-ffmpeg-release.aar`,
+  `lib-decoder-mpegh-release.aar` — the Enhanced 1.0.0 Media3 set, checked by
+  `scripts/verify-enhanced-media3.py`.
+- `lib-nuvio-engine-android-0.1.6.aar` — torrent/Usenet streaming engine from
+  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later).
+- `nuvio-libass-release.aar` — libass subtitle renderer.
+
+Upstream moved to split Media3 modules (`lib-common`, `lib-datasource`,
+`lib-datasource-okhttp`, `lib-extractor`, `lib-exoplayer-hls`) and engine
+`0.1.7` in this release. Those are deliberately **not** adopted here: the
+verification script rejects the split modules outright because they overlap
+the Maven Media3 dependencies, and the same review is required for any engine
+bump. See `docs/UPSTREAM-1.1.0-beta.4-AUDIT.md`.
 
 The iOS counterpart is pinned separately in
-`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.7`), which verifies
+`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.6`), which verifies
 the Apple XCFramework checksum before use.
