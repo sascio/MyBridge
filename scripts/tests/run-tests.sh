@@ -33,6 +33,18 @@ run() {
   fi
 }
 
+# Checks that parse workflow YAML need PyYAML, which CI installs and a bare
+# checkout may not have. Skipping them is honest: a missing module is not a
+# regression in the tree.
+run_with_yaml() {
+  local label="$1"; shift
+  if ! python3 -c "import yaml" 2>/dev/null; then
+    printf '  skip %s (PyYAML is not installed)\n' "${label}"
+    return
+  fi
+  run "${label}" "$@"
+}
+
 section "Release lookup"
 if ! "${SCRIPT_DIR}/release-lookup-test.sh"; then
   failures=$((failures + 1))
@@ -87,24 +99,34 @@ if ! python3 "${SCRIPT_DIR}/telegram-cutover-test.py"; then
   failures=$((failures + 1))
 fi
 # Automatic bootstrap, session locking and polling use only local Git and fakes.
-if ! python3 "${SCRIPT_DIR}/telegram-auto-test.py"; then
-  failures=$((failures + 1))
+# The publish path renders HTML entities through telethon, so the upload cases
+# need it even though the RPCs themselves are fakes.
+if python3 -c "import telethon" 2>/dev/null; then
+  if ! python3 "${SCRIPT_DIR}/telegram-auto-test.py"; then
+    failures=$((failures + 1))
+  fi
+else
+  printf '  skip Telegram publish pipeline (Telethon is not installed)\n'
 fi
 # Exact tag resolution and confirmed-response reconciliation use fake GitHub data only.
 if ! python3 "${SCRIPT_DIR}/telegram-identity-test.py"; then
   failures=$((failures + 1))
 fi
-if ! python3 "${SCRIPT_DIR}/telegram-reconcile-test.py"; then
-  failures=$((failures + 1))
+if python3 -c "import yaml" 2>/dev/null; then
+  if ! python3 "${SCRIPT_DIR}/telegram-reconcile-test.py"; then
+    failures=$((failures + 1))
+  fi
+else
+  printf '  skip Telegram confirmed-response reconciliation (PyYAML is not installed)\n'
 fi
 
 section "Release workflows"
-run "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
+run_with_yaml "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py
 run "iOS production signing and provisioning" python3 scripts/tests/ios-signing-test.py
 run "Unsigned iOS release verification" python3 scripts/tests/unsigned-ipa-test.py
 
-run "iOS IPA and simulator tests share one prepared dependency artifact" \
+run_with_yaml "iOS IPA and simulator tests share one prepared dependency artifact" \
   python3 - <<'PY'
 import yaml
 release = yaml.safe_load(open(".github/workflows/ios-release.yml", encoding="utf-8"))
