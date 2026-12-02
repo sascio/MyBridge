@@ -2,6 +2,7 @@ package com.nuvio.app.features.trakt
 
 import com.nuvio.app.core.storage.ProfileScopedKey
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.get
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
