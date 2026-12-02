@@ -908,6 +908,9 @@ kotlin {
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                // Bounded-time matching for user-written Usenet sorting rules; RE2J
+                // rejects lookaround and backreferences, so a rule cannot run unbounded.
+                implementation("com.google.re2j:re2j:1.8")
                 implementation("com.google.code.gson:gson:2.11.0")
                 // libass atlas renderer, built from NuvioMedia/nuvio-libass. Replaces the
                 // peerless2012 artifacts upstream used up to 0.6.3; see docs/UPSTREAM.md.
