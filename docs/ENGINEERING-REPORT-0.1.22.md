@@ -164,7 +164,12 @@ Delivered and now compiling/testing:
   Usenet stream-ranking profiles. Everything else the 1.1.0-beta.4 audit lists is
   still pending; see the parity matrix for the per-cluster state. Nothing in this
   report should be read as feature parity with upstream.
-- **iOS is compiled by a dedicated simulator-test workflow, and that workflow is
-  not green.** It caught a real defect the Android build could not: two Keychain
-  readers were missing the `kotlinx.cinterop.get` operator import and would have
-  failed to compile on iOS. Android CI passing says nothing about iOS.
+- **iOS is verified by its own simulator-test workflow, which is green.** Run
+  `46872181901` at `0756a70` passed every step: the Kotlin/Native toolchain, the
+  shared iOS dependencies, and `:composeApp:iosSimulatorArm64Test` itself, so the
+  Trakt Keychain store, the PKCE crypto and every other iOS credential actual
+  compile and their tests ran on the simulator. That workflow earned its keep: it
+  caught two Keychain readers missing the `kotlinx.cinterop.get` operator import,
+  which the Android build can never see. Its diagnostic excerpt was also broken --
+  it matched the phrase "Could not find" in thousands of KLIB resolver warnings
+  and truncated the real compiler error away -- so that is fixed too.
