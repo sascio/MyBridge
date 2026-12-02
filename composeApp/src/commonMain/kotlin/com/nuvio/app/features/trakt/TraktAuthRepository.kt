@@ -755,7 +755,13 @@ object TraktAuthRepository : TrackingAuthProvider {
         currentProfileId = profileId
         profileGeneration += 1L
         hasLoaded = true
-        val payload = TraktAuthStorage.loadPayload(profileId).orEmpty().trim()
+        val read = TraktAuthStorage.read(profileId)
+        if (read.origin == TraktPayloadOrigin.MIGRATION_DEFERRED) {
+            // The session was read but could not be re-saved encrypted. It is used for
+            // this launch and retried on the next one; never sign the user out for it.
+            log.w { "Trakt session is still in the legacy plaintext store (profile $profileId); retrying next launch" }
+        }
+        val payload = read.payload.orEmpty().trim()
         authenticationMethod = readAuthenticationMethod(payload)
         authState = if (payload.isBlank()) {
             TraktAuthState()
@@ -828,7 +834,11 @@ object TraktAuthRepository : TrackingAuthProvider {
             log.w { "Failed to persist Trakt auth method: ${it.message}" }
             json.encodeToString(authState)
         }
-        TraktAuthStorage.savePayload(profileId, authPayload)
+        if (!TraktAuthStorage.write(profileId, authPayload)) {
+            // The session stays valid in memory for this launch; only persistence
+            // failed. Say so instead of pretending the sign-in was saved.
+            log.w { "Trakt session could not be saved to encrypted storage (profile $profileId)" }
+        }
     }
 
     private fun readAuthenticationMethod(payload: String): TraktAuthenticationMethod {
