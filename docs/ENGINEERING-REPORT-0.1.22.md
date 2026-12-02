@@ -1,0 +1,152 @@
+# Engineering report — 0.1.22 (Stage A + Stage D)
+
+Status: **Stage A and Stage D are complete and verified by a green CI run.**
+Stages B/C (upstream feature ports) are scoped and deferred in a documented
+order. Stage E/F (release execution) has not been started.
+
+## Verified evidence
+
+| Item | Value |
+|---|---|
+| Branch | `arena/44a0924a-mybridge`, branched from `main` @ `b3290f6` |
+| Head commit | `cdec6c9` |
+| Green CI run | [run 46838026829](https://github.com/sascio/MyBridge/actions/runs/46838026829) |
+| Jobs | `Nuvio-core full Android APK` **pass**, `Script tests` **pass**, `Tracking credential pipeline check` **pass** |
+| Unit-test report | artifact `Stream-Bridge-unit-test-report` (1.1 MiB) — the suite compiled and ran |
+| APKs produced | 4 x `androidApp-full-<abi>-release.apk` (52–55 MiB each) + debug APK |
+| Version | `0.1.22` / code `122` in `streambridge.version.properties`, `Version.xcconfig`, README, release notes |
+
+Telegram jobs are `skipped`, which is their expected state for a non-release
+push: they only run for a confirmed release event.
+
+## What was actually broken and fixed
+
+The credential architecture (Stage D) was written in one pass and then validated
+entirely through CI, since no JDK or Gradle exists in this environment. Eight
+rounds of real compiler diagnostics were required. Each fix below is a defect that
+had to be corrected before the build could be trusted:
+
+1. **`build.gradle.kts` — generator did not compile.** `credentialEntries`
+   escaped values with a helper defined only on `Property<String>`, but the tuple
+   destructuring yields a plain `String`. Added a `String` overload; added as a
+   `Property` overload delegate so the escaping still runs once.
+2. **`IntegrationCredentialStorage` (Android + iOS) — invalid actuals.**
+   `actual override fun` inside an `expect object` that declares no supertype.
+   Nothing was being overridden. Corrected to `actual fun`.
+3. **`TraktPkceCrypto` (Android + iOS) — the opposite mistake.** That expect
+   *does* declare `: PkceCrypto`, and initially declared no members, so
+   `actual override` had no expected declaration. The expect now re-declares the
+   two interface members, matching the existing
+   `PlatformAniListAuthPersistence` pattern already proven in this codebase.
+   I introduced and then reverted a wrong intermediate fix here; the final form
+   is the one consistent with the repo.
+4. **`IntegrationCredentials.resolve()` — `val` cannot be reassigned.** It
+   assigned definite-but-uninitialised `val`s inside a `synchronized` lambda,
+   which Kotlin only permits where the lambda runs exactly once. Replaced with a
+   single lock-scoped read returning an immutable pair. This also removes a torn
+   read: a concurrent save could otherwise pair a new user value with a stale
+   build value.
+5. **`IntegrationConnectionTester` — six `when` branches rejected.** A
+   subject-less `when` used `0 ->` as a condition; `0` is an `Int`, not a
+   `Boolean`. Changed to `status == 0`, matching the surrounding
+   `status in 200..299` style.
+6. **`IntegrationCredentialsPage` — `weight` import shadowed `RowScope`.**
+   The explicit `androidx.compose.foundation.layout.weight` import broke
+   `Spacer(Modifier.weight(1f))` inside a `Row`. Removed; the `RowScope`
+   receiver supplies it.
+7. **`TraktAuthRepository.credentialMode()` — visibility leak.** Public function
+   on a public object returned the internal `TraktCredentialMode`. Made internal;
+   it has no callers outside the file.
+8. **Two tests asserted the wrong thing.**
+   - Trakt credential row count `2` vs the real `3` (client id, optional legacy
+     secret, redirect URI). Also stopped asserting a bare count and now names the
+     storage ids in order.
+   - The build-mapping test compared generated `UPPER_SNAKE` build keys against
+     `lower_snake` storage ids. It now asserts the real, one-directional contract:
+     nine known build keys emitted exactly, every generated key resolving to a
+     `CredentialKey`, and `ANILIST_CLIENT_SECRET` explicitly user-entered-only.
+   - The test SHA-256 helper was an instance member called from a nested
+     (non-`inner`) class; hoisted to top level. I re-verified the algorithm by
+     porting it to Python: it reproduces the RFC 7636 Appendix B challenge
+     `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM` exactly.
+
+Two further defects were in the CI guard and release plumbing, not product code:
+
+9. **The credential guard failed on a correct build.** It asserted that *no*
+   name/value pair was populated without `local.properties`, but
+   `TRAKT_REDIRECT_URI` has a public default (the app's own callback scheme) and
+   is therefore never blank. The guard now names the eight real credentials and
+   separately asserts the redirect URI keeps its default.
+10. **The release gate pinned `v0.1.21`.** `verify-release-target.sh` hardcoded
+    tag/version/code, so every version bump broke an unrelated build step. It now
+    derives the expected identity from `streambridge.version.properties` and
+    still fails closed if the tag, Xcode config, README or release notes
+    disagrees. `audit-preflight-assets.sh`, `verify-unsigned-ipa.py`,
+    `ios-signing.py` and the script tests read the same file.
+
+An unrelated pre-existing failure was also fixed: a cutover test hardcoded a
+reviewed cutoff of `2026-12-01T04:00:00Z`, which is now in the past, so
+`collect()` rejected it before reaching the assertion under test. It is anchored
+to the real clock now.
+
+## Stage A — parity matrix
+
+Written to [`UPSTREAM-1.1.0-beta.4-AUDIT.md`](UPSTREAM-1.1.0-beta.4-AUDIT.md),
+built from the GitHub compare API rather than by inspection:
+
+- Delta: **292 commits, 300 files** (166 added, 133 modified, 1 renamed) between
+  `4135f96` (0.6.12-beta) and `6a4c781f` (1.1.0-beta.4).
+- Five large new clusters: `audiosync` (58 files, ASR lip-sync),
+  `usenet` (38), `autosync` (21, mostly hardening), Plex/Silo servers, and
+  `downloads` presentation (6 new files).
+- Every cluster carries a disposition and a rationale. Large new dependencies
+  (ONNX Runtime + a VAD model asset, NNTP) are **deferred, not dropped**: they are
+  self-contained, so they can be ported without touching StreamBridge-owned code,
+  but each needs its own dependency and security review before it can compile.
+- Enhanced lineage resolved: `luqmanfadlli/NuvioMobile-Enhanced` @ `f2c471d4` is
+  the correct source; `yesnt10/NuvioMobile-Enhanced` is divergent and older and is
+  documented as not a source.
+
+## Stage D — credential architecture
+
+Delivered and now compiling/testing:
+
+- Device-stored developer credentials: Android `KeyStore` AES/GCM with the
+  credential key bound as GCM AAD, iOS Keychain
+  (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, matching the existing
+  AniList/Discord storage so a credential is not restored onto another device).
+- Precedence: **user (device) > build (`IntegrationCredentialBuildConfig`) >
+  compiled default.**
+- Settings → Integrations → **Integration credentials**: per-provider state, the
+  distinction between "key present" and "signed in", masked secrets,
+  Save/Remove/Reset, and a read-only **Test connection** that reports
+  "cannot run" rather than faking success. Session-scoped test results.
+- Trakt sign-in moved to the current documented flow: `auth.trakt.tv` for every
+  `/oauth/*` route, fresh PKCE verifier per sign-in, `S256`, validated `state`,
+  **no client secret** for apps registered after 2026-10-01, optional deprecated
+  secret retained for older registrations, and single-use refresh tokens
+  persisted immediately after rotation. Data API stays on `api.trakt.tv`.
+- Simkl and MDBList authentication paths are unchanged; no working integration was
+  replaced or downgraded.
+- [`INTEGRATION_CREDENTIAL_SETUP.md`](INTEGRATION_CREDENTIAL_SETUP.md) documents
+  registration steps, credential names, secret requirements, redirect URIs,
+  configuration locations, testing, troubleshooting and a post-install checklist.
+
+## Known limitations, stated plainly
+
+- **Trakt OAuth tokens are still stored in plaintext** on both platforms for the
+  *account session* (the new device-credential store is encrypted). Encrypting the
+  token store is a real remaining task; it was not attempted here because it
+  touches `ProfileScopedKey` and `LocalAccountDataCleaner` and deserves its own
+  verified change.
+- The connection tests are read-only probes. A passing test proves the credential
+  reached the provider, not that the account has the scopes a feature needs.
+- `ANILIST_CLIENT_SECRET` is user-entered only and has no build input; that is
+  intentional and asserted by a test.
+- No release was published. `store.json` still points at the published 0.1.21
+  artifacts, which is correct until 0.1.22 artifacts exist and are verified.
+- Stage B/C ports are not started; the deferred order is in the parity matrix.
+- **iOS is not verified by this run.** The green run covers the Android Full APK,
+  script tests and the credential pipeline. The iOS IPA job runs only in the
+  release workflow, so the iOS side of the credential store and PKCE crypto is
+  compiled only when that runs.
