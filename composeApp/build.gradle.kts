@@ -12,7 +12,11 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
+import java.io.File
 import java.io.StringReader
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
 
@@ -1079,8 +1083,8 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
     fun download() {
         val aar = outputFile.get().asFile
         aar.parentFile.mkdirs()
-        val partial = java.io.File(aar.path + ".part")
-        val url = java.net.URI(
+        val partial = File(aar.path + ".part")
+        val url = URI(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar",
         )
         try {
@@ -1091,11 +1095,7 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(partial.readBytes()).joinToString("") { "%02x".format(it) }
             check(digest == sha256.get()) { "Checksum mismatch for $url" }
-            java.nio.file.Files.move(
-                partial.toPath(),
-                aar.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            )
+            Files.move(partial.toPath(), aar.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
             partial.delete()
         }
