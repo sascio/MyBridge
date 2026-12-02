@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui.jelly
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
@@ -52,10 +54,14 @@ internal fun JellyTabRow(
     active: Boolean,
     compactSize: Boolean,
     modifier: Modifier,
+    /** Tablet pill: the label sits beside its icon instead of under it. */
+    inlineLabels: Boolean = false,
+    /** Forces one icon tint, used by the bar's captured icon sources. */
+    inactiveColorOverride: Color? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val palette = MaterialTheme.themePalette
-    val color = if (active) tokens.colors.accent else tokens.colors.textMuted
+    val color = if (active) tokens.colors.accent else (inactiveColorOverride ?: tokens.colors.textMuted)
     val iconSize = if (compactSize) 24.dp else 28.dp
     val labelHeight = if (compactSize) 14.dp else 16.dp
     val iconModifier = Modifier.size(iconSize)
@@ -74,27 +80,45 @@ internal fun JellyTabRow(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
+                // Tablet pills put the label beside the icon; the phone bar slides it in
+                // underneath, so only its height is animated there.
+                val label: @Composable (modifier: Modifier) -> Unit = { labelModifier ->
+                    Text(
+                        text = item.label,
+                        color = color,
+                        style = TextStyle(
+                            fontSize = if (compactSize) 12.sp else 13.sp,
+                            lineHeight = if (compactSize) 14.sp else 16.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = labelModifier,
+                    )
+                }
+                val icon: @Composable () -> Unit = {
+                    Box(Modifier.size(iconSize)) {
                         when {
                             item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
                             item.drawable != null -> Icon(painterResource(item.drawable), null, iconModifier, tint = iconTint)
                         }
                     }
-                    Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
-                        Text(
-                            text = item.label,
-                            color = color,
-                            style = TextStyle(
-                                fontSize = if (compactSize) 12.sp else 13.sp,
-                                lineHeight = if (compactSize) 14.sp else 16.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        )
+                }
+                if (inlineLabels) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        icon()
+                        label(Modifier.widthIn(max = 96.dp).padding(horizontal = 2.dp))
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) { icon() }
+                        Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
+                            label(Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                        }
                     }
                 }
             }
@@ -109,6 +133,14 @@ internal fun JellyTabTargets(
     motion: JellyMotion,
     compactSize: Boolean,
     modifier: Modifier,
+    /**
+     * Tablet pill: the label sits beside its icon instead of under it. Every tab here draws
+     * through [FloatingNavigationItem.content], which owns its own layout, so this only sizes
+     * the slot the content is given.
+     */
+    inlineLabels: Boolean = false,
+    /** Forces one icon tint for the custom content of every tab. */
+    defaultIconColorOverride: Color? = null,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Row(modifier.padding(horizontal = 4.dp).selectableGroup()) {
@@ -148,12 +180,21 @@ internal fun JellyTabTargets(
                     ) {
                         Box(
                             Modifier
-                                .then(if (compactSize) Modifier.size(24.dp) else Modifier)
-                                .graphicsLayer { translationY = 2.dp.toPx() * labelFraction },
+                                .then(
+                                    when {
+                                        // An inline label needs no sliding-in room.
+                                        inlineLabels -> Modifier
+                                        compactSize -> Modifier.size(24.dp)
+                                        else -> Modifier
+                                    },
+                                )
+                                .graphicsLayer { translationY = if (inlineLabels) 0f else 2.dp.toPx() * labelFraction },
                         ) {
-                            item.content(onClick)
+                            item.content(onClick, defaultIconColorOverride)
                         }
-                        Spacer(Modifier.height((if (compactSize) 14.dp else 16.dp) * labelFraction))
+                        if (!inlineLabels) {
+                            Spacer(Modifier.height((if (compactSize) 14.dp else 16.dp) * labelFraction))
+                        }
                     }
                 }
             }

@@ -36,25 +36,22 @@ See `docs/CLOUDSTREAM-AUDIT.md` for the security boundary and the rationale.
 
 ## Playback engine and Media3 artifacts
 
-The Android playback binaries in this directory are **not** the ones upstream
-Nuvio ships for `1.1.0-beta.4`. StreamBridge pins its own reviewed set and
-verifies every file's SHA-256 before a release build:
-
 - `lib-exoplayer-release.aar`, `lib-ui-release.aar`,
   `lib-decoder-av1-release.aar`, `lib-decoder-ffmpeg-release.aar`,
-  `lib-decoder-mpegh-release.aar` — the Enhanced 1.0.0 Media3 set, checked by
-  `scripts/verify-enhanced-media3.py`.
-- `lib-nuvio-engine-android-0.1.6.aar` — torrent/Usenet streaming engine from
-  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later).
+  `lib-decoder-mpegh-release.aar` — the Enhanced 1.0.0 Media3 set. Every digest
+  is pinned and checked by `scripts/verify-enhanced-media3.py`, which the
+  release gate runs. Upstream's split Media3 modules (`lib-common`,
+  `lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
+  `lib-exoplayer-hls`) are deliberately not used: they overlap the Maven Media3
+  dependencies this project resolves, and the script rejects them by name.
+- `lib-nuvio-engine-android-0.1.7.aar` — torrent/Usenet streaming engine from
+  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later), SHA-256
+  `6c14145adde5755f16d179b33bacf75e3b1b1fae81afa1b611ca96beaba1cc47`.
+  `0.1.7` is required: the P2P engine config uses `NuvioStorageMode` and
+  `NuvioEngineConfig.memoryStorageCapacityBytes`, neither of which exists in
+  `0.1.6`. It packages the same four ABIs.
 - `nuvio-libass-release.aar` — libass subtitle renderer.
 
-Upstream moved to split Media3 modules (`lib-common`, `lib-datasource`,
-`lib-datasource-okhttp`, `lib-extractor`, `lib-exoplayer-hls`) and engine
-`0.1.7` in this release. Those are deliberately **not** adopted here: the
-verification script rejects the split modules outright because they overlap
-the Maven Media3 dependencies, and the same review is required for any engine
-bump. See `docs/UPSTREAM-1.1.0-beta.4-AUDIT.md`.
-
 The iOS counterpart is pinned separately in
-`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.6`), which verifies
-the Apple XCFramework checksum before use.
+`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.7`, Apple
+XCFramework checksum verified before use).

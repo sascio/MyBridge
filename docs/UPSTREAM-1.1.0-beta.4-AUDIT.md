@@ -53,8 +53,8 @@ new feature clusters; the rest of the tree is small edits.
 
 | Item | Files | Disposition | Rationale |
 |---|---|---|---|
-| `composeApp/libs/*.aar` (lib-common, lib-extractor, libass, nuvio-engine 0.1.7) | 4 | **EXCLUDED** | StreamBridge pins its own reviewed AAR set and verifies digests (`scripts/verify-enhanced-media3.py`). Upstream binary bumps are not adopted without the same review. |
-| `baselineprofile/` + generated baseline profiles | 6 | **PLATFORM** | Android baseline profiles. Needs the same Gradle plugin and a benchmark run on device; cannot be verified in this pipeline. Excluded. |
+| `composeApp/libs/*.aar` | 4 | **SPLIT** | The Media3 modules stay excluded: StreamBridge ships the Enhanced 1.0.0 set hashed by `scripts/verify-enhanced-media3.py`, and the Official split modules overlap the Maven Media3 dependencies. `nuvio-engine` **is** adopted at `0.1.7`, because the ported P2P code needs `NuvioStorageMode` and `NuvioEngineConfig.memoryStorageCapacityBytes`, which `0.1.6` does not have. The iOS pin follows in `scripts/prepare-ios-dependencies.sh`. |
+| `baselineprofile/` + generated baseline profiles | 6 | **ADOPTED** | The Gradle plugin and build type were already present; only the committed profiles and the `baselineProfiles` source directory were missing. Both are now wired, so release builds compile them. Regenerating them needs a device benchmark run and is a separate change. |
 | `androidApp/src/benchmark/` | 2 | **PLATFORM** | Benchmark-only variant. Excluded. |
 | `androidApp/.../AsrOrtCompatibilityTest.kt` | 1 | **PLATFORM** | Only meaningful with the audiosync port. Deferred with it. |
 | `composeApp/compose_stability_config.conf` | 1 | **PLATFORM** | Compose compiler stability config. Could be adopted, but it changes compiler behaviour globally; needs A/B checking. Deferred. |
