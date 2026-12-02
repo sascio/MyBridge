@@ -198,7 +198,14 @@ jobs:
           import pathlib, re, sys
           text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
           lines = text.splitlines()
-          marker = re.compile(r"(?i)(FAILURE:|what went wrong|execution failed|e: file:|error:|exception|caused by:|no tests found|test failed|could not|failed to|unavailable)")
+          # "could not"/"failed to" alone match the KLIB resolver noise that every
+          # iOS build emits ("Could not find ... ui-uikit-cinterop-utils"), which
+          # buried the real diagnostic under thousands of warnings. Match the
+          # compiler and Gradle failure shapes instead, and drop the known-noise
+          # lines from the excerpt entirely.
+          marker = re.compile(r"(?i)(FAILURE:|what went wrong|execution failed|e: file:|error:|exception|caused by:|no tests found|test failed|unresolved reference|unable to resolve|compilation error|UndeclaredThrowable)")
+          noise = re.compile(r"(?i)(KLIB resolver|ui-uikit-cinterop-utils|e: Could not find|w: warning)")
+          lines = [line for line in lines if not noise.search(line)]
           indices = [i for i, line in enumerate(lines) if marker.search(line)]
           selected = set()
           for i in indices[-20:]:
