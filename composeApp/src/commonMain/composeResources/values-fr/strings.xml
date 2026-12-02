@@ -2582,4 +2582,7 @@
         <item quantity="one">%1$d épisode</item>
         <item quantity="other">%1$d épisodes</item>
     </plurals>
+    <string name="addons_tracking_consent_title">Tracking addon</string>
+    <string name="addons_tracking_consent_body">%1$s is a tracking addon. StreamBridge will send it your activity: what you play, pause and stop with the playback position, what you add to or remove from your library, and what you mark as watched or unwatched. This data leaves StreamBridge and is handled by the addon's developer and the service it connects to.</string>
+    <string name="addons_tracking_consent_checkbox">I agree to share my watch activity and library with this addon</string>
 </resources>

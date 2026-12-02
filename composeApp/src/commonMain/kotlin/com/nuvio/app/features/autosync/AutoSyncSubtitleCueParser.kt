@@ -456,4 +456,16 @@ internal object AutoSyncSubtitleCueParser {
             .filter { it.isNotBlank() }
             .joinToString("\n")
     }
+
+    internal fun trimStartIndex(text: CharSequence, start: Int, end: Int): Int {
+        var i = start
+        while (i < end && text[i].isWhitespace()) i++
+        return i
+    }
+
+    internal fun trimEndIndex(text: CharSequence, start: Int, end: Int): Int {
+        var i = end
+        while (i > start && text[i - 1].isWhitespace()) i--
+        return i
+    }
 }

@@ -375,7 +375,7 @@ internal fun AppGate(
         }
     }
 
-    private suspend fun preloadProfile(profileIndex: Int) {
+    suspend fun preloadProfile(profileIndex: Int) {
         runCatching { ProfileRepository.preload(profileIndex) }
     }
 

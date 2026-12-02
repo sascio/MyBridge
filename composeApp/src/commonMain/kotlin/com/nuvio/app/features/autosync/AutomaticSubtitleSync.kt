@@ -1418,7 +1418,8 @@ internal object AutomaticSubtitleSync {
                         cancellationCheck = { parseContext.ensureActive() },
                     )
                     parseContext.ensureActive()
-                    AutoSyncTimelineRetimer.normalizeExternalTimeline(parsed)
+                    val normalized = AutoSyncTimelineRetimer.normalizeExternalTimeline(parsed)
+                    AutoSyncSdhCueFilter.dialogueCues(normalized)
                 }
             }
             if (parseSemaphore != null) {
