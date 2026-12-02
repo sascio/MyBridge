@@ -62,7 +62,10 @@ class MixedDirectionTextTest {
     @After fun clearDraft() { PartyChat.draft.value = "" }
 
     @Test fun searchContentAndEditing() {
-        show { SearchScreen() }
+        // This fork tucks the search field behind the header's search action until
+        // the first search or focus request, so the field is opened here the way a
+        // user opens it before either editing or direction checks can run.
+        show { SearchScreen(searchFocusRequestCount = 1) }
         checkInput()
     }
 
