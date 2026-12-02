@@ -42,11 +42,16 @@ internal actual object TraktAuthStorage {
     private val lock = Any()
     private var preferences: android.content.SharedPreferences? = null
 
-    /** Called once from application startup, like the other platform stores. */
+    /**
+     * Called from application startup, like the other platform stores.
+     *
+     * Re-binding rather than latching on the first call: `getSharedPreferences` hands
+     * back the same cached instance for the same application, so a second call costs
+     * nothing, while latching would keep a stale instance alive if the process's
+     * application context were ever replaced.
+     */
     fun initialize(context: Context) {
-        if (preferences != null) return
         synchronized(lock) {
-            if (preferences != null) return
             preferences = context.applicationContext
                 .getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
         }
