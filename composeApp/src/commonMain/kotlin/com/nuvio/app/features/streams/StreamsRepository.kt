@@ -423,7 +423,7 @@ object StreamsRepository {
                 if (
                     _uiState.value.groups.areAutoPlaySourcesLoaded(
                         source = playerSettings.streamAutoPlaySource,
-                        installedAddonIds = autoPlayAddonIds,
+                        installedAddonIds = installedAddonIds,
                     )
                 ) {
                     settleAutoPlay(evaluateAutoPlay())
