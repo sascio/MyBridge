@@ -53,5 +53,3 @@ internal data class PlaybackBufferSettings(
         )
     }
 }
-
-internal expect fun playbackHeapBufferMaxMb(): Int
