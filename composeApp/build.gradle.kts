@@ -911,6 +911,8 @@ kotlin {
                 // Bounded-time matching for user-written Usenet sorting rules; RE2J
                 // rejects lookaround and backreferences, so a rule cannot run unbounded.
                 implementation("com.google.re2j:re2j:1.8")
+                // On-device ASR for AudioSync; verified download, see downloadAudioSyncRuntime.
+                implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation("com.google.code.gson:gson:2.11.0")
                 // libass atlas renderer, built from NuvioMedia/nuvio-libass. Replaces the
                 // peerless2012 artifacts upstream used up to 0.6.3; see docs/UPSTREAM.md.
@@ -1061,4 +1063,52 @@ configurations.matching { it.name == "iosMainImplementation" }.configureEach {
 configurations.all {
     exclude(group = "androidx.media3", module = "media3-exoplayer")
     exclude(group = "androidx.media3", module = "media3-ui")
+}
+
+abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val aar = outputFile.get().asFile
+        aar.parentFile.mkdirs()
+        val partial = java.io.File(aar.path + ".part")
+        val url = java.net.URI(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar",
+        )
+        try {
+            url.toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(partial.readBytes()).joinToString("") { "%02x".format(it) }
+            check(digest == sha256.get()) { "Checksum mismatch for $url" }
+            java.nio.file.Files.move(
+                partial.toPath(),
+                aar.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            partial.delete()
+        }
+    }
+}
+
+// Pinned speech runtime for on-device AudioSync ASR. Downloaded only when a build
+// needs it, and the upstream release is verified against its checksum before use.
+val sherpaOnnxVersion = "1.13.8"
+val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
+val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/sherpa-onnx-$sherpaOnnxVersion.aar")
+val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("downloadAudioSyncRuntime") {
+    version.set(sherpaOnnxVersion)
+    sha256.set(sherpaOnnxSha256)
+    outputFile.set(sherpaOnnxAar)
 }
