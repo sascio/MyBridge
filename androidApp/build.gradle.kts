@@ -178,6 +178,9 @@ android {
         jniLibs.directories.add("build/generated/usenet/jniLibs")
         assets.directories.add("../native/usenet/licenses")
     }
+    // The committed baseline profiles below are what the release build compiles
+    // into the APK; without this directory they would be silently ignored.
+    sourceSets.getByName("main").baselineProfiles.directories.add("src/main/generated/baselineProfiles")
 
     packaging {
         resources {
@@ -359,6 +362,7 @@ baselineProfile {
     mergeIntoMain = true
     saveInSrc = true
     automaticGenerationDuringBuild = false
+    baselineProfileOutputDir = "generated/baselineProfiles"
 }
 
 dependencies {
