@@ -173,10 +173,18 @@ Defects this work surfaced, all fixed on the branch:
    publishing config enables ledger mode, so from the repository root these took
    a different branch than the one they assert about.
 
-One test in that file remains intermittently flaky under the full suite
-(`test_lost_response_becomes_unknown_and_never_retries`); it passes in isolation
-and the suite passed twice in a row through the exact CI entry point. It is not
-related to the credential work and is not papered over here.
+6. **Four branch-policy tests inherited the runner's event.** `publish.main`
+   branches on `GITHUB_EVENT_NAME`; a `workflow_dispatch` run is the reviewed-manual
+   case, which refuses before the code those tests assert about. The suite passed
+   on push and failed on manual dispatch, which looked like flakiness until the
+   run events were compared. `setUp` now pins the event. A duplicate `setUp`
+   further down the class had been silently shadowing the first, which is why an
+   earlier attempt to patch it changed nothing.
+
+That last one was first written up here as an unexplained flake. It was not; the
+comparison between a push run and a manual-dispatch run identified it, and the
+fix is verified green under `workflow_dispatch`, `release`, `push` and an unset
+environment.
 
 ## Known limitations, stated plainly
 
