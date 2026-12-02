@@ -11,6 +11,7 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.tracking.TrackingProgressProvider
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.sync.Mutex
@@ -319,6 +321,7 @@ object WatchProgressRepository {
     }
 
     fun onProfileChanged(profileId: Int) {
+        val preloaded = payloadPreload.take(profileId)
         if (profileId == currentProfileId && hasLoaded) return
         updateActiveSource(
             effectiveWatchProgressSource(
@@ -326,7 +329,7 @@ object WatchProgressRepository {
                 isProviderAuthenticated = ::isProgressProviderAvailable,
             ),
         )
-        loadFromDisk(profileId)
+        loadFromDisk(profileId, preloaded)
         TrackingProviderRegistry.progressProviders().forEach(TrackingProgressProvider::onProfileChanged)
     }
 
@@ -360,7 +363,19 @@ object WatchProgressRepository {
         _uiState.value = WatchProgressUiState()
     }
 
-    private fun loadFromDisk(profileId: Int) {
+    private val payloadPreload = ProfilePreload<StoredWatchProgressPayload>()
+
+    suspend fun preload(profileId: Int) {
+        val payload = withContext(Dispatchers.Default) { readStoredPayload(profileId) } ?: return
+        payloadPreload.put(profileId, payload)
+    }
+
+    private fun readStoredPayload(profileId: Int): StoredWatchProgressPayload? =
+        WatchProgressStorage.loadPayload(profileId).orEmpty().trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let(WatchProgressCodec::decodePayload)
+
+    private fun loadFromDisk(profileId: Int, preloaded: StoredWatchProgressPayload? = null) {
         cancelMetadataResolution(resetProviderHistory = true)
         currentProfileId = profileId
         profileGeneration += 1L
@@ -371,7 +386,7 @@ object WatchProgressRepository {
         clearMetadataEnrichmentAttempts()
 
         val pending = synchronized(persistLock) { pendingPersists[profileId] }
-        val payload = WatchProgressStorage.loadPayload(profileId).orEmpty().trim()
+        val storedPayload = if (pending == null) preloaded ?: readStoredPayload(profileId) else null
         if (pending != null) {
             // A persist is still in flight: its snapshot is newer than the stored file.
             lastSuccessfulPushEpochMs = pending.lastSuccessfulPushEpochMs
@@ -379,8 +394,7 @@ object WatchProgressRepository {
             deltaInitialized = pending.deltaInitialized
             replaceLocalEntries(pending.entries)
             replaceDirtyProgressKeys(pending.dirtyProgressKeys)
-        } else if (payload.isNotEmpty()) {
-            val storedPayload = WatchProgressCodec.decodePayload(payload)
+        } else if (storedPayload != null) {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized

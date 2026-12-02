@@ -3,6 +3,7 @@ package com.nuvio.app.features.plugins
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
@@ -99,13 +100,25 @@ actual object PluginRepository {
         }
     }
 
+    private val statePreload = ProfilePreload<LoadedPluginState>()
+    private var preloadedState: LoadedPluginState? = null
+
+    actual suspend fun preload(profileId: Int) {
+        val profile = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == profileId }
+        val effectiveProfileId = effectiveProfileId(profile, profileId)
+        val loadedState = withContext(Dispatchers.Default) { loadStateAsUiState(effectiveProfileId) }
+        statePreload.put(effectiveProfileId, loadedState)
+    }
+
     actual fun onProfileChanged(profileId: Int) {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
+        val preloaded = statePreload.take(effectiveProfileId)
         if (effectiveProfileId == currentProfileId && initialized) return
 
         cancelActiveRefreshes()
         currentProfileId = effectiveProfileId
         initialized = false
+        preloadedState = preloaded
         _uiState.value = PluginsUiState()
     }
 
@@ -114,6 +127,7 @@ actual object PluginRepository {
         persistenceGeneration.incrementAndGet()
         currentProfileId = 1
         initialized = false
+        preloadedState = null
         _uiState.value = PluginsUiState()
     }
 
@@ -597,7 +611,9 @@ actual object PluginRepository {
         }
 
         currentProfileId = profileId
-        val loadedState = loadStateAsUiState(profileId)
+        val preloaded = preloadedState.takeIf { currentProfileId == profileId }
+        preloadedState = null
+        val loadedState = preloaded ?: loadStateAsUiState(profileId)
         _uiState.value = loadedState.state
         initialized = true
         if (loadedState.requiresMigration) persist()
@@ -664,6 +680,9 @@ actual object PluginRepository {
         val manifestPath = if (path.endsWith("/manifest.json")) path else "$path/manifest.json"
         return if (query.isEmpty()) manifestPath else "$manifestPath?$query"
     }
+
+    private fun effectiveProfileId(profile: NuvioProfile?, profileId: Int): Int =
+        if (profile != null && !profile.id.isBlank() && profile.usesPrimaryPlugins) 1 else profileId
 
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile
