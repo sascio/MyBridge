@@ -132,6 +132,35 @@ Delivered and now compiling/testing:
   registration steps, credential names, secret requirements, redirect URIs,
   configuration locations, testing, troubleshooting and a post-install checklist.
 
+## What CI has actually verified on this branch
+
+| Check | Run | Result |
+| --- | --- | --- |
+| Android unit tests (incl. the Trakt storage and addon-limit suites) | `46903545677` | pass |
+| Android Full APK assembly, lint, ABI splits | `46903545677` | pass |
+| iOS `iosSimulatorArm64Test` (Kotlin/Native compile + tests) | `46872181901` | pass |
+| Telegram / release script tests | `46913296199` | pass |
+
+Failures this work surfaced, all fixed on the branch:
+
+1. **Two same-signature `formatBytes` functions** in the downloads package, from
+   porting a file whose helper duplicated one the screen already had. Caught by
+   the first CI run that compiled the port.
+2. **The addon response limit was never enforced.** `readAtMostBytes` and
+   `readResponseBodyLimited` existed but nothing called them; `readResponseBody`
+   still read the whole body. Now wired, so an oversized addon response is cut
+   off at the limit and marked instead of being buffered whole.
+3. **Two Keychain readers were missing `kotlinx.cinterop.get`**, so indexing the
+   `CFData` byte pointer did not resolve. One was written in this branch, one
+   predated it; both would have failed to compile for iOS.
+4. **The Trakt store latched its `SharedPreferences`** on the first
+   `initialize` call, which made the profile-removal test write and then assert
+   against different instances.
+5. **Two publish tests depended on the runner's environment.** They passed a
+   relative `fixture.json` that exists nowhere, and read the tooling commit by
+   shelling out to `git` in the process directory, so they only passed when run
+   from a directory that happened to satisfy both.
+
 ## Known limitations, stated plainly
 
 - ~~Trakt OAuth tokens are still stored in plaintext~~ — **fixed.** The account
