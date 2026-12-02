@@ -967,7 +967,12 @@ class BranchPolicyAndContextTests(unittest.TestCase):
 
     def test_disabled_state_configuration_blocks_before_telegram_secrets(self):
         fence = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=10)
-        with mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
+        # This path only exists while publishing is a tracked timestamp gate. The
+        # repository's committed config turns the ledger mode on, and setUp patches
+        # it off for this class; patching it here as well keeps the test honest on
+        # its own rather than only when a sibling test set the class up first.
+        with mock.patch.object(ledger, "publishing_ledger_mode", return_value=False), \
+             mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
              mock.patch.object(ledger, "publishing_not_before", return_value=fence), \
              mock.patch.object(state, "load_config", side_effect=ledger.LedgerError("state storage is disabled")), \
              mock.patch.object(publish, "require_secret") as secrets_read, \
