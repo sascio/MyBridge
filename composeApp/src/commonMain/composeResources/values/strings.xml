@@ -2381,6 +2381,13 @@
     <string name="library_filter_all_types">All types</string>
     <string name="library_filter_list">Select list</string>
     <string name="library_filter_sort">Sort library</string>
+    <string name="library_filter_genre">Genre</string>
+    <string name="library_filter_watched">Watched</string>
+    <string name="library_filter_year">Year</string>
+    <string name="library_type_all">All</string>
+    <string name="library_watched_filter_all">All</string>
+    <string name="library_watched_filter_unwatched">Unwatched</string>
+    <string name="library_watched_filter_watched">Watched</string>
     <string name="library_filter_type">Select type</string>
     <string name="library_layout_show_horizontal">Show horizontal shelves</string>
     <string name="library_layout_show_vertical">Show vertical grid</string>
@@ -2844,6 +2851,8 @@
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
     <string name="settings_p2p_cache_10_gb">10 GB</string>
+    <string name="settings_p2p_cache_memory_only">Memory only</string>
+    <string name="settings_p2p_cache_memory_only_description">Torrent data stays in RAM and is never written to storage. Seeking back downloads it again.</string>
     <string name="settings_p2p_clear_cache_title">Clear torrent cache</string>
     <string name="settings_p2p_clear_cache_usage">%1$s currently used</string>
     <string name="settings_p2p_clear_cache_usage_pending">Usage is measured after P2P starts; tap to clear cached torrent data</string>
@@ -3223,6 +3232,7 @@
     <string name="subtitle_background_opacity">Background opacity</string>
     <string name="subtitle_background_roundness">Corner roundness</string>
     <string name="subtitle_outline_blur">Outline blur</string>
+    <string name="subtitle_outline_width">Outline width</string>
     <string name="subtitle_outline_blur_description">Softens only the outline. Subtitle text stays sharp.</string>
     <string name="subtitle_shadow">Drop shadow</string>
     <string name="subtitle_shadow_description">Separate the text from bright scenes.</string>

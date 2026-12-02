@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import com.google.re2j.Pattern
 import java.util.Locale
 import java.util.regex.Pattern as NativePattern
 
