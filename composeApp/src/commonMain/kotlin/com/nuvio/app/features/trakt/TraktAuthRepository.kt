@@ -146,8 +146,14 @@ object TraktAuthRepository : TrackingAuthProvider {
      */
     fun hasRequiredCredentials(): Boolean = RuntimeCredentials.isConfigured(TraktConfig.CLIENT_ID)
 
-    /** How this build is configured to sign in: PKCE-only, legacy secret, or nothing. */
-    fun credentialMode(): TraktCredentialMode = traktCredentialMode(
+    /**
+     * How this build is configured to sign in: PKCE-only, legacy secret, or nothing.
+     *
+     * Internal because [TraktCredentialMode] describes this app's own
+     * configuration, not a platform contract: `TraktAuthRepository` is public
+     * only because it implements [TrackingAuthProvider].
+     */
+    internal fun credentialMode(): TraktCredentialMode = traktCredentialMode(
         clientId = TraktConfig.CLIENT_ID,
         clientSecret = TraktConfig.CLIENT_SECRET,
         configured = RuntimeCredentials::isConfigured,

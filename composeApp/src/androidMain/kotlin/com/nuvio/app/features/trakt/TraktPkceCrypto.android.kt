@@ -9,12 +9,12 @@ import com.nuvio.app.core.auth.PkceCrypto
  * primitives the Simkl PKCE implementation uses, so there is one reviewed
  * behaviour per platform rather than a second, subtly different one.
  */
-internal object TraktPkceCrypto : PkceCrypto {
+internal actual object TraktPkceCrypto : PkceCrypto {
     private val secureRandom = java.security.SecureRandom()
 
-    override fun secureRandomBytes(size: Int): ByteArray =
+    actual override fun secureRandomBytes(size: Int): ByteArray =
         ByteArray(size).also(secureRandom::nextBytes)
 
-    override fun sha256(value: ByteArray): ByteArray =
+    actual override fun sha256(value: ByteArray): ByteArray =
         java.security.MessageDigest.getInstance("SHA-256").digest(value)
 }
