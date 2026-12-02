@@ -2473,4 +2473,10 @@
     <string name="about_us_website_description">Посетете официалния уебсайт на StreamBridge</string>
     <string name="settings_playback_chapter_title">Показвай заглавието на главата</string>
     <string name="settings_playback_chapter_title_description">Показвай името на текущата глава над лентата за напредък.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

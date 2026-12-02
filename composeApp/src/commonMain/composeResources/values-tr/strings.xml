@@ -2532,4 +2532,10 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="about_us_website_description">StreamBridge'in resmi web sitesini ziyaret edin</string>
     <string name="settings_playback_chapter_title">Bölüm başlığını göster</string>
     <string name="settings_playback_chapter_title_description">Geçerli bölümün adını ilerleme çubuğunun üzerinde göster.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

@@ -2442,4 +2442,10 @@
     <string name="about_us_website_description">Látogass el a StreamBridge hivatalos weboldalára</string>
     <string name="settings_playback_chapter_title">Fejezetcím megjelenítése</string>
     <string name="settings_playback_chapter_title_description">Az aktuális fejezet nevének megjelenítése a folyamatjelző sáv felett.</string>
+    <string name="downloads_downloading_count">%1$d letöltés folyamatban</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d epizód</item>
+        <item quantity="other">%1$d epizód</item>
+    </plurals>
 </resources>

@@ -3284,4 +3284,10 @@
     <string name="cloudstream_hash_verified">Installed package SHA-256 matches the published hash.</string>
     <string name="cloudstream_hash_declared">Published SHA-256 provided; checked when installing and loading.</string>
     <string name="cloudstream_hash_mismatch">SHA-256 mismatch: package rejected.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

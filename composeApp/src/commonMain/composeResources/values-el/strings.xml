@@ -2527,4 +2527,10 @@
     <string name="about_us_website_description">Επισκεφθείτε τον επίσημο ιστότοπο του StreamBridge</string>
     <string name="settings_playback_chapter_title">Εμφάνιση τίτλου κεφαλαίου</string>
     <string name="settings_playback_chapter_title_description">Εμφάνιση του ονόματος του τρέχοντος κεφαλαίου πάνω από τη γραμμή προόδου.</string>
+    <string name="downloads_downloading_count">%1$d σε λήψη</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d επεισόδιο</item>
+        <item quantity="other">%1$d επεισόδια</item>
+    </plurals>
 </resources>

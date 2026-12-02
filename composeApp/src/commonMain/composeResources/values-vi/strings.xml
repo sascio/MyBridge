@@ -2576,4 +2576,10 @@
     <string name="settings_playback_fallback_startup_timeout">Thời gian để nguồn phát khởi chạy</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Tắt tự động chuyển lõi trình phát khi phát lại lỗi để sử dụng tùy chọn này.</string>
     <string name="player_error_source_startup_timeout">Nguồn phát đã không khởi chạy trong vòng %1$d giây.</string>
+    <string name="downloads_downloading_count">%1$d đang tải xuống</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d tập</item>
+        <item quantity="other">%1$d tập</item>
+    </plurals>
 </resources>

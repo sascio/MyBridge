@@ -2585,4 +2585,10 @@
     <string name="settings_playback_fallback_startup_timeout">Časový limit spustenia zdroja</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Ak chcete použiť túto možnosť, vypnite automatické prepnutie prehrávača pri chybe prehrávania.</string>
     <string name="player_error_source_startup_timeout">Zdroj sa nespustil do %1$d sekúnd.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

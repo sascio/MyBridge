@@ -2330,4 +2330,10 @@ Du bruker denne funksjonen helt på eget ansvar. P2P kan deaktiveres når som he
     <string name="player_error_stream_removed">Strømmelenken har utløpt eller blitt fjernet. Prøv en annen kilde.</string>
     <string name="player_error_stream_unavailable">Strømmeserveren er for øyeblikket utilgjengelig. Prøv en annen kilde.</string>
     <string name="player_error_unsupported_format">Denne strømmen bruker et format som enheten din kanskje ikke støtter. Prøv en annen kilde. [%1$s]</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

@@ -2541,4 +2541,10 @@
     <string name="subtitle_reset_appearance">Resetuj wygląd</string>
     <string name="about_us_website_title">Witryna StreamBridge</string>
     <string name="about_us_website_description">Odwiedź oficjalną witrynę StreamBridge</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

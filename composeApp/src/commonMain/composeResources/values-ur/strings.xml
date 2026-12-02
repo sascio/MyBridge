@@ -2375,4 +2375,10 @@
     <string name="player_error_stream_removed">اسٹریم لنک کی میعاد ختم ہو گئی ہے یا اسے ہٹا دیا گیا ہے۔ کوئی دوسرا ماخذ آزمائیں۔</string>
     <string name="player_error_stream_unavailable">اسٹریم سرور فی الحال دستیاب نہیں ہے۔ کوئی دوسرا ماخذ آزمائیں۔</string>
     <string name="player_error_unsupported_format">یہ اسٹریم ایسا فارمیٹ استعمال کرتی ہے جسے آپ کا آلہ شاید سپورٹ نہ کرے۔ کوئی دوسرا ماخذ آزمائیں۔ [%1$s]</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

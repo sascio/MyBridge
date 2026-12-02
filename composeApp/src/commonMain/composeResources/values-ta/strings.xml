@@ -3,4 +3,10 @@
     <string name="about_us_website_description">StreamBridge-இன் அதிகாரப்பூர்வ இணையதளத்தைப் பார்வையிடவும்</string>
     <string name="settings_playback_chapter_title">அத்தியாயத் தலைப்பைக் காட்டு</string>
     <string name="settings_playback_chapter_title_description">தற்போதைய அத்தியாயத்தின் பெயரை முன்னேற்றப் பட்டைக்கு மேலே காட்டு.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

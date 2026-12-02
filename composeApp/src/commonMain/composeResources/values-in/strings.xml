@@ -3077,4 +3077,10 @@
     <string name="settings_playback_fallback_startup_timeout">Batas waktu sumber untuk mulai</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Matikan ganti engine otomatis saat error pemutaran untuk menggunakan ini.</string>
     <string name="player_error_source_startup_timeout">Sumber tidak mulai dalam %1$d detik.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>
