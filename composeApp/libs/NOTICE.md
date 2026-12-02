@@ -33,3 +33,27 @@ obligation beyond this attribution.
   network during compilation.
 
 See `docs/CLOUDSTREAM-AUDIT.md` for the security boundary and the rationale.
+
+## Playback engine artifacts
+
+The Android playback artifacts are the ones upstream Nuvio ships for
+`1.1.0-beta.4`, committed rather than downloaded at build time so the build is
+reproducible:
+
+- `lib-nuvio-engine-android-0.1.7.aar` — torrent/Usenet streaming engine from
+  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later), SHA-256
+  `6c14145adde5755f16d179b33bacf75e3b1b1fae81afa1b611ca96beaba1cc47`.
+  It supersedes the `0.1.6` artifact; the `com.nuvio.engine.NuvioEngine` API
+  this project calls is unchanged.
+- `lib-common-release.aar`, `lib-datasource-release.aar`,
+  `lib-datasource-okhttp-release.aar`, `lib-extractor-release.aar`,
+  `lib-exoplayer-release.aar`, `lib-exoplayer-hls-release.aar` — the split
+  Media3 ExoPlayer modules, taken from the same upstream pin. Upstream moved
+  from one bundled ExoPlayer artifact to these six.
+- `lib-decoder-av1-release.aar`, `lib-decoder-ffmpeg-release.aar`,
+  `lib-decoder-mpegh-release.aar`, `lib-ui-release.aar`,
+  `nuvio-libass-release.aar` — unchanged from the previous pin.
+
+The iOS counterpart is pinned separately in
+`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.7`), which verifies
+the Apple XCFramework checksum before use.
