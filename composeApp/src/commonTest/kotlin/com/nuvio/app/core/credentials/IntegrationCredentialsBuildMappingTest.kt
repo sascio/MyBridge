@@ -42,6 +42,16 @@ class IntegrationCredentialsBuildMappingTest {
      */
     private val generatedStorageIds = generatedKeys.map { it.lowercase() }.toSet()
 
+    /**
+     * Credentials with a public, non-secret default, so they are never blank even
+     * in a build that configured nothing. The generated map is keyed by the build
+     * name, so the default is named in that form.
+     */
+    private val defaultedBuildKeys = setOf("TRAKT_REDIRECT_URI")
+
+    /** The same keys as storage ids, for assertions over [CredentialKey]. */
+    private val defaultedStorageIds = defaultedBuildKeys.map { it.lowercase() }.toSet()
+
     @Test
     fun theGeneratorEmitsExactlyTheKeysTheResolverReads() {
         assertEquals(
@@ -69,12 +79,12 @@ class IntegrationCredentialsBuildMappingTest {
         // TRAKT_REDIRECT_URI is excluded because the app's own callback scheme is a
         // public default rather than a configured credential.
         val configured = IntegrationCredentialBuildConfig.values
-            .filterKeys { it !in defaultedKeys }
+            .filterKeys { it !in defaultedBuildKeys }
             .filterValues { it.isNotBlank() }
         if (configured.isNotEmpty()) return // a release build injects real values; nothing to assert
 
         CredentialKey.entries.forEach { key ->
-            if (key.storageId in defaultedKeys) return@forEach
+            if (key.storageId in defaultedStorageIds) return@forEach
             val resolved = CredentialResolutionPolicy.resolve(
                 key = key,
                 buildValue = IntegrationCredentialBuildConfig.values[key.storageId],
@@ -96,7 +106,7 @@ class IntegrationCredentialsBuildMappingTest {
         // Only real credentials are checked: a public default such as the callback
         // URI is not a secret and may legitimately appear in documentation.
         IntegrationCredentialBuildConfig.values
-            .filterKeys { it !in defaultedKeys }
+            .filterKeys { it !in defaultedBuildKeys }
             .filterValues { it.isNotBlank() }
             .forEach { (name, value) ->
                 assertFalse(report.contains(value), "presence report leaked the value of $name")
