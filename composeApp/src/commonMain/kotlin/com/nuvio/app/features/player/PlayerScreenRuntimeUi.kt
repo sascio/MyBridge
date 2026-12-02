@@ -604,12 +604,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 showSpeedPanel = false
                 controlsActivityTick += 1
             },
-            nightModeEnabled = playerSettingsUiState.nightModeEnabled,
-            onNightModeClick = if (
-                playerSettingsUiState.nightModeButtonEnabled && playerController?.supportsNightMode == true
-            ) {
+            nightMode = playerSettingsUiState.nightMode,
+            onNightModeClick = if (playerController?.supportsNightMode == true) {
                 {
-                    PlayerSettingsRepository.setNightModeEnabled(!PlayerSettingsRepository.uiState.value.nightModeEnabled)
+                    setNightMode(PlayerSettingsRepository.uiState.value.nightMode.next())
                     controlsActivityTick += 1
                 }
             } else null,
@@ -1058,6 +1056,9 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         showCenterMix = centerMixAvailable,
         centerMixLevelDb = centerMixLevelDb,
         onCenterMixLevelChanged = { db -> setCenterMixLevel(db) },
+        showNightMode = playerController?.supportsNightMode == true,
+        nightMode = playerSettingsUiState.nightMode,
+        onNightModeChanged = { mode -> setNightMode(mode) },
         showSubtitleModal = showSubtitleModal,
         subtitleTracks = serverSubtitleTracks.ifEmpty { subtitleTracks },
         selectedSubtitleIndex = if (serverSubtitleTracks.isEmpty()) {

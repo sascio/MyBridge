@@ -5,7 +5,10 @@ import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
-    val supportsNightMode: Boolean get() = true
+    /** Whether [setNightMode] has an effect; the player hides the night mode control otherwise. */
+    val supportsNightMode: Boolean get() = false
+    /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
+    fun setNightMode(mode: NightMode) {}
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)

@@ -87,6 +87,10 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.nuvio.app.features.autosync.AutoSyncExtractorsFactory
+import com.nuvio.app.features.audiosync.AudioSyncFallback
+import com.nuvio.app.features.audiosync.AudioSyncSettings
+import com.nuvio.app.features.audiosync.AudioSyncTaps
+import com.nuvio.app.features.audiosync.MpvAudioSyncHost
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
 import com.nuvio.app.features.autosync.LIBMPV_AUTOSYNC_FILE_PREFIX
 import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
@@ -110,7 +114,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -390,15 +393,7 @@ private fun ExoPlayerSurface(
     val stallSession = remember(playerSourceKey) { PlaybackReopenSession(initialPositionMs) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
     val volumeBoostAudioProcessor = remember(playerSourceKey) {
-        PlayerOutputAudioProcessor(stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled).apply {
-            nightModeEnabled = playerSettings.nightModeButtonEnabled && playerSettings.nightModeEnabled
-        }
-    }
-    LaunchedEffect(volumeBoostAudioProcessor) {
-        PlayerSettingsRepository.uiState
-            .map { it.nightModeButtonEnabled && it.nightModeEnabled }
-            .distinctUntilChanged()
-            .collect { volumeBoostAudioProcessor.nightModeEnabled = it }
+        PlayerOutputAudioProcessor(stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled)
     }
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -434,7 +429,13 @@ private fun ExoPlayerSurface(
             .let { factory -> // AutoSync hook: no observation while disabled.
                 AutoSyncPreferencesRepository.ensureLoaded()
                 if (AutoSyncPreferencesRepository.preferredSubtitleAutoSyncOnStart.value) {
-                    AutoSyncExtractorsFactory(factory, sourceUrl)
+                    AudioSyncFallback.initialize(context)
+                    val audioDelegate = if (AudioSyncSettings.fallbackEnabled.value) {
+                        AudioSyncTaps.wrapExtractors(factory, sourceUrl)
+                    } else {
+                        factory
+                    }
+                    AutoSyncExtractorsFactory(audioDelegate, sourceUrl)
                 } else factory
             }
             .let { factory -> aiostreamsAss?.extractors(factory) ?: factory }
@@ -1788,6 +1789,12 @@ private fun ExoPlayerSurface(
                     )
                 }
 
+                override val supportsNightMode = true
+
+                override fun setNightMode(mode: NightMode) {
+                    nightMode.set(mode)
+                }
+
                 override fun setSubtitleDelayMs(delayMs: Int) {
                     val targetMs = delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
                     InAppLogger.info("ExoPlayer/Android", "set subtitle delay ms=$targetMs")
@@ -1930,6 +1937,8 @@ private fun LibmpvPlayerSurface(
         sourceHeaders = sanitizedSourceHeaders,
         externalSubtitles = externalSubtitles,
         preferredSubtitleLanguage = preferredSubtitleLanguage,
+        getMpvHost = { playerViewRef },
+        onSubtitleDelayChanged = { delayMs -> playerViewRef?.setSubtitleDelayMs(delayMs) },
     )
     var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
     val nowPlayingController = remember(context, playerViewRef) {
@@ -2227,7 +2236,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
         PlayerSettingsRepository.uiState
-            .map { it.nightModeActive }
+            .map { it.nightMode }
             .distinctUntilChanged()
             .collect { view.applyNightMode(it) }
     }
@@ -2314,9 +2323,120 @@ private class NuvioLibmpvView(
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
     private val animeShaderPaths: List<String>,
-) : MpvSurfaceView(context, videoOutput.mpvValue) {
+) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
     @Volatile
     private var activeAnimeShaderPaths = animeShaderPaths
+
+    override fun currentPlaybackSnapshot(): PlayerPlaybackSnapshot = latestSnapshot
+
+    override fun selectedAudioLanguage(): String? =
+        latestAudioTracks.firstOrNull { it.isSelected }?.language
+
+    fun setSubtitleDelayMs(delayMs: Int) {
+        executeMpv {
+            mpv.setPropertyDouble(
+                "sub-delay",
+                delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS) / 1000.0,
+            )
+        }
+    }
+
+    /**
+     * Adds [path] (a retimed copy of a subtitle) as a new external track and selects it, then
+     * removes [replaceTrackId], an earlier copy, so repeated retiming doesn't pile up tracks.
+     * Returns the new track's id, or null when it could not be added.
+     */
+    override suspend fun replaceAudioSyncSubtitle(
+        replacedUrl: String?,
+        path: String,
+        title: String?,
+        language: String?,
+        replaceTrackId: Int?,
+    ): Int? {
+        if (released.get() || path.isBlank()) return null
+        return withContext(mpvDispatcher) {
+            if (released.get()) return@withContext null
+            runCatching {
+                fun externalSubtitleTracks() = mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
+                    .filter { node -> node.nodeString("type") == "sub" && node.nodeBoolean("external") == true }
+
+                val wasPaused = mpv.getPropertyBoolean("pause") ?: false
+                val replacedSource = replacedUrl?.toMpvSource()
+                val replaced = replacedSource?.let { source ->
+                    externalSubtitleTracks()
+                        .lastOrNull { node -> node.nodeString("external-filename") == source }
+                }
+                val safeTitle = title?.takeIf { it.isNotBlank() }
+                    ?: replaced?.let { node ->
+                        node.nodeString("title") ?: node.nodeString("external-filename")?.substringAfterLast('/')
+                    }
+                val safeLanguage = language?.takeIf { it.isNotBlank() } ?: replaced?.nodeString("lang")
+                when {
+                    safeTitle != null && safeLanguage != null ->
+                        mpv.command("sub-add", path, "select", safeTitle, safeLanguage)
+                    safeTitle != null -> mpv.command("sub-add", path, "select", safeTitle)
+                    else -> mpv.command("sub-add", path, "select")
+                }
+                mpv.setPropertyBoolean("sub-visibility", !styledSubtitleVisible)
+                val added = mpv.getPropertyString("sid")?.toIntOrNull()
+                if (replaceTrackId != null && replaceTrackId != added) {
+                    runCatching { mpv.command("sub-remove", replaceTrackId.toString()) }
+                }
+                // Drop the original URL track so libmpv's track-list doesn't show a duplicate entry.
+                if (replacedSource != null) {
+                    externalSubtitleTracks()
+                        .filter { node ->
+                            val id = node.nodeInt("id") ?: return@filter false
+                            val filename = node.nodeString("external-filename") ?: return@filter false
+                            id != added && filename == replacedSource
+                        }
+                        .mapNotNull { node -> node.nodeInt("id") }
+                        .forEach { id -> runCatching { mpv.command("sub-remove", id.toString()) } }
+                }
+                if (!wasPaused) mpv.setPropertyBoolean("pause", false)
+                latestAudioTracks = extractLibmpvTracks(context, type = "audio")
+                latestSubtitleTracks = extractLibmpvTracks(context, type = "sub")
+                updateStyledSubtitle()
+                added
+            }.getOrElse {
+                Log.w(TAG, "Failed to replace audio-synced external subtitle: ${it.message}")
+                null
+            }
+        }
+    }
+
+    override suspend fun restoreOriginalAudioSyncSubtitle(
+        trackId: Int,
+        originalUrl: String?,
+        title: String?,
+        language: String?,
+    ) {
+        if (released.get()) return
+        withContext(mpvDispatcher) {
+            if (released.get()) return@withContext
+            runCatching {
+                if (originalUrl != null && mpv.getPropertyString("sid")?.toIntOrNull() == trackId) {
+                    val safeTitle = title?.takeIf { it.isNotBlank() }
+                    val safeLanguage = language?.takeIf { it.isNotBlank() }
+                    val source = originalUrl.toMpvSource()
+                    when {
+                        safeTitle != null && safeLanguage != null ->
+                            mpv.command("sub-add", source, "select", safeTitle, safeLanguage)
+                        safeTitle != null -> mpv.command("sub-add", source, "select", safeTitle)
+                        else -> mpv.command("sub-add", source, "select")
+                    }
+                    mpv.setPropertyBoolean("sub-visibility", !styledSubtitleVisible)
+                }
+                mpv.command("sub-remove", trackId.toString())
+                latestAudioTracks = extractLibmpvTracks(context, type = "audio")
+                latestSubtitleTracks = extractLibmpvTracks(context, type = "sub")
+                updateStyledSubtitle()
+            }.onFailure {
+                Log.w(TAG, "Failed to restore original external subtitle: ${it.message}")
+            }
+        }
+    }
+
 
     fun setAnimeShaderPaths(paths: List<String>) {
         if (paths == activeAnimeShaderPaths) return
@@ -2788,14 +2908,15 @@ private class NuvioLibmpvView(
         }
     }
 
-    fun applyNightMode(enabled: Boolean) {
+    fun applyNightMode(mode: NightMode) {
+        val enabled = PlayerNightMode.hasFilter(mode)
         executeMpv {
             runCatching { mpv.command("af", "remove", PlayerNightMode.MPV_FILTER_LABEL) }
             if (enabled) {
-                mpv.command("af", "add", PlayerNightMode.MPV_FILTER)
+                mpv.command("af", "add", PlayerNightMode.filter(mode))
             }
             val chain = runCatching { mpv.getPropertyString("af") }.getOrNull()
-            InAppLogger.info("Player/NightMode", "libmpv night mode ${if (enabled) "on" else "off"} af=$chain")
+            InAppLogger.info("Player/NightMode", "libmpv night mode ${mode.settingValue} af=$chain")
             if (enabled && chain?.contains(PlayerNightMode.MPV_FILTER_LABEL) != true) {
                 InAppLogger.warn("Player/NightMode", "libmpv did not keep the night mode filter; acompressor may be missing from its FFmpeg build")
             }
@@ -4278,17 +4399,9 @@ private class PlayerOutputAudioProcessor(
             field = value.coerceIn(0f, 2f)
         }
 
-    @Volatile
-    var nightModeEnabled: Boolean = false
-
     private var downmix = false
     private var limiterGain = 1f
     private var releaseCoefficient = 0f
-    private var nightLevel = 0f
-    private var nightGain = 1f
-    private var nightAttackCoefficient = 0f
-    private var nightReleaseCoefficient = 0f
-    private var frameMeanSquare = 0f
     private val frame = FloatArray(MAX_CHANNELS)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -4297,8 +4410,6 @@ private class PlayerOutputAudioProcessor(
         if (channels <= 0 || channels > MAX_CHANNELS) return AudioProcessor.AudioFormat.NOT_SET
         downmix = stereoDownmixEnabled && (channels == 6 || channels == 8)
         releaseCoefficient = 1f - exp(-1f / (LIMITER_RELEASE_SECONDS * inputAudioFormat.sampleRate))
-        nightAttackCoefficient = 1f - exp(-1f / (NIGHT_ATTACK_SECONDS * inputAudioFormat.sampleRate))
-        nightReleaseCoefficient = 1f - exp(-1f / (NIGHT_RELEASE_SECONDS * inputAudioFormat.sampleRate))
         return if (downmix) {
             AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
         } else {
@@ -4313,9 +4424,7 @@ private class PlayerOutputAudioProcessor(
         val frames = input.remaining() / (2 * inputChannels)
         val output = replaceOutputBuffer(frames * outputChannels * 2).order(ByteOrder.nativeOrder())
         val gain = playerBoostLinearGain(level)
-        val night = nightModeEnabled
-
-        if (!downmix && gain == 1f && !night && limiterGain >= 1f) {
+        if (!downmix && gain == 1f && limiterGain >= 1f) {
             val bytes = frames * inputChannels * 2
             val slice = input.duplicate()
             slice.limit(slice.position() + bytes)
@@ -4328,13 +4437,7 @@ private class PlayerOutputAudioProcessor(
                 } else {
                     readFrame(input, inputChannels)
                 }
-                var frameGain = gain
-                if (night) {
-                    val coefficient = if (frameMeanSquare > nightLevel) nightAttackCoefficient else nightReleaseCoefficient
-                    nightLevel += (frameMeanSquare - nightLevel) * coefficient
-                    if (it % NIGHT_CONTROL_FRAMES == 0) nightGain = nightCompressorGain(nightLevel)
-                    frameGain *= nightGain
-                }
+                val frameGain = gain
                 var peak = 0f
                 for (channel in 0 until outputChannels) {
                     val boosted = frame[channel] * frameGain
@@ -4362,19 +4465,9 @@ private class PlayerOutputAudioProcessor(
     }
 
     private fun readFrame(input: ByteBuffer, channels: Int) {
-        var sum = 0f
         for (channel in 0 until channels) {
-            val sample = input.short / SHORT_SCALE
-            frame[channel] = sample
-            sum += sample * sample
+            frame[channel] = input.short / SHORT_SCALE
         }
-        frameMeanSquare = sum / channels
-    }
-
-    private fun nightCompressorGain(meanSquare: Float): Float {
-        val over = 10f * log10(maxOf(meanSquare, 1e-10f)) - NIGHT_THRESHOLD_DB
-        val gainDb = NIGHT_MAKEUP_DB - maxOf(over, 0f) * (1f - 1f / NIGHT_RATIO)
-        return 10f.pow(gainDb / 20f)
     }
 
     private fun downmixToStereo(channels: Int) {
@@ -4393,15 +4486,11 @@ private class PlayerOutputAudioProcessor(
 
     override fun onFlush() {
         limiterGain = 1f
-        nightLevel = 0f
-        nightGain = 1f
     }
 
     override fun onReset() {
         limiterGain = 1f
         downmix = false
-        nightLevel = 0f
-        nightGain = 1f
     }
 
     private companion object {
@@ -4411,12 +4500,6 @@ private class PlayerOutputAudioProcessor(
         const val LIMITER_RELEASE_SECONDS = 0.15f
         const val SURROUND_COEFFICIENT = 0.707f
         const val DOWNMIX_SCALE = 0.8f
-        const val NIGHT_THRESHOLD_DB = -24f
-        const val NIGHT_RATIO = 6f
-        const val NIGHT_MAKEUP_DB = 12f
-        const val NIGHT_ATTACK_SECONDS = 0.005f
-        const val NIGHT_RELEASE_SECONDS = 0.3f
-        const val NIGHT_CONTROL_FRAMES = 32
     }
 }
 
@@ -4505,7 +4588,13 @@ private class SubtitleOffsetRenderersFactory(
         val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(false)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(GainAudioProcessor(audioAmplificationDbProvider), volumeBoostAudioProcessor))
+            .setAudioProcessors(
+                arrayOf(
+                    GainAudioProcessor(audioAmplificationDbProvider),
+                    NightModeAudioProcessor(nightModeProvider),
+                    volumeBoostAudioProcessor,
+                ),
+            )
             .build()
         return if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
     }

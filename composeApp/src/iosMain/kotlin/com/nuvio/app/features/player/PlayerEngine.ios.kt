@@ -29,6 +29,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.collectAfterPlayback
 import com.nuvio.app.core.ui.trimImageMemoryForPlayback
+import com.nuvio.app.features.audiosync.createIosAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.AutoSyncMpvEngineController
 import com.nuvio.app.features.autosync.IosAutoSyncMpvPlatform
@@ -428,6 +429,20 @@ actual fun PlatformPlayerSurface(
             },
             getPreferredLanguage = { latestPlayerSettings.value.preferredSubtitleLanguage },
             platform = IosAutoSyncMpvPlatform,
+            audioFallbackFactory = {
+                createIosAudioSyncFallback(
+                    scope = coroutineScope,
+                    bridge = bridge,
+                    sourceUrl = sourceUrl,
+                    sourceHeaders = sanitizedSourceHeaders,
+                    getSubtitleHeaders = { subtitleUrl ->
+                        latestExternalSubtitles.value
+                            .firstOrNull { it.url == subtitleUrl }
+                            ?.headers
+                            .orEmpty()
+                    },
+                )
+            },
         )
     }
     DisposableEffect(autoSyncCoordinator) {
@@ -489,11 +504,11 @@ actual fun PlatformPlayerSurface(
         bridge.applyIosVideoOutputSettings(playerSettings)
     }
 
-    val nightModeActive = playerSettings.nightModeActive
-    LaunchedEffect(bridge, nightModeActive) {
+    val nightMode = playerSettings.nightMode
+    LaunchedEffect(bridge, nightMode) {
         bridge.setNightMode(
-            enabled = nightModeActive,
-            filter = PlayerNightMode.MPV_FILTER,
+            enabled = PlayerNightMode.hasFilter(nightMode),
+            filter = PlayerNightMode.filter(nightMode),
             label = PlayerNightMode.MPV_FILTER_LABEL,
         )
     }
