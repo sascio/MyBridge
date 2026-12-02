@@ -282,9 +282,12 @@ jobs:
             return 0
           }
 
-          # Both declarations must exist, but their values may be empty. The app
-          # disables Trakt when either credential is unavailable.
-          for constant in CLIENT_ID CLIENT_SECRET; do
+          # The generated objects declare the compiled-in value as a const and
+          # expose CLIENT_ID / CLIENT_SECRET as getters over IntegrationCredentials
+          # (a credential the user entered in Settings wins), so the const to check
+          # is BUILD_*. Both declarations must exist, but their values may be empty:
+          # the app disables Trakt when either credential is unavailable.
+          for constant in BUILD_CLIENT_ID BUILD_CLIENT_SECRET; do
             if [ ! -f "$trakt" ] || ! grep -Eq "^[[:space:]]*const val ${constant} = \".*\"[[:space:]]*$" "$trakt"; then
               echo "::error::Generated Trakt ${constant} declaration is missing."
               exit 1
@@ -292,8 +295,20 @@ jobs:
             report_populated TRAKT "$trakt" "$constant" || true
           done
           tracking_missing=0
-          report_populated SIMKL "$simkl" CLIENT_ID || tracking_missing=1
-          report_populated MDBLIST "$mdblist" CLIENT_ID || tracking_missing=1
+          report_populated SIMKL "$simkl" BUILD_CLIENT_ID || tracking_missing=1
+          report_populated MDBLIST "$mdblist" BUILD_CLIENT_ID || tracking_missing=1
+          # A user-entered credential is merged over the compiled-in one at
+          # runtime, so a blank BUILD_* is only a defect when nothing can supply it.
+          # Report where the effective value would come from, without any value.
+          for entry in simkl:SimklConfig mdblist:MdbListConfig; do
+            provider="${entry%%:*}"; file="$generated/com/nuvio/app/features/${provider}/${entry##*:}.kt"
+            echo "${provider} effective source: $(
+              if grep -Eq '^[[:space:]]*const val BUILD_CLIENT_ID = ".+"' "$file" 2>/dev/null
+              then echo 'compiled-in client id'
+              else echo 'none compiled in; only a value entered in Settings can enable it'
+              fi
+            )"
+          done
           if [ "$tracking_missing" -ne 0 ]; then
             echo "::error::A required tracking integration is not configured in the generated release."
             exit 1
@@ -534,9 +549,12 @@ jobs:
             return 0
           }
 
-          # Both declarations must exist, but their values may be empty. The app
-          # disables Trakt when either credential is unavailable.
-          for constant in CLIENT_ID CLIENT_SECRET; do
+          # The generated objects declare the compiled-in value as a const and
+          # expose CLIENT_ID / CLIENT_SECRET as getters over IntegrationCredentials
+          # (a credential the user entered in Settings wins), so the const to check
+          # is BUILD_*. Both declarations must exist, but their values may be empty:
+          # the app disables Trakt when either credential is unavailable.
+          for constant in BUILD_CLIENT_ID BUILD_CLIENT_SECRET; do
             if [ ! -f "$trakt" ] || ! grep -Eq "^[[:space:]]*const val ${constant} = \".*\"[[:space:]]*$" "$trakt"; then
               echo "::error::Generated Trakt ${constant} declaration is missing."
               exit 1
@@ -544,8 +562,20 @@ jobs:
             report_populated TRAKT "$trakt" "$constant" || true
           done
           tracking_missing=0
-          report_populated SIMKL "$simkl" CLIENT_ID || tracking_missing=1
-          report_populated MDBLIST "$mdblist" CLIENT_ID || tracking_missing=1
+          report_populated SIMKL "$simkl" BUILD_CLIENT_ID || tracking_missing=1
+          report_populated MDBLIST "$mdblist" BUILD_CLIENT_ID || tracking_missing=1
+          # A user-entered credential is merged over the compiled-in one at
+          # runtime, so a blank BUILD_* is only a defect when nothing can supply it.
+          # Report where the effective value would come from, without any value.
+          for entry in simkl:SimklConfig mdblist:MdbListConfig; do
+            provider="${entry%%:*}"; file="$generated/com/nuvio/app/features/${provider}/${entry##*:}.kt"
+            echo "${provider} effective source: $(
+              if grep -Eq '^[[:space:]]*const val BUILD_CLIENT_ID = ".+"' "$file" 2>/dev/null
+              then echo 'compiled-in client id'
+              else echo 'none compiled in; only a value entered in Settings can enable it'
+              fi
+            )"
+          done
           if [ "$tracking_missing" -ne 0 ]; then
             echo "::error::A required tracking integration is not configured in the generated release."
             exit 1
