@@ -134,19 +134,37 @@ Delivered and now compiling/testing:
 
 ## Known limitations, stated plainly
 
-- **Trakt OAuth tokens are still stored in plaintext** on both platforms for the
-  *account session* (the new device-credential store is encrypted). Encrypting the
-  token store is a real remaining task; it was not attempted here because it
-  touches `ProfileScopedKey` and `LocalAccountDataCleaner` and deserves its own
-  verified change.
+- ~~Trakt OAuth tokens are still stored in plaintext~~ — **fixed.** The account
+  session is now encrypted at rest on both platforms, and an existing plaintext
+  session is migrated in place rather than dropped. Android encrypts with
+  AES/GCM under an AndroidKeyStore key, binding the real storage key in as
+  additional authenticated data so a ciphertext copied into another profile fails
+  to decrypt instead of opening as the wrong session. iOS stores the session in
+  the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so it is
+  not carried to another device by a backup. The SharedPreferences file and
+  profile-scoped key names are unchanged, so `PlatformLocalAccountDataCleaner`
+  keeps erasing the session on an account reset; on iOS the wipe now also clears
+  the Keychain service, which the defaults-only wipe previously missed. A session
+  that cannot be decrypted is reported absent and removed rather than leaving a
+  stuck "connected" state, and a failed write keeps the in-memory session and
+  retries the migration on the next launch. Covered by a pure decision-policy
+  test suite (8 cases) and Android host tests for the key names, profile
+  isolation and removal.
 - The connection tests are read-only probes. A passing test proves the credential
   reached the provider, not that the account has the scopes a feature needs.
 - `ANILIST_CLIENT_SECRET` is user-entered only and has no build input; that is
   intentional and asserted by a test.
 - No release was published. `store.json` still points at the published 0.1.21
   artifacts, which is correct until 0.1.22 artifacts exist and are verified.
-- Stage B/C ports are not started; the deferred order is in the parity matrix.
-- **iOS is not verified by this run.** The green run covers the Android Full APK,
-  script tests and the credential pipeline. The iOS IPA job runs only in the
-  release workflow, so the iOS side of the credential store and PKCE crypto is
-  compiled only when that runs.
+- Stage B/C is **in progress, not finished.** Ported so far: five download
+  presentation helpers, the download row composables with their three missed
+  resources, the bounded addon reader (which existed but was never wired in, so
+  oversized addon responses really were buffered whole), the built-in Usenet
+  addon ordering, the Usenet source/engine-settings/statistics models and the
+  Usenet stream-ranking profiles. Everything else the 1.1.0-beta.4 audit lists is
+  still pending; see the parity matrix for the per-cluster state. Nothing in this
+  report should be read as feature parity with upstream.
+- **iOS is compiled by a dedicated simulator-test workflow, and that workflow is
+  not green.** It caught a real defect the Android build could not: two Keychain
+  readers were missing the `kotlinx.cinterop.get` operator import and would have
+  failed to compile on iOS. Android CI passing says nothing about iOS.
