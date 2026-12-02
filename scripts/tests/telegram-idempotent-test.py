@@ -867,6 +867,22 @@ class ChecksumAndCutoverTests(unittest.TestCase):
 
 
 class BranchPolicyAndContextTests(unittest.TestCase):
+    def setUp(self):
+        # publish.main branches on GITHUB_EVENT_NAME: a workflow_dispatch run is the
+        # reviewed-manual case, which refuses before the state, fence or secret code
+        # any of these tests assert about. The runner's own event therefore decided
+        # which branch was tested, and the same suite passed on a push while failing
+        # on a manual dispatch. Pin it to a release event so every test here exercises
+        # the path it names, wherever the suite runs.
+        patcher = mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "release"}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # This group exercises the older explicit timestamp gate. Ledger-mode
+        # activation and automatic polling have their own dedicated tests.
+        patcher = mock.patch.object(ledger, "publishing_ledger_mode", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def release_file(self) -> str:
         """A real, absolute release payload for publish.main.
 
@@ -895,13 +911,6 @@ class BranchPolicyAndContextTests(unittest.TestCase):
             json.dump(payload, handle)
         self.addCleanup(os.unlink, handle.name)
         return handle.name
-
-    def setUp(self):
-        # This group exercises the older explicit timestamp gate. Ledger-mode
-        # activation and automatic polling have their own dedicated tests.
-        patcher = mock.patch.object(ledger, "publishing_ledger_mode", return_value=False)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def test_effective_rules_require_both_force_push_and_deletion_restrictions(self):
         def runner(stdout, returncode=0):
