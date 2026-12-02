@@ -372,6 +372,7 @@ private fun ExoPlayerSurface(
     val audioDelayUs = remember { AtomicLong(0L) }
     // Read by the playback thread's audio sink; every rebuilt player picks up the current gain.
     val audioAmplificationDb = remember { AtomicInteger(AUDIO_AMPLIFICATION_MIN_DB) }
+    val nightMode = remember { AtomicReference(playerSettings.nightMode) }
     val centerMixLevelDb = remember { AtomicInteger(0) }
     // The current player's FFmpeg audio renderer, for center mix changes during playback.
     val ffmpegAudioRenderer = remember { AtomicReference<FfmpegAudioRenderer?>(null) }
@@ -592,6 +593,7 @@ private fun ExoPlayerSurface(
             subtitleDelayUsProvider = { latestSubtitleDelayMs.value.toLong() * 1_000L },
             audioDelayUsProvider = audioDelayUs::get,
             audioAmplificationDbProvider = audioAmplificationDb::get,
+            nightModeProvider = nightMode::get,
             audioDownmix = audioDownmix,
             preferAppAudioDecoder = bluetoothOutput,
             centerMixLevelDbProvider = centerMixLevelDb::get,
@@ -1892,12 +1894,7 @@ private fun ExoPlayerSurface(
                 }
             },
         )
-        StyledSubtitleOverlay(
-            subtitlePresenter.text,
-            currentSubtitleStyle,
-            videoAspectRatio = videoAspectRatio,
-            videoResizeMode = resizeMode,
-        )
+        StyledSubtitleOverlay(subtitlePresenter.cues, currentSubtitleStyle)
     }
 }
 
@@ -2300,12 +2297,7 @@ private fun LibmpvPlayerSurface(
             },
         )
         playerViewRef?.let { view ->
-            StyledSubtitleOverlay(
-                view.subtitleText,
-                view.subtitleStyle,
-                videoAspectRatio = view.subtitleVideoAspectRatio,
-                videoResizeMode = resizeMode,
-            )
+            StyledSubtitleOverlay(view.subtitleCues, view.subtitleStyle)
         }
     }
 }
@@ -2479,6 +2471,10 @@ private class NuvioLibmpvView(
         private set
     var subtitleStyle by mutableStateOf(SubtitleStyleState.DEFAULT)
         private set
+
+    /** libmpv's rendered subtitle, parsed into positioned cues for the styled overlay. */
+    var subtitleCues: StyledSubtitleCues by mutableStateOf(StyledSubtitleCues())
+        private set
     private var appliedSubtitleStyle = SubtitleStyleState.DEFAULT
     private var styledSubtitleVisible = false
 
@@ -2492,11 +2488,16 @@ private class NuvioLibmpvView(
                 mpv.setPropertyBoolean("sub-visibility", !styled)
                 styledSubtitleVisible = styled
             }
-            val text = if (styled) mpv.getPropertyString("sub-text").orEmpty() else ""
+            val text = if (styled) {
+                mpv.getPropertyString("sub-text/ass") ?: mpv.getPropertyString("sub-text").orEmpty()
+            } else {
+                ""
+            }
             val style = appliedSubtitleStyle
             post {
                 if (!released.get()) {
                     subtitleText = text
+                    subtitleCues = parseMpvSubtitleText(text)
                     subtitleStyle = style
                 }
             }
@@ -4566,6 +4567,7 @@ private class SubtitleOffsetRenderersFactory(
     private val subtitleDelayUsProvider: () -> Long,
     private val audioDelayUsProvider: () -> Long,
     private val audioAmplificationDbProvider: () -> Int,
+    private val nightModeProvider: () -> NightMode,
     private val audioDownmix: FfmpegAudioDownmix?,
     private val preferAppAudioDecoder: Boolean,
     private val centerMixLevelDbProvider: () -> Int,

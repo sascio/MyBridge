@@ -15,6 +15,10 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.usenet.BuiltInUsenetOrder
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -34,6 +39,18 @@ object StreamsRepository {
 
     private var activeJob: Job? = null
     private var activeRequestKey: String? = null
+
+    init {
+        // A release that just failed for good, or played, is relabelled and moved in the list on screen.
+        scope.launch {
+            UsenetPlayback.outcomeChanges.drop(1).collect {
+                _uiState.update { current ->
+                    val groups = UsenetPlayback.arrangeOutcomes(current.groups)
+                    if (groups === current.groups) current else current.copy(groups = groups)
+                }
+            }
+        }
+    }
 
     fun requestToken(
         type: String,
@@ -221,6 +238,7 @@ object StreamsRepository {
                     addonName = addon.displayTitle.ifBlank { manifest.name },
                     addonId = addon.streamAddonInstanceId(manifest.id),
                     manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
                 )
             }
 
@@ -244,6 +262,13 @@ object StreamsRepository {
 
         // Initialise loading placeholders and publish all work through the shared search session.
         // StreamBridge's CloudStream targets remain part of the same task set and cache identity.
+
+        // Built-in Usenet search beside the add-ons, providers and CloudStream targets.
+        val usenetSource = if (isNativeServerRequest) {
+            null
+        } else {
+            UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
+        }
         val searchTargets = StreamSearchTargets(
             type = type,
             videoId = videoId,
@@ -255,8 +280,15 @@ object StreamsRepository {
             cloudStreamTargets = cloudStreamTargets,
             cloudStreamTitle = cloudStreamTitle,
             cloudStreamYear = cloudStreamYear,
+            usenetSource = usenetSource,
         )
-        val installedAddonOrder = streamAddons.map { it.addonName }
+        // Built-in Usenet is ranked with the add-ons wherever the user put it.
+        val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
+            addonNames = streamAddons.map { it.addonName },
+            addonUrls = streamAddons.map { it.manifestUrl },
+            usenetName = usenetSource?.addonName,
+            addonsAbove = UsenetRepository.sources().addonsAbove,
+        )
         val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
@@ -278,7 +310,8 @@ object StreamsRepository {
                 streams = emptyList(),
                 isLoading = true,
             )
-        } + serverSources.map { it.loadingGroup() }, installedAddonOrder, preferredGroupIds)
+        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
+            installedAddonOrder, preferredGroupIds)
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = StreamsUiState(
             requestToken = requestToken,
@@ -390,7 +423,7 @@ object StreamsRepository {
                 if (
                     _uiState.value.groups.areAutoPlaySourcesLoaded(
                         source = playerSettings.streamAutoPlaySource,
-                        installedAddonIds = installedAddonIds,
+                        installedAddonIds = autoPlayAddonIds,
                     )
                 ) {
                     settleAutoPlay(evaluateAutoPlay())
@@ -398,10 +431,12 @@ object StreamsRepository {
             }
 
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
+                // Results held from earlier predate releases tried since: label and arrange them again.
+                val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
                 val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(group),
+                    groups = listOf(arrangedGroup),
                     rules = streamBadgeRules,
-                ).firstOrNull() ?: group
+                ).firstOrNull() ?: arrangedGroup
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,

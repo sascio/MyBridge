@@ -182,7 +182,6 @@ fun ProfileSelectionScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val backgroundProfile = profileState.activeProfile ?: profileState.profiles.firstOrNull()
 
     BoxWithConstraints(
         modifier = modifier
@@ -256,15 +255,21 @@ fun ProfileSelectionScreen(
                     },
                 )
 
-                Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
+            Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
 
-                val profiles = profileState.profiles
-                val items = profiles.size + if (isEditMode && profiles.size < MAX_PROFILES) 1 else 0
+            val profiles = profileState.profiles
+            val items = profiles.size + if (isEditMode && profiles.size < MAX_PROFILES) 1 else 0
 
-                if (isTabletLayout) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+            if (isTabletLayout) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -329,45 +334,33 @@ fun ProfileSelectionScreen(
                                         }
                                         index++
                                     } else {
-                                        if (profiles.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.width(150.dp))
-                                        }
+                                        AddProfileCard(
+                                            animDelay = currentIndex * 80,
+                                            enabled = interactionEnabled,
+                                            onClick = onAddProfile,
+                                        )
+                                    }
+                                    index++
+                                } else {
+                                    if (profiles.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(150.dp))
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
+            Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
 
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer { alpha = manageAlpha.value }
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            else Color.Transparent,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                            shape = RoundedCornerShape(24.dp),
-                        )
-                        .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = if (isEditMode) {
-                            stringResource(Res.string.action_done)
-                        } else {
-                            stringResource(Res.string.profile_manage_profiles)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (isEditMode) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { alpha = manageAlpha.value }
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        if (isEditMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        else Color.Transparent,
                     )
                 }
 
@@ -389,9 +382,11 @@ fun ProfileSelectionScreen(
                 Spacer(modifier = Modifier.height(if (isTabletLayout) 0.dp else 32.dp))
               }
             }
+
+            Spacer(modifier = Modifier.height(if (isTabletLayout) 0.dp else 32.dp))
         }
 
-        if (onBack != null && interactionEnabled && contentVisible) {
+        if (onBack != null && interactionEnabled) {
             NuvioBackButton(
                 onClick = onBack,
                 modifier = Modifier
