@@ -10,8 +10,12 @@ internal val PlayerScreenRuntime.isAssSubtitleStyleActive: Boolean
         return subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.formatBadge == SubtitleFormatBadge.ASS
     }
 
+/**
+ * The style the overlay draws with. StreamBridge keeps one subtitle style for every format and
+ * folds ASS overrides into it, so there is no separate ASS-only style to switch to here.
+ */
 internal val PlayerScreenRuntime.activeSubtitleStyle: SubtitleStyleState
-    get() = if (isAssSubtitleStyleActive) playerSettingsUiState.assSubtitleStyle else subtitleStyle
+    get() = subtitleStyle
 
 internal val PlayerScreenRuntime.activeAddonSubtitleType: String
     get() = contentType ?: parentMetaType

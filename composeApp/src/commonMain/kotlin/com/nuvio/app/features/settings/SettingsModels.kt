@@ -179,6 +179,11 @@ internal enum class SettingsPage(
         category = SettingsCategory.System,
         parentPage = Root,
     ),
+    Integrations(
+        titleRes = Res.string.compose_settings_page_integrations,
+        category = SettingsCategory.Services,
+        parentPage = Root,
+    ),
     Usenet(
         titleRes = Res.string.compose_settings_page_usenet,
         category = SettingsCategory.Services,
@@ -265,11 +270,6 @@ internal enum class SettingsPage(
         titleRes = Res.string.compose_settings_page_meta_screen,
         category = SettingsCategory.Look,
         parentPage = Layout,
-    ),
-    Integrations(
-        titleRes = Res.string.compose_settings_page_integrations,
-        category = SettingsCategory.Services,
-        parentPage = Root,
     ),
     TmdbEnrichment(
         titleRes = Res.string.compose_settings_page_tmdb_enrichment,

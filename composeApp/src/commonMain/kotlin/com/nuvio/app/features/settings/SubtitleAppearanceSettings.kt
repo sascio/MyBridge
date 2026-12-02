@@ -130,9 +130,15 @@ internal fun SubtitleAppearanceSettings(
                             style.copy(appearance = style.appearance.copy(outlineBlur = blur)),
                         )
                     },
+                )
+                SettingsSliderRow(
                     title = stringResource(Res.string.subtitle_outline_width),
-                    value = style.outlineWidth, valueText = { it.toString() },
-                    valueRange = subtitleOutlineWidthRange, step = 1, isTablet = isTablet, enabled = enabled,
+                    value = style.outlineWidth,
+                    valueText = { it.toString() },
+                    valueRange = subtitleOutlineWidthRange,
+                    step = 1,
+                    isTablet = isTablet,
+                    enabled = enabled,
                     onValueChange = { onStyleChanged(style.copy(outlineWidth = it)) },
                 )
             }

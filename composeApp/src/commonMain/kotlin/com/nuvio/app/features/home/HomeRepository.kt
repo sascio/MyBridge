@@ -149,7 +149,6 @@ object HomeRepository {
                     firstErrorMessage = result.exceptionOrNull()?.message
                 }
                 attemptedKeys += request.cacheKey
-                batch.mapTo(attemptedKeys, HomeCatalogDefinition::cacheKey)
                 val heroSourcesResolved = attemptedKeys.containsAll(heroSourceKeys)
                 cachedSections = loadedSections.toMap()
                 lastErrorMessage = firstErrorMessage
