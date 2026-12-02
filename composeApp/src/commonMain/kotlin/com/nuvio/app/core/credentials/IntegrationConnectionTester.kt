@@ -55,7 +55,7 @@ internal object IntegrationConnectionTester {
             status in 200..299 -> ok("Trakt accepted this Client ID.")
             status == 401 || status == 403 ->
                 fail("Trakt rejected this Client ID. Check it is copied exactly from My Apps.")
-            0 -> fail("Trakt could not be reached. Check the connection and try again.")
+            status == 0 -> fail("Trakt could not be reached. Check the connection and try again.")
             else -> fail("Trakt answered with HTTP $status.")
         }
     }
@@ -82,7 +82,7 @@ internal object IntegrationConnectionTester {
         return when {
             status in 200..299 -> ok("Simkl accepted this Client ID.")
             status in 400..499 -> fail("Simkl rejected this Client ID (HTTP $status).")
-            0 -> fail("Simkl could not be reached. Check the connection and try again.")
+            status == 0 -> fail("Simkl could not be reached. Check the connection and try again.")
             else -> fail("Simkl answered with HTTP $status.")
         }
     }
@@ -105,7 +105,7 @@ internal object IntegrationConnectionTester {
         return when {
             status in 200..299 -> ok("MDBList accepted this Client ID.")
             status in 400..499 -> fail("MDBList rejected this Client ID (HTTP $status).")
-            0 -> fail("MDBList could not be reached. Check the connection and try again.")
+            status == 0 -> fail("MDBList could not be reached. Check the connection and try again.")
             else -> fail("MDBList answered with HTTP $status.")
         }
     }
@@ -133,7 +133,7 @@ internal object IntegrationConnectionTester {
         return when {
             status in 200..299 -> ok("AniList is reachable. The client id is checked when you sign in.")
             status == 429 -> fail("AniList is rate limiting right now. Try again shortly.")
-            0 -> fail("AniList could not be reached. Check the connection and try again.")
+            status == 0 -> fail("AniList could not be reached. Check the connection and try again.")
             else -> fail("AniList answered with HTTP $status.")
         }
     }
@@ -154,7 +154,7 @@ internal object IntegrationConnectionTester {
             status in 200..299 -> ok("WeTrakr is reachable and answered the health check.")
             status == 401 || status == 403 ->
                 fail("WeTrakr rejected the credentials. Check the Client ID or API key.")
-            0 -> fail("WeTrakr could not be reached. Check the connection and try again.")
+            status == 0 -> fail("WeTrakr could not be reached. Check the connection and try again.")
             else -> fail("WeTrakr answered with HTTP $status.")
         }
     }
@@ -172,7 +172,7 @@ internal object IntegrationConnectionTester {
         return when {
             status in 200..299 -> ok("MDBList accepted this API key.")
             status == 401 || status == 403 -> fail("MDBList rejected this API key.")
-            0 -> fail("MDBList could not be reached. Check the connection and try again.")
+            status == 0 -> fail("MDBList could not be reached. Check the connection and try again.")
             else -> fail("MDBList answered with HTTP $status.")
         }
     }

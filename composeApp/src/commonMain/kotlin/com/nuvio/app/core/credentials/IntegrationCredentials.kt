@@ -292,13 +292,10 @@ internal object IntegrationCredentials {
 
     fun resolve(key: CredentialKey): CredentialResolution {
         ensureLoaded()
-        val user: String?
-        val build: String?
-        synchronized(lock) {
-            user = values[key]
-            build = buildValues[key]
-        }
-        return CredentialResolutionPolicy.resolve(key, build, user)
+        // Read both maps inside one lock so a concurrent save cannot produce a
+        // mixed pair (new user value against an old build value).
+        val snapshot = synchronized(lock) { values[key] to buildValues[key] }
+        return CredentialResolutionPolicy.resolve(key, snapshot.second, snapshot.first)
     }
 
     fun value(key: CredentialKey): String = resolve(key).value

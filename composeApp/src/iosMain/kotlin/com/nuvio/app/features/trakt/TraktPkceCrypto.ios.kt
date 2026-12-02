@@ -16,8 +16,8 @@ import platform.Security.kSecRandomDefault
  * PKCE implementation so both providers rely on the same reviewed primitives.
  */
 @OptIn(ExperimentalForeignApi::class)
-internal actual object TraktPkceCrypto : PkceCrypto {
-    actual override fun secureRandomBytes(size: Int): ByteArray {
+internal object TraktPkceCrypto : PkceCrypto {
+    override fun secureRandomBytes(size: Int): ByteArray {
         require(size > 0) { "Secure random size must be positive" }
         val bytes = ByteArray(size)
         val status = SecRandomCopyBytes(kSecRandomDefault, size.toULong(), bytes.refTo(0))
@@ -25,7 +25,7 @@ internal actual object TraktPkceCrypto : PkceCrypto {
         return bytes
     }
 
-    actual override fun sha256(value: ByteArray): ByteArray {
+    override fun sha256(value: ByteArray): ByteArray {
         require(value.isNotEmpty()) { "SHA-256 input must not be empty" }
         val output = UByteArray(CC_SHA256_DIGEST_LENGTH.toInt())
         CC_SHA256(value.refTo(0), value.size.toUInt(), output.refTo(0))
