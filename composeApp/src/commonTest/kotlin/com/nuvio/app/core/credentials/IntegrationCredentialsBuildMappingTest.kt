@@ -38,13 +38,21 @@ class IntegrationCredentialsBuildMappingTest {
         assertEquals(generatedKeys, CredentialKey.entries.map { it.storageId }.toSet())
     }
 
+    /** Credentials that carry a public, non-secret default, so they are never blank. */
+    private val defaultedKeys = setOf("TRAKT_REDIRECT_URI")
+
     @Test
     fun anUnconfiguredBuildResolvesEveryCredentialAsMissing() {
         // This is the state of a source build and of CI: no credentials anywhere.
-        val configured = IntegrationCredentialBuildConfig.values.filterValues { it.isNotBlank() }
+        // TRAKT_REDIRECT_URI is excluded because the app's own callback scheme is a
+        // public default rather than a configured credential.
+        val configured = IntegrationCredentialBuildConfig.values
+            .filterKeys { it !in defaultedKeys }
+            .filterValues { it.isNotBlank() }
         if (configured.isNotEmpty()) return // a release build injects real values; nothing to assert
 
         CredentialKey.entries.forEach { key ->
+            if (key.storageId in defaultedKeys) return@forEach
             val resolved = CredentialResolutionPolicy.resolve(
                 key = key,
                 buildValue = IntegrationCredentialBuildConfig.values[key.storageId],
@@ -63,8 +71,13 @@ class IntegrationCredentialsBuildMappingTest {
         CredentialKey.entries.forEach { key ->
             assertTrue(report.contains(key.storageId), "report should mention ${key.storageId}")
         }
-        IntegrationCredentialBuildConfig.values.filterValues { it.isNotBlank() }.forEach { (name, value) ->
-            assertFalse(report.contains(value), "presence report leaked the value of $name")
-        }
+        // Only real credentials are checked: a public default such as the callback
+        // URI is not a secret and may legitimately appear in documentation.
+        IntegrationCredentialBuildConfig.values
+            .filterKeys { it !in defaultedKeys }
+            .filterValues { it.isNotBlank() }
+            .forEach { (name, value) ->
+                assertFalse(report.contains(value), "presence report leaked the value of $name")
+            }
     }
 }

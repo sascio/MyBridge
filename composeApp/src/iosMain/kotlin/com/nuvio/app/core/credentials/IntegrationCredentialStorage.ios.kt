@@ -26,7 +26,7 @@ import platform.Security.*
 internal actual object IntegrationCredentialStorage {
     private const val serviceName = "com.nuvio.media.integration-credentials"
 
-    actual override fun read(key: CredentialKey): String? = withQuery(key) { query ->
+    actual fun read(key: CredentialKey): String? = withQuery(key) { query ->
         CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue)
         CFDictionarySetValue(query, kSecMatchLimit, kSecMatchLimitOne)
         memScoped {
@@ -44,7 +44,7 @@ internal actual object IntegrationCredentialStorage {
         }
     }
 
-    actual override fun write(key: CredentialKey, value: String) = withQuery(key) { query ->
+    actual fun write(key: CredentialKey, value: String) = withQuery(key) { query ->
         val bytes = value.encodeToByteArray().toUByteArray()
         require(bytes.isNotEmpty()) { "Integration credentials cannot be empty" }
         val data = CFDataCreate(null, bytes.refTo(0), bytes.size.toLong())
@@ -80,14 +80,14 @@ internal actual object IntegrationCredentialStorage {
         }
     }
 
-    actual override fun remove(key: CredentialKey) = withQuery(key) { query ->
+    actual fun remove(key: CredentialKey) = withQuery(key) { query ->
         val status = SecItemDelete(query)
         check(status == errSecSuccess || status == errSecItemNotFound) {
             "Unable to remove an integration credential (OSStatus $status)"
         }
     }
 
-    actual override fun clear() {
+    actual fun clear() {
         CredentialKey.entries.forEach(::remove)
     }
 

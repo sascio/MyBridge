@@ -47,7 +47,7 @@ internal actual object IntegrationCredentialStorage {
         }
     }
 
-    actual override fun read(key: CredentialKey): String? = synchronized(lock) {
+    actual fun read(key: CredentialKey): String? = synchronized(lock) {
         val prefs = preferences ?: return@synchronized null
         val stored = prefs.getString(key.storageId, null) ?: return@synchronized null
         try {
@@ -67,7 +67,7 @@ internal actual object IntegrationCredentialStorage {
         }
     }
 
-    actual override fun write(key: CredentialKey, value: String) = synchronized(lock) {
+    actual fun write(key: CredentialKey, value: String) = synchronized(lock) {
         val prefs = preferences ?: return@synchronized
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
@@ -79,14 +79,14 @@ internal actual object IntegrationCredentialStorage {
         }
     }
 
-    actual override fun remove(key: CredentialKey) = synchronized(lock) {
+    actual fun remove(key: CredentialKey) = synchronized(lock) {
         val prefs = preferences ?: return@synchronized
         if (!prefs.edit().remove(key.storageId).commit()) {
             throw IOException("Unable to remove an integration credential")
         }
     }
 
-    actual override fun clear() = synchronized(lock) {
+    actual fun clear() = synchronized(lock) {
         val prefs = preferences ?: return@synchronized
         if (!prefs.edit().clear().commit()) {
             throw IOException("Unable to clear integration credentials")
