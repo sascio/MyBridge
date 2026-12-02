@@ -1,12 +1,7 @@
 package com.nuvio.app.features.usenet
 
-import com.google.re2j.Pattern
 import java.util.Locale
 import java.util.regex.Pattern as NativePattern
-
-/** User-written profile patterns run on RE2J, which rejects lookaround and backreferences. */
-internal actual fun isValidRankingPattern(value: String): Boolean =
-    runCatching { Pattern.compile(value, Pattern.CASE_INSENSITIVE) }.isSuccess
 
 /** Facts are independent of preferences and parsed once for each incoming release. */
 internal data class StreamRankingFacts(

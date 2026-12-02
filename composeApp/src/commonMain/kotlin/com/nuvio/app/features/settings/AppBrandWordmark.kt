@@ -90,36 +90,3 @@ private object AppBrandWordmarkCache {
         return bitmap
     }
 }
-
-@Composable
-internal fun PreloadAppBrandWordmark() {
-    val resource = rememberAppBrandWordmarkResource(icon = null)
-    val environment = rememberResourceEnvironment()
-    LaunchedEffect(resource, environment) {
-        AppBrandWordmarkCache.load(resource, environment)
-    }
-}
-
-@Composable
-private fun rememberAppBrandWordmarkResource(icon: AppIconOption?): DrawableResource {
-    val state by remember {
-        AppIconRepository.ensureLoaded()
-        AppIconRepository.state
-    }.collectAsStateWithLifecycle()
-    return icon?.wordmarkResource ?: MaterialTheme.appTheme.wordmarkResource(state.selected)
-}
-
-private object AppBrandWordmarkCache {
-    private val bitmaps = MutableStateFlow<Map<DrawableResource, ImageBitmap>>(emptyMap())
-
-    operator fun get(resource: DrawableResource): ImageBitmap? = bitmaps.value[resource]
-
-    suspend fun load(resource: DrawableResource, environment: ResourceEnvironment): ImageBitmap {
-        get(resource)?.let { return it }
-        val bitmap = withContext(Dispatchers.Default) {
-            getDrawableResourceBytes(environment, resource).decodeToImageBitmap()
-        }
-        bitmaps.update { cached -> cached + (resource to bitmap) }
-        return bitmap
-    }
-}

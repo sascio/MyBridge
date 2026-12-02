@@ -604,12 +604,6 @@ private fun excludeFromBackupOnce(path: String) {
     if (excluded) downloadsExcludedFromBackup = true
 }
 
-@OptIn(ExperimentalForeignApi::class)
-private fun removePathIfExists(path: String): Boolean {
-    if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return true
-    return NSFileManager.defaultManager.removeItemAtPath(path, null)
-}
-
 /** Only the app-owned download directory is changed, not a user-selected folder. */
 @OptIn(ExperimentalForeignApi::class)
 private fun excludeDownloadsFromBackupOnce(path: String) {
