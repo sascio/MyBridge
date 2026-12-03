@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
+import com.nuvio.app.isIos
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -499,7 +500,9 @@ class SiloProviderTest {
         val start = Json.parseToJsonElement(http.requests("/api/v2/playback/start").single().text).jsonObject
         val context = start["client_playback_context"]!!.jsonObject
         assertEquals("mobile", context["form_factor"]?.jsonPrimitive?.content)
-        assertEquals("android", context["device"]!!.jsonObject["platform"]?.jsonPrimitive?.content)
+        // Silo names the platform of the device that is playing; this suite runs on
+        // both Android's JVM host and the iOS simulator, so assert the live value.
+        assertEquals(if (isIos) "ios" else "android", context["device"]!!.jsonObject["platform"]?.jsonPrimitive?.content)
     }
 
     @Test
