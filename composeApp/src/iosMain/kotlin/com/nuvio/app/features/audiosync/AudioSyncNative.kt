@@ -40,6 +40,9 @@ interface AudioSyncNativeBridge {
         sink: AudioSyncNativePcmSink,
     ): AudioSyncNativeSpotResult
 
+    /** False when this build carries no recognizer runtime (iOS ships without sherpa-onnx). */
+    fun supportsRecognizer(): Boolean = true
+
     fun createRecognizer(
         encoder: String,
         decoder: String,

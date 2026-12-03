@@ -6,7 +6,6 @@ import Libavformat
 import Libavutil
 import Libswresample
 import Network
-import SherpaOnnxC
 
 private let audioSyncSampleRate: Int32 = 16_000
 private let audioSyncNoTimestamp = Int64.min
@@ -63,6 +62,12 @@ final class AudioSyncNativeBridgeImpl: NSObject, AudioSyncNativeBridge {
         )
     }
 
+    func supportsRecognizer() -> Bool {
+        // No Apple sherpa-onnx framework is published at the pinned version, so this
+        // build carries no recognizer runtime and must say so rather than offer one.
+        false
+    }
+
     func createRecognizer(
         encoder: String,
         decoder: String,
@@ -71,14 +76,12 @@ final class AudioSyncNativeBridgeImpl: NSObject, AudioSyncNativeBridge {
         threads: Int32,
         provider: String
     ) -> (any AudioSyncNativeRecognizer)? {
-        AudioSyncSherpaRecognizer(
-            encoder: encoder,
-            decoder: decoder,
-            joiner: joiner,
-            tokens: tokens,
-            threads: threads,
-            provider: provider
-        )
+        // The on-device speech recognizer needs sherpa-onnx, which publishes no
+        // Apple framework at the pinned version, so this build ships without it.
+        // Returning nil is the documented "unsupported" answer: IosAsrModel
+        // reports the model as unavailable and audio sync uses the mpv-based
+        // path instead of on-device recognition.
+        nil
     }
 
     func downloadFile(
@@ -375,75 +378,6 @@ private final class AudioSyncResampler {
 
     deinit {
         close()
-    }
-}
-
-final class AudioSyncSherpaRecognizer: NSObject, AudioSyncNativeRecognizer {
-    private let lock = NSLock()
-    private var recognizer: OpaquePointer?
-
-    init?(encoder: String, decoder: String, joiner: String, tokens: String, threads: Int32, provider: String) {
-        let strings = [encoder, decoder, joiner, tokens, provider, "transducer", "greedy_search"].map { strdup($0) }
-        defer { strings.forEach { free($0) } }
-        var config = SherpaOnnxOfflineRecognizerConfig()
-        config.feat_config.sample_rate = audioSyncSampleRate
-        config.feat_config.feature_dim = 80
-        config.model_config.transducer.encoder = UnsafePointer(strings[0])
-        config.model_config.transducer.decoder = UnsafePointer(strings[1])
-        config.model_config.transducer.joiner = UnsafePointer(strings[2])
-        config.model_config.tokens = UnsafePointer(strings[3])
-        config.model_config.num_threads = threads
-        config.model_config.provider = UnsafePointer(strings[4])
-        config.model_config.model_type = UnsafePointer(strings[5])
-        config.decoding_method = UnsafePointer(strings[6])
-        config.max_active_paths = 4
-        guard let created = SherpaOnnxCreateOfflineRecognizer(&config) else { return nil }
-        recognizer = created
-        super.init()
-    }
-
-    func transcribe(samples: Data, frames: Int32) -> AudioSyncNativeTranscript {
-        lock.lock()
-        defer { lock.unlock() }
-        let empty = AudioSyncNativeTranscript(tokens: [], timestamps: [])
-        guard let recognizer, frames > 0, let stream = SherpaOnnxCreateOfflineStream(recognizer) else { return empty }
-        defer { SherpaOnnxDestroyOfflineStream(stream) }
-        samples.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress?.assumingMemoryBound(to: Float.self) else { return }
-            SherpaOnnxAcceptWaveformOffline(stream, audioSyncSampleRate, base, frames)
-        }
-        SherpaOnnxDecodeOfflineStream(recognizer, stream)
-        guard let result = SherpaOnnxGetOfflineStreamResult(stream) else { return empty }
-        defer { SherpaOnnxDestroyOfflineRecognizerResult(result) }
-        let count = Int(result.pointee.count)
-        var tokens: [String] = []
-        var timestamps: [KotlinDouble] = []
-        if let array = result.pointee.tokens_arr {
-            for index in 0..<count {
-                tokens.append(array[index].map { String(cString: $0) } ?? "")
-            }
-        }
-        if let times = result.pointee.timestamps {
-            for index in 0..<count {
-                timestamps.append(KotlinDouble(value: Double(times[index])))
-            }
-        }
-        return AudioSyncNativeTranscript(tokens: tokens, timestamps: timestamps)
-    }
-
-    func close() {
-        lock.lock()
-        defer { lock.unlock() }
-        if let recognizer {
-            SherpaOnnxDestroyOfflineRecognizer(recognizer)
-        }
-        recognizer = nil
-    }
-
-    deinit {
-        if let recognizer {
-            SherpaOnnxDestroyOfflineRecognizer(recognizer)
-        }
     }
 }
 

@@ -97,7 +97,10 @@ internal object IosAsrModel {
     private fun publish(progress: Float = 0f, error: String? = null) {
         SubtitleSyncStatus.publishSpeechModel(
             SpeechModelState(
-                supported = AudioSyncNativeRegistry.bridge != null,
+                // A bridge that cannot create a recognizer must not advertise the model:
+                // on iOS the sherpa-onnx runtime is not available, so the setting is
+                // reported as unsupported rather than offering a download that can never run.
+                supported = AudioSyncNativeRegistry.bridge?.supportsRecognizer() == true,
                 sizeMb = AsrModelFiles.DOWNLOAD_MB,
                 downloaded = isReady(),
                 downloading = downloading.value,
