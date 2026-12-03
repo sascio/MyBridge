@@ -227,6 +227,32 @@ jobs:
               print(f"::error title=simulator diagnostics {start // 3000 + 1}::{encoded_chunk}")
           encoded = excerpt[-9000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=Gradle simulator test diagnostics::{encoded}")
+
+          # Gradle wraps the test report path in prose, which is not a failing test
+          # name. Read the JUnit XML and name each failure explicitly so a run is
+          # diagnosable from the checks API alone.
+          import glob, xml.etree.ElementTree as ET
+          failed = []
+          for path in glob.glob("composeApp/build/test-results/iosSimulatorArm64Test/**/TEST-*.xml",
+                                recursive=True):
+              try:
+                  root = ET.parse(path).getroot()
+              except ET.ParseError:
+                  continue
+              for case in root.iter("testcase"):
+                  if case.find("failure") is None and case.find("error") is None:
+                      continue
+                  detail = (case.findtext("failure") or case.findtext("error") or "").strip()
+                  first = next((line for line in detail.splitlines() if line.strip()), "")
+                  failed.append((case.get("classname", ""), case.get("name", ""), first[:600]))
+          for classname, name, first in failed:
+              message = f"{classname}.{name}: {first}".replace("%", "%25").replace("\r", "")
+              message = message.replace("\n", " ").replace("\r", "")
+              print(f"::error title=Failing iOS test::{message}")
+          with pathlib.Path("ios-simulator-diagnostics.txt").open("a") as out:
+              out.write("\n\nFailing tests:\n")
+              for classname, name, first in failed:
+                  out.write(f"- {classname}.{name}: {first}\n")
           PY
           fi
           exit "${status}"
