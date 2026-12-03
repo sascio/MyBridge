@@ -21,13 +21,6 @@ internal data class StyledSubtitleBlock(
 
 internal data class StyledSubtitleCues(val blocks: List<StyledSubtitleBlock> = emptyList()) {
     val isEmpty: Boolean get() = blocks.all { it.text.isEmpty() }
-
-    /** The bottom-centred block, which is where ordinary dialogue is drawn. */
-    val bottomText: AnnotatedString
-        get() = blocks.firstOrNull {
-            it.vertical == SubtitleVerticalPosition.BOTTOM &&
-                it.horizontal == SubtitleHorizontalPosition.CENTER
-        }?.text ?: AnnotatedString("")
 }
 
 internal fun styledSubtitleCues(blocks: List<StyledSubtitleBlock>): StyledSubtitleCues =

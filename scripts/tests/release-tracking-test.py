@@ -71,28 +71,28 @@ class TrackingReleaseGateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/features'
             for provider, constants in {
-                'trakt': {'CLIENT_ID': '', 'CLIENT_SECRET': ''},
-                'simkl': {'CLIENT_ID': 'id'},
-                'mdblist': {'CLIENT_ID': 'id'},
+                'trakt': {'BUILD_CLIENT_ID': '', 'BUILD_CLIENT_SECRET': ''},
+                'simkl': {'BUILD_CLIENT_ID': 'id'},
+                'mdblist': {'BUILD_CLIENT_ID': 'id'},
             }.items():
                 target = root / provider / f'{provider.capitalize() if provider != "mdblist" else "MdbList"}Config.kt'
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('\n'.join(f'const val {key} = "{value}"' for key, value in constants.items()))
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            (root / 'trakt' / 'TraktConfig.kt').write_text('const val CLIENT_ID = ""\n')
+            (root / 'trakt' / 'TraktConfig.kt').write_text('const val BUILD_CLIENT_ID = ""\n')
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('CLIENT_SECRET', result.stdout)
+            self.assertIn('BUILD_CLIENT_SECRET', result.stdout)
 
     def test_generated_empty_tracking_config_fails(self):
         self.assertEqual(GENERATED, IOS_GENERATED)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/features'
             for provider, constants in {
-                'trakt': {'CLIENT_ID': 'id', 'CLIENT_SECRET': 'secret'},
-                'simkl': {'CLIENT_ID': ''},
-                'mdblist': {'CLIENT_ID': 'id'},
+                'trakt': {'BUILD_CLIENT_ID': 'id', 'BUILD_CLIENT_SECRET': 'secret'},
+                'simkl': {'BUILD_CLIENT_ID': ''},
+                'mdblist': {'BUILD_CLIENT_ID': 'id'},
             }.items():
                 target = root / provider / f'{provider.capitalize() if provider != "mdblist" else "MdbList"}Config.kt'
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +102,7 @@ class TrackingReleaseGateTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SIMKL', result.stdout)
             # A missing declaration is not a configured credential either.
-            (root / 'simkl' / 'SimklConfig.kt').write_text('// missing CLIENT_ID\n')
+            (root / 'simkl' / 'SimklConfig.kt').write_text('// missing BUILD_CLIENT_ID\n')
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory,
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)

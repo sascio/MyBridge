@@ -184,8 +184,8 @@ assert 'STREAMBRIDGE_IOS_SIGNING: "1"' not in workflow
 assert "inputs.include_ios" not in workflow
 assert "inputs.require_tracking_credentials" not in workflow
 assert 'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID' in workflow
-assert 'report_populated MDBLIST "$mdblist" CLIENT_ID || tracking_missing=1' in workflow
-assert 'report_populated SIMKL "$simkl" CLIENT_ID || tracking_missing=1' in workflow
+assert 'report_populated MDBLIST "$mdblist" BUILD_CLIENT_ID || tracking_missing=1' in workflow
+assert 'report_populated SIMKL "$simkl" BUILD_CLIENT_ID || tracking_missing=1' in workflow
 PYTEST
 
 run "release gate rejects other version tags" \
