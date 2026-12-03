@@ -218,6 +218,13 @@ jobs:
               out.write("\n## Failed iOS simulator test diagnostics\n\n```text\n")
               out.write(excerpt)
               out.write("\n```\n")
+          # The step summary needs a browser session and the raw log lives in blob
+          # storage; write the excerpt somewhere an API-only reader can see it too.
+          pathlib.Path("ios-simulator-diagnostics.txt").write_text(excerpt)
+          for start in range(0, len(excerpt), 3000):
+              chunk = excerpt[start:start + 3000]
+              encoded_chunk = chunk.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=simulator diagnostics {start // 3000 + 1}::{encoded_chunk}")
           encoded = excerpt[-9000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=Gradle simulator test diagnostics::{encoded}")
           PY
@@ -231,6 +238,7 @@ jobs:
           name: iOS-simulator-test-diagnostics-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/ios-simulator-arm64-test.log
+            ios-simulator-diagnostics.txt
             composeApp/build/test-results/iosSimulatorArm64Test/**
             composeApp/build/reports/tests/iosSimulatorArm64Test/**
             build/reports/profile/**
