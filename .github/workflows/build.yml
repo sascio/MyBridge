@@ -78,6 +78,10 @@ jobs:
     name: Nuvio-core full Android APK
     if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
+    # Without a cap a wedged Gradle daemon holds the job open indefinitely: one run
+    # sat in "assemble" for five hours while the same build finished in twenty
+    # minutes elsewhere. Fail instead, so a rerun is the obvious next step.
+    timeout-minutes: 120
     permissions:
       contents: read
       issues: write
