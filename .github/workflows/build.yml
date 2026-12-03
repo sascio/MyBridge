@@ -81,7 +81,12 @@ jobs:
     # Without a cap a wedged Gradle daemon holds the job open indefinitely: one run
     # sat in "assemble" for five hours while the same build finished in twenty
     # minutes elsewhere. Fail instead, so a rerun is the obvious next step.
-    timeout-minutes: 120
+    #
+    # 240 rather than 120: a run on main with a cold Gradle cache spent 109 minutes
+    # in the assemble step alone (the same step takes ~14 minutes warm), and 120
+    # cancelled it mid-build with no APKs. The cap is here to break a wedge, not to
+    # race a legitimate cold build.
+    timeout-minutes: 240
     permissions:
       contents: read
       issues: write

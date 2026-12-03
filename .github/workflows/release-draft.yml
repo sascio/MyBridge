@@ -37,6 +37,11 @@ jobs:
   android:
     name: Production-signed full APK
     runs-on: ubuntu-latest
+    # GitHub cancels a job after six hours, so a wedged Gradle daemon would burn
+    # that whole window. A cold production build takes ~16 minutes end to end, and
+    # even the slowest cold assemble observed here was 109 minutes; 240 fails a
+    # genuine wedge without racing a legitimate build.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v6
 
