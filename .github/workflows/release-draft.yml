@@ -384,7 +384,12 @@ jobs:
   ios:
     name: iOS unsigned IPA
     runs-on: xcode-27
-    timeout-minutes: 180
+    # A successful IPA build takes ~2h21m on this runner and a failed one ~2h13m,
+    # so 180 minutes left no headroom: run 47122802300 stalled in the xcodebuild
+    # step and the job was cancelled at the cap with no IPA. 300 minutes covers a
+    # full cold Gradle/Kotlin-Native build plus the packaging and verification
+    # steps that follow it.
+    timeout-minutes: 300
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
@@ -518,6 +523,10 @@ jobs:
         run: ./scripts/prepare-ios-dependencies.sh
 
       - name: Build StreamBridge IPA
+        # Paired with the job's 300-minute budget: the Kotlin/Native framework is
+        # the slow part, and the surrounding setup and packaging steps need room
+        # of their own so that a slow-but-progressing build is not cut off.
+        timeout-minutes: 260
         env:
           # Always unsigned: the published IPA is re-signed by the installer's
           # own Apple ID through AltStore/SideStore. build-ios-ipa.sh fails the
