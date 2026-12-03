@@ -23,8 +23,18 @@ data class MdbListSettings(
     val isActive: Boolean
         get() = enabled && hasCredentials
 
+    /**
+     * The credential used for rating lookups.
+     *
+     * A key saved in the per-profile MDBList settings wins; a key configured for
+     * the build or entered as a developer credential in Settings is the
+     * fallback, so a user who only supplies the key once (instead of per profile)
+     * still gets rating enrichment.
+     */
     internal val credential: MdbListRatingsCredential?
-        get() = apiKey.trim().takeIf { it.isNotEmpty() }?.let { MdbListRatingsCredential.ApiKey(it) }
+        get() = (apiKey.trim().ifEmpty { MdbListConfig.API_KEY })
+            .takeIf { it.isNotEmpty() }
+            ?.let { MdbListRatingsCredential.ApiKey(it) }
             ?: accountScope?.let { MdbListRatingsCredential.Account(it) }
 
     internal fun withAccount(state: MdbListAuthState, profileId: Int): MdbListSettings = copy(

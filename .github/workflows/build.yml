@@ -78,6 +78,10 @@ jobs:
     name: Nuvio-core full Android APK
     if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
+    # Without a cap a wedged Gradle daemon holds the job open indefinitely: one run
+    # sat in "assemble" for five hours while the same build finished in twenty
+    # minutes elsewhere. Fail instead, so a rerun is the obvious next step.
+    timeout-minutes: 120
     permissions:
       contents: read
       issues: write
@@ -460,10 +464,23 @@ jobs:
             fi
           }
 
-          check_constant TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" CLIENT_ID
-          check_constant TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" CLIENT_SECRET
-          check_constant SIMKL "$generated/com/nuvio/app/features/simkl/SimklConfig.kt" CLIENT_ID
-          check_constant MDBLIST "$generated/com/nuvio/app/features/mdblist/MdbListConfig.kt" CLIENT_ID
+          # Since 0.1.22 the generated constants are the BUILD_* inputs; the public
+          # CLIENT_ID properties additionally honour a credential the user saves
+          # on the device, so they are val-getters rather than const val.
+          check_constant TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" BUILD_CLIENT_ID
+          check_constant TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" BUILD_CLIENT_SECRET
+          check_constant SIMKL "$generated/com/nuvio/app/features/simkl/SimklConfig.kt" BUILD_CLIENT_ID
+          check_constant MDBLIST "$generated/com/nuvio/app/features/mdblist/MdbListConfig.kt" BUILD_CLIENT_ID
+
+          # The build-time credential map must carry the same values, since Settings
+          # and the OAuth clients resolve through it.
+          build_config="$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"
+          for sentinel in sentinel-trakt-client-id-not-real sentinel-simkl-client-id-not-real sentinel-mdblist-client-id-not-real; do
+            if ! grep -qF "$sentinel" "$build_config"; then
+              echo "::error::IntegrationCredentialBuildConfig is missing $sentinel"
+              failed=1
+            fi
+          done
 
           # Optional branding overrides must be blank when absent, so the compiled-in
           # AniList/WeTrakr client ids are used and the working OAuth flows are not
@@ -503,10 +520,30 @@ jobs:
             fi
           }
 
-          check_empty TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" CLIENT_ID
-          check_empty TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" CLIENT_SECRET
-          check_empty SIMKL "$generated/com/nuvio/app/features/simkl/SimklConfig.kt" CLIENT_ID
-          check_empty MDBLIST "$generated/com/nuvio/app/features/mdblist/MdbListConfig.kt" CLIENT_ID
+          check_empty TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" BUILD_CLIENT_ID
+          check_empty TRAKT "$generated/com/nuvio/app/features/trakt/TraktConfig.kt" BUILD_CLIENT_SECRET
+          check_empty SIMKL "$generated/com/nuvio/app/features/simkl/SimklConfig.kt" BUILD_CLIENT_ID
+          check_empty MDBLIST "$generated/com/nuvio/app/features/mdblist/MdbListConfig.kt" BUILD_CLIENT_ID
+
+          # And no real credential may be populated: a compiled-in default must not
+          # masquerade as a configured credential. TRAKT_REDIRECT_URI is deliberately
+          # excluded because it has a public, non-secret default (the app's own
+          # callback scheme), so it is never blank in any build.
+          if grep -Eq '"(TRAKT_(CLIENT_ID|CLIENT_SECRET)|SIMKL_CLIENT_ID|MDBLIST_(CLIENT_ID|API_KEY)|ANILIST_CLIENT_ID|WETRAKR_(CLIENT_ID|API_KEY))" to "[^"]+"' \
+              "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
+            echo "::error::A developer credential is populated without any local.properties"
+            grep -Eo '"[A-Z_]+" to "[^"]+"' \
+              "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt" | sed 's/ to .*/ is populated/' || true
+            failed=1
+          fi
+
+          # The redirect URI keeps its public default; guessing it from a user's
+          # device would only produce a callback the app cannot service.
+          if ! grep -qF '"TRAKT_REDIRECT_URI" to "nuvio://auth/trakt"' \
+              "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
+            echo "::error::TRAKT_REDIRECT_URI lost its default callback URI"
+            failed=1
+          fi
 
           if [ "$failed" -ne 0 ]; then
             exit 1

@@ -33,3 +33,25 @@ obligation beyond this attribution.
   network during compilation.
 
 See `docs/CLOUDSTREAM-AUDIT.md` for the security boundary and the rationale.
+
+## Playback engine and Media3 artifacts
+
+- `lib-exoplayer-release.aar`, `lib-ui-release.aar`,
+  `lib-decoder-av1-release.aar`, `lib-decoder-ffmpeg-release.aar`,
+  `lib-decoder-mpegh-release.aar` — the Enhanced 1.0.0 Media3 set. Every digest
+  is pinned and checked by `scripts/verify-enhanced-media3.py`, which the
+  release gate runs. Upstream's split Media3 modules (`lib-common`,
+  `lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
+  `lib-exoplayer-hls`) are deliberately not used: they overlap the Maven Media3
+  dependencies this project resolves, and the script rejects them by name.
+- `lib-nuvio-engine-android-0.1.7.aar` — torrent/Usenet streaming engine from
+  https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later), SHA-256
+  `6c14145adde5755f16d179b33bacf75e3b1b1fae81afa1b611ca96beaba1cc47`.
+  `0.1.7` is required: the P2P engine config uses `NuvioStorageMode` and
+  `NuvioEngineConfig.memoryStorageCapacityBytes`, neither of which exists in
+  `0.1.6`. It packages the same four ABIs.
+- `nuvio-libass-release.aar` — libass subtitle renderer.
+
+The iOS counterpart is pinned separately in
+`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.7`, Apple
+XCFramework checksum verified before use).

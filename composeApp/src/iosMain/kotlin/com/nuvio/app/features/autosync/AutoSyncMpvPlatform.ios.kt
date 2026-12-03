@@ -1,6 +1,5 @@
 package com.nuvio.app.features.autosync
 
-import com.nuvio.app.core.ui.NuvioToastController
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +33,4 @@ internal object IosAutoSyncMpvPlatform : AutoSyncMpvPlatform {
             val written = NSString.create(string = content).writeToFile(path, true, NSUTF8StringEncoding, null)
             if (written) path else null
         }
-
-    override fun showMessage(text: String) {
-        NuvioToastController.show(text)
-    }
 }

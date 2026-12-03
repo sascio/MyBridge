@@ -179,7 +179,7 @@ internal fun PlayerControlActions(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
-    nightModeEnabled: Boolean = false,
+    nightMode: NightMode = NightMode.OFF,
     onNightModeClick: (() -> Unit)? = null,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
@@ -233,12 +233,10 @@ internal fun PlayerControlActions(
         )
         onNightModeClick?.let {
             this[PlayerToolbarButton.NIGHT_MODE] = PlayerControlAction(
-                "${stringResource(Res.string.player_night_mode)} ${
-                    stringResource(if (nightModeEnabled) Res.string.player_night_mode_on else Res.string.player_night_mode_off)
-                }",
+                "${stringResource(Res.string.player_night_mode)} ${nightModeLabel(nightMode)}",
                 it,
                 icon = Icons.Rounded.NightsStay,
-                tint = if (nightModeEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                tint = if (nightMode != NightMode.OFF) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
         onQualityClick?.let {
@@ -503,3 +501,12 @@ internal data class PlayerControlAction(
     val popup: (@Composable () -> Unit)? = null,
     val tint: Color = Color.White,
 )
+
+/** Level name shown beside the night mode control, reused by the player buttons and the audio panel. */
+@Composable
+internal fun nightModeLabel(mode: NightMode): String = when (mode) {
+    NightMode.OFF -> stringResource(Res.string.settings_playback_night_mode_off)
+    NightMode.LIGHT -> stringResource(Res.string.settings_playback_night_mode_light)
+    NightMode.MEDIUM -> stringResource(Res.string.settings_playback_night_mode_medium)
+    NightMode.STRONG -> stringResource(Res.string.settings_playback_night_mode_strong)
+}

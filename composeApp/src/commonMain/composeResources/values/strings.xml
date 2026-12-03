@@ -615,6 +615,8 @@
     <string name="compose_settings_page_debrid">Connected Services</string>
     <string name="compose_settings_page_homescreen">Home Layout</string>
     <string name="compose_settings_page_integrations">Integrations</string>
+    <string name="compose_settings_page_integration_credentials">Integration credentials</string>
+    <string name="settings_integrations_credentials_description">Client IDs and API keys for Trakt, Simkl, MDBList, AniList and WeTrakr, plus a connection test</string>
     <string name="compose_settings_page_licenses_attributions">Licenses &amp; Attribution</string>
     <string name="compose_settings_page_live_tv">Live TV</string>
     <string name="compose_settings_page_mdblist_ratings">MDBList Ratings</string>
@@ -2247,6 +2249,7 @@
     <string name="trakt_library_load_failed">Failed to load Trakt library</string>
     <string name="trakt_list_fallback_title">List %1$d</string>
     <string name="trakt_missing_auth_code">Trakt did not return an authorization code</string>
+    <string name="trakt_missing_code_verifier">Trakt sign-in could not be completed on this device. Start the sign-in again from Settings.</string>
     <string name="trakt_missing_credentials">Trakt is not configured in this build</string>
     <string name="trakt_progress_load_failed">Failed to load Trakt progress</string>
     <string name="trakt_public_list">Trakt public list</string>
@@ -2378,6 +2381,13 @@
     <string name="library_filter_all_types">All types</string>
     <string name="library_filter_list">Select list</string>
     <string name="library_filter_sort">Sort library</string>
+    <string name="library_filter_genre">Genre</string>
+    <string name="library_filter_watched">Watched</string>
+    <string name="library_filter_year">Year</string>
+    <string name="library_type_all">All</string>
+    <string name="library_watched_filter_all">All</string>
+    <string name="library_watched_filter_unwatched">Unwatched</string>
+    <string name="library_watched_filter_watched">Watched</string>
     <string name="library_filter_type">Select type</string>
     <string name="library_layout_show_horizontal">Show horizontal shelves</string>
     <string name="library_layout_show_vertical">Show vertical grid</string>
@@ -2841,6 +2851,8 @@
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
     <string name="settings_p2p_cache_10_gb">10 GB</string>
+    <string name="settings_p2p_cache_memory_only">Memory only</string>
+    <string name="settings_p2p_cache_memory_only_description">Torrent data stays in RAM and is never written to storage. Seeking back downloads it again.</string>
     <string name="settings_p2p_clear_cache_title">Clear torrent cache</string>
     <string name="settings_p2p_clear_cache_usage">%1$s currently used</string>
     <string name="settings_p2p_clear_cache_usage_pending">Usage is measured after P2P starts; tap to clear cached torrent data</string>
@@ -3220,6 +3232,8 @@
     <string name="subtitle_background_opacity">Background opacity</string>
     <string name="subtitle_background_roundness">Corner roundness</string>
     <string name="subtitle_outline_blur">Outline blur</string>
+    <string name="subtitle_outline_width">Outline width</string>
+    <string name="subtitle_customize_ass">Customize ASS/SSA styling</string>
     <string name="subtitle_outline_blur_description">Softens only the outline. Subtitle text stays sharp.</string>
     <string name="subtitle_shadow">Drop shadow</string>
     <string name="subtitle_shadow_description">Separate the text from bright scenes.</string>
@@ -3281,4 +3295,23 @@
     <string name="cloudstream_hash_verified">Installed package SHA-256 matches the published hash.</string>
     <string name="cloudstream_hash_declared">Published SHA-256 provided; checked when installing and loading.</string>
     <string name="cloudstream_hash_mismatch">SHA-256 mismatch: package rejected.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="addons_tracking_consent_title">Tracking addon</string>
+    <string name="addons_tracking_consent_body">%1$s is a tracking addon. StreamBridge will send it your activity: what you play, pause and stop with the playback position, what you add to or remove from your library, and what you mark as watched or unwatched. This data leaves StreamBridge and is handled by the addon's developer and the service it connects to.</string>
+    <string name="addons_tracking_consent_checkbox">I agree to share my watch activity and library with this addon</string>
+    <string name="compose_player_night_mode">Night Mode</string>
+    <string name="settings_playback_night_mode_off">Off</string>
+    <string name="settings_playback_night_mode_light">Light</string>
+    <string name="settings_playback_night_mode_medium">Medium</string>
+    <string name="settings_playback_night_mode_strong">Strong</string>
+    <string name="settings_playback_night_mode">Night Mode</string>
+    <string name="settings_playback_night_mode_description">Lifts dialogue and quiet sounds, so you can keep the volume low. Works with ExoPlayer.</string>
+    <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
+    <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
+    <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
 </resources>

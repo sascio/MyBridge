@@ -12,9 +12,57 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
+import java.io.File
 import java.io.StringReader
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
+
+abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val aar = outputFile.get().asFile
+        aar.parentFile.mkdirs()
+        val partial = File(aar.path + ".part")
+        val url = URI(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar",
+        )
+        try {
+            url.toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(partial.readBytes()).joinToString("") { "%02x".format(it) }
+            check(digest == sha256.get()) { "Checksum mismatch for $url" }
+            Files.move(partial.toPath(), aar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            partial.delete()
+        }
+    }
+}
+
+// Pinned speech runtime for on-device AudioSync ASR. Downloaded only when a build
+// needs it, and the upstream release is verified against its checksum before use.
+val sherpaOnnxVersion = "1.13.8"
+val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
+val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/sherpa-onnx-$sherpaOnnxVersion.aar")
+val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("downloadAudioSyncRuntime") {
+    version.set(sherpaOnnxVersion)
+    sha256.set(sherpaOnnxSha256)
+    outputFile.set(sherpaOnnxAar)
+}
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
@@ -58,6 +106,12 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
 
     @get:Input
     abstract val traktRedirectUri: Property<String>
+
+    @get:Input
+    abstract val wetrakrApiKey: Property<String>
+
+    @get:Input
+    abstract val mdblistApiKey: Property<String>
 
     @get:Input
     abstract val simklClientId: Property<String>
@@ -122,13 +176,15 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
      * Without this, a value containing a quote, backslash or `$` produces a generated
      * file that either fails to compile or silently truncates the credential.
      */
-    private fun Property<String>.asKotlinLiteral(): String =
-        get()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("$", "\${'$'}")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
+    private fun Property<String>.asKotlinLiteral(): String = get().asKotlinLiteral()
+
+    /** Escapes an already-resolved value for a generated Kotlin string literal. */
+    private fun String.asKotlinLiteral(): String = this
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("$", "\${'$'}")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
 
     // From NuvioMobile-Enhanced: personal TMDB API key override (TmdbSettingsRepository
     // falls back to this build-time key when the user has not set their own).
@@ -186,10 +242,34 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.trakt
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective Trakt credentials.
+                | *
+                | * [BUILD_CLIENT_ID] / [BUILD_CLIENT_SECRET] / [BUILD_REDIRECT_URI] are what
+                | * the release build compiled in. The public values below prefer a
+                | * credential the user entered in Settings on this device, because a user
+                | * who types one is deliberately replacing the compiled-in registration.
+                | * See IntegrationCredentials for the precedence rules.
+                | */
                 |object TraktConfig {
-                |    const val CLIENT_ID = "${traktClientId.asKotlinLiteral()}"
-                |    const val CLIENT_SECRET = "${traktClientSecret.asKotlinLiteral()}"
-                |    const val REDIRECT_URI = "${traktRedirectUri.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${traktClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_SECRET = "${traktClientSecret.asKotlinLiteral()}"
+                |    const val BUILD_REDIRECT_URI = "${traktRedirectUri.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_CLIENT_ID)
+                |
+                |    /** Optional: only applications registered before 2026-10-01 have one. */
+                |    val CLIENT_SECRET: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_CLIENT_SECRET)
+                |
+                |    val REDIRECT_URI: String
+                |        get() = IntegrationCredentials.value(CredentialKey.TRAKT_REDIRECT_URI)
+                |            .ifBlank { BUILD_REDIRECT_URI }
+                |            .ifBlank { "nuvio://auth/trakt" }
                 |}
                 """.trimMargin()
             )
@@ -201,10 +281,20 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.simkl
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective Simkl credentials. [BUILD_CLIENT_ID] is the compiled-in value;
+                | * [CLIENT_ID] additionally honours a value entered in Settings.
+                | */
                 |object SimklConfig {
-                |    const val CLIENT_ID = "${simklClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${simklClientId.asKotlinLiteral()}"
                 |    const val REDIRECT_URI = "${simklRedirectUri.asKotlinLiteral()}"
                 |    const val APP_NAME = "${simklAppName.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.SIMKL_CLIENT_ID)
                 |}
                 """.trimMargin()
             )
@@ -216,8 +306,24 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """
                 |package com.nuvio.app.features.mdblist
                 |
+                |import com.nuvio.app.core.credentials.CredentialKey
+                |import com.nuvio.app.core.credentials.IntegrationCredentials
+                |
+                |/**
+                | * Effective MDBList credentials.
+                | *
+                | * [BUILD_CLIENT_ID] is the OAuth device-flow client id compiled into the build
+                | * (public: there is no client secret). [API_KEY] is the optional personal API
+                | * key used for rating lookups; it is never required for the OAuth sign-in.
+                | */
                 |object MdbListConfig {
-                |    const val CLIENT_ID = "${mdblistClientId.asKotlinLiteral()}"
+                |    const val BUILD_CLIENT_ID = "${mdblistClientId.asKotlinLiteral()}"
+                |
+                |    val CLIENT_ID: String
+                |        get() = IntegrationCredentials.value(CredentialKey.MDBLIST_CLIENT_ID)
+                |
+                |    val API_KEY: String
+                |        get() = IntegrationCredentials.value(CredentialKey.MDBLIST_API_KEY)
                 |}
                 """.trimMargin()
             )
@@ -305,6 +411,54 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
+        // Single source of truth for the developer credentials that can be
+        // supplied at build time. Settings and the OAuth clients resolve
+        // credentials through IntegrationCredentials, which reads this map, so a
+        // newly added key only has to be wired here once.
+        //
+        // This map is also exported as an environment variable for the Android
+        // instrumentation tests (see the instrumentation gradle config), and the
+        // on-device Test button writes it out so the running app can prove which
+        // values the build actually carries. Only the value the build already
+        // compiled in is exported; nothing is invented.
+        val credentialEntries = listOf(
+            "TRAKT_CLIENT_ID" to traktClientId.get(),
+            "TRAKT_CLIENT_SECRET" to traktClientSecret.get(),
+            "TRAKT_REDIRECT_URI" to traktRedirectUri.get(),
+            "SIMKL_CLIENT_ID" to simklClientId.get(),
+            "MDBLIST_CLIENT_ID" to mdblistClientId.get(),
+            "MDBLIST_API_KEY" to mdblistApiKey.get(),
+            "ANILIST_CLIENT_ID" to anilistClientId.get(),
+            "WETRAKR_CLIENT_ID" to wetrakrClientId.get(),
+            "WETRAKR_API_KEY" to wetrakrApiKey.get(),
+        )
+        outDir.resolve("com/nuvio/app/core/build").apply {
+            mkdirs()
+            resolve("IntegrationCredentialBuildConfig.kt").writeText(
+                """
+                |package com.nuvio.app.core.build
+                |
+                |/**
+                | * Developer credentials compiled into this build from
+                | * local.properties / environment / -P properties.
+                | *
+                | * Generated by the generateRuntimeConfigs Gradle task. Values are
+                | * already present in the binary by definition, so this file adds no
+                | * exposure: it only lets Settings show which credentials the build
+                | * carries, and lets a value typed on the device take precedence.
+                | */
+                |object IntegrationCredentialBuildConfig {
+                |    val values: Map<String, String> = mapOf(
+                ${credentialEntries.joinToString("\n") { (name, value) -> "        \"$name\" to \"${value.asKotlinLiteral()}\"," }}
+                |    )
+                |
+                |    /** Non-blank names only: presence, never values. */
+                |    val configuredNames: Set<String> = values.filterValues { it.isNotBlank() }.keys
+                |}
+                """.trimMargin()
+            )
+        }
+
         outDir.resolve("com/nuvio/app/core/build").apply {
             mkdirs()
             resolve("AppVersionConfig.kt").writeText(
@@ -353,7 +507,10 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 // Overrides only; false means the compiled-in client id is used and
                 // is the expected state for a stock build.
                 "ANILIST_CLIENT_ID override=${anilistClientId.get().isNotBlank()} " +
-                "WETRAKR_CLIENT_ID override=${wetrakrClientId.get().isNotBlank()}"
+                "WETRAKR_CLIENT_ID override=${wetrakrClientId.get().isNotBlank()} " +
+                // Presence only. These two are optional extras; false is valid.
+                "WETRAKR_API_KEY present=${wetrakrApiKey.get().isNotBlank()} " +
+                "MDBLIST_API_KEY present=${mdblistApiKey.get().isNotBlank()}"
         )
     }
 }
@@ -639,6 +796,11 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     // default", and normalisation already maps blank to "".
     anilistClientId.set(runtimeConfigValue("ANILIST_CLIENT_ID"))
     wetrakrClientId.set(runtimeConfigValue("WETRAKR_CLIENT_ID"))
+    // Optional API keys that only unlock extra read-only functionality:
+    // WeTrakr's wetrakr-api-key header and MDBList's rating lookups. Both are
+    // non-required: a blank value leaves the integration working via OAuth.
+    wetrakrApiKey.set(runtimeConfigValue("WETRAKR_API_KEY"))
+    mdblistApiKey.set(runtimeConfigValue("MDBLIST_API_KEY"))
 
     // GIF search proxy base URL. Non-secret, so it may come from local.properties, an
     // environment variable, or a -P property like other NUVIO_* values.
@@ -794,6 +956,11 @@ kotlin {
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                // Bounded-time matching for user-written Usenet sorting rules; RE2J
+                // rejects lookaround and backreferences, so a rule cannot run unbounded.
+                implementation("com.google.re2j:re2j:1.8")
+                // On-device ASR for AudioSync; verified download, see downloadAudioSyncRuntime.
+                implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation("com.google.code.gson:gson:2.11.0")
                 // libass atlas renderer, built from NuvioMedia/nuvio-libass. Replaces the
                 // peerless2012 artifacts upstream used up to 0.6.3; see docs/UPSTREAM.md.
@@ -861,6 +1028,7 @@ kotlin {
                 implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
                 implementation("androidx.work:work-testing:${libs.versions.androidx.work.get()}")
                 implementation("com.squareup.okhttp3:mockwebserver:5.3.2")
+                implementation("io.mockk:mockk:1.13.12")
             }
             if (androidDistribution == "full") {
                 kotlin.srcDir(project.file("src/androidFullHostTest/kotlin"))

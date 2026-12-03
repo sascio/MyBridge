@@ -375,6 +375,10 @@ internal fun AppGate(
         }
     }
 
+    suspend fun preloadProfile(profileIndex: Int) {
+        runCatching { ProfileRepository.preload(profileIndex) }
+    }
+
     suspend fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
         profileSelectionLoading = false
         profileSelectionTransitionActive = false
@@ -385,6 +389,7 @@ internal fun AppGate(
         }
 
         rememberedStartupProfile(profiles)?.let { profile ->
+            preloadProfile(profile.profileIndex)
             selectProfile(profile, sync = syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false
@@ -416,6 +421,7 @@ internal fun AppGate(
                     }
                     when (biometricResult) {
                         ProfileBiometricResult.Success -> {
+                            preloadProfile(rememberedLockedProfile.profileIndex)
                             selectProfile(rememberedLockedProfile, sync = syncOnEnter)
                             gateScreen = AppGateScreen.Main.name
                             autoSkipProfileSelection = false
@@ -442,6 +448,7 @@ internal fun AppGate(
                 gateScreen = AppGateScreen.ProfileSelection.name
                 return
             }
+            preloadProfile(onlyProfile.profileIndex)
             selectProfile(onlyProfile, sync = syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false

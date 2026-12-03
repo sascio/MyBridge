@@ -47,6 +47,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
@@ -164,6 +165,16 @@ object ProfileRepository {
             log.e(e) { "Failed to pull profiles" }
             if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
+            }
+        }
+    }
+
+    suspend fun preload(profileIndex: Int) {
+        coroutineScope {
+            launch { runCatching { WatchedRepository.preload(profileIndex) } }
+            launch { runCatching { WatchProgressRepository.preload(profileIndex) } }
+            if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
+                launch { runCatching { PluginRepository.preload(profileIndex) } }
             }
         }
     }

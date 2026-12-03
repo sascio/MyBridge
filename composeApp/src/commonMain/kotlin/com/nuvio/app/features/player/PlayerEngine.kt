@@ -5,7 +5,10 @@ import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
-    val supportsNightMode: Boolean get() = true
+    /** Whether [setNightMode] has an effect; the player hides the night mode control otherwise. */
+    val supportsNightMode: Boolean get() = false
+    /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
+    fun setNightMode(mode: NightMode) {}
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -56,6 +59,10 @@ interface PlayerEngineController {
      */
     fun setKeyboardShortcutHandler(handler: ((PlayerKeyboardShortcut) -> Unit)?) {}
     fun setSubtitleDelayMs(delayMs: Int) {}
+    /** Whether the engine's ASS styling can be changed from the subtitle panel. */
+    val supportsAssStyleCustomization: Boolean get() = false
+    /** True when the engine draws ASS itself, so the style override would be ignored. */
+    val rendersAssNatively: Boolean get() = false
     /** Whether [setAudioDelayMs] has an effect; the player hides the audio delay control otherwise. */
     val supportsAudioDelay: Boolean get() = false
     /** Plays the audio [delayMs] later than the video; negative values play it earlier. */

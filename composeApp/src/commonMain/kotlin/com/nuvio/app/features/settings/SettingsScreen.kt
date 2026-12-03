@@ -822,6 +822,15 @@ private fun MobileSettingsScreen(
                     isTablet = false,
                 )
                 SettingsPage.Addons -> addonsSettingsContent()
+                SettingsPage.Usenet -> usenetSettingsContent(
+                    isTablet = false,
+                    onSortingClick = { onPageChange(SettingsPage.UsenetSorting) },
+                    onDiagnosticsClick = { onPageChange(SettingsPage.UsenetDiagnostics) },
+                    onStatsClick = { onPageChange(SettingsPage.UsenetStats) },
+                )
+                SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
+                SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
+                SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
                 SettingsPage.MediaServers -> mediaServersSettingsContent(
                     isTablet = false,
                     onServerClick = { onPageChange(SettingsPage.MediaServer) },
@@ -855,7 +864,10 @@ private fun MobileSettingsScreen(
                     onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                     onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                     onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                    onCredentialsClick = { onPageChange(SettingsPage.IntegrationCredentials) },
+                    onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                 )
+                SettingsPage.IntegrationCredentials -> integrationCredentialsContent(isTablet = false)
                 SettingsPage.Debrid -> debridSettingsContent(
                     isTablet = false,
                     settings = debridSettings,
@@ -1287,7 +1299,16 @@ private fun TabletSettingsScreen(
                         isTablet = true,
                     )
                     SettingsPage.Addons -> addonsSettingsContent()
-                    SettingsPage.MediaServers -> mediaServersSettingsContent(
+                    SettingsPage.Usenet -> usenetSettingsContent(
+                    isTablet = false,
+                    onSortingClick = { onPageChange(SettingsPage.UsenetSorting) },
+                    onDiagnosticsClick = { onPageChange(SettingsPage.UsenetDiagnostics) },
+                    onStatsClick = { onPageChange(SettingsPage.UsenetStats) },
+                )
+                SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
+                SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
+                SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
+                SettingsPage.MediaServers -> mediaServersSettingsContent(
                         isTablet = true,
                         onServerClick = { openInlinePage(SettingsPage.MediaServer) },
                     )
@@ -1320,7 +1341,10 @@ private fun TabletSettingsScreen(
                         onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                         onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                         onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                        onCredentialsClick = { onPageChange(SettingsPage.IntegrationCredentials) },
+                        onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                     )
+                    SettingsPage.IntegrationCredentials -> integrationCredentialsContent(isTablet = true)
                     SettingsPage.Debrid -> debridSettingsContent(
                         isTablet = true,
                         settings = debridSettings,

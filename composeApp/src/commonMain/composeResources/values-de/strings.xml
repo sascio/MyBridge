@@ -1272,4 +1272,23 @@
     <string name="about_us_website_description">Offizielle StreamBridge-Website besuchen</string>
     <string name="settings_playback_chapter_title">Kapiteltitel anzeigen</string>
     <string name="settings_playback_chapter_title_description">Den Namen des aktuellen Kapitels über der Fortschrittsleiste anzeigen.</string>
+    <string name="downloads_downloading_count">%1$d downloading</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="addons_tracking_consent_title">Tracking addon</string>
+    <string name="addons_tracking_consent_body">%1$s is a tracking addon. StreamBridge will send it your activity: what you play, pause and stop with the playback position, what you add to or remove from your library, and what you mark as watched or unwatched. This data leaves StreamBridge and is handled by the addon's developer and the service it connects to.</string>
+    <string name="addons_tracking_consent_checkbox">I agree to share my watch activity and library with this addon</string>
+    <string name="compose_player_night_mode">Night Mode</string>
+    <string name="settings_playback_night_mode_off">Off</string>
+    <string name="settings_playback_night_mode_light">Light</string>
+    <string name="settings_playback_night_mode_medium">Medium</string>
+    <string name="settings_playback_night_mode_strong">Strong</string>
+    <string name="settings_playback_night_mode">Night Mode</string>
+    <string name="settings_playback_night_mode_description">Lifts dialogue and quiet sounds, so you can keep the volume low. Works with ExoPlayer.</string>
+    <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
+    <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
+    <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.trakt
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -13,6 +14,18 @@ data class TraktAuthState(
     val userSlug: String? = null,
     val pendingAuthorizationState: String? = null,
     val pendingAuthorizationStartedAtMillis: Long? = null,
+    /**
+     * PKCE `code_verifier` for the authorization-code sign-in that is waiting
+     * for the browser round-trip.
+     *
+     * It has to survive the browser hand-off (Android may kill the app while the
+     * custom-tab host is in front), so it is stored with the rest of the auth
+     * payload rather than only in memory. It is single-use: cleared on success,
+     * on failure, on cancel and on disconnect. Omitted from the serialized form
+     * whenever it is null, so older payloads keep parsing unchanged.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val pendingCodeVerifier: String? = null,
 ) {
     val isAuthenticated: Boolean
         get() = !accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()

@@ -33,6 +33,18 @@ run() {
   fi
 }
 
+# Checks that parse workflow YAML need PyYAML, which CI installs and a bare
+# checkout may not have. Skipping them is honest: a missing module is not a
+# regression in the tree.
+run_with_yaml() {
+  local label="$1"; shift
+  if ! python3 -c "import yaml" 2>/dev/null; then
+    printf '  skip %s (PyYAML is not installed)\n' "${label}"
+    return
+  fi
+  run "${label}" "$@"
+}
+
 section "Release lookup"
 if ! "${SCRIPT_DIR}/release-lookup-test.sh"; then
   failures=$((failures + 1))
@@ -87,24 +99,34 @@ if ! python3 "${SCRIPT_DIR}/telegram-cutover-test.py"; then
   failures=$((failures + 1))
 fi
 # Automatic bootstrap, session locking and polling use only local Git and fakes.
-if ! python3 "${SCRIPT_DIR}/telegram-auto-test.py"; then
-  failures=$((failures + 1))
+# The publish path renders HTML entities through telethon, so the upload cases
+# need it even though the RPCs themselves are fakes.
+if python3 -c "import telethon" 2>/dev/null; then
+  if ! python3 "${SCRIPT_DIR}/telegram-auto-test.py"; then
+    failures=$((failures + 1))
+  fi
+else
+  printf '  skip Telegram publish pipeline (Telethon is not installed)\n'
 fi
 # Exact tag resolution and confirmed-response reconciliation use fake GitHub data only.
 if ! python3 "${SCRIPT_DIR}/telegram-identity-test.py"; then
   failures=$((failures + 1))
 fi
-if ! python3 "${SCRIPT_DIR}/telegram-reconcile-test.py"; then
-  failures=$((failures + 1))
+if python3 -c "import yaml" 2>/dev/null; then
+  if ! python3 "${SCRIPT_DIR}/telegram-reconcile-test.py"; then
+    failures=$((failures + 1))
+  fi
+else
+  printf '  skip Telegram confirmed-response reconciliation (PyYAML is not installed)\n'
 fi
 
 section "Release workflows"
-run "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
+run_with_yaml "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py
 run "iOS production signing and provisioning" python3 scripts/tests/ios-signing-test.py
 run "Unsigned iOS release verification" python3 scripts/tests/unsigned-ipa-test.py
 
-run "iOS IPA and simulator tests share one prepared dependency artifact" \
+run_with_yaml "iOS IPA and simulator tests share one prepared dependency artifact" \
   python3 - <<'PY'
 import yaml
 release = yaml.safe_load(open(".github/workflows/ios-release.yml", encoding="utf-8"))
@@ -143,8 +165,9 @@ run "draft releases and assets are handled by ID rather than tag-based gh releas
            grep -q "scripts/release-api.sh ensure-asset" .github/workflows/release-draft.yml &&
            ! grep -qE "^[[:space:]]*gh release (view|upload|edit)([[:space:]]|$)" .github/workflows/release-draft.yml'
 
-run "release gate accepts the 0.1.21 source identity" \
-  bash -c 'scripts/verify-release-target.sh --tag v0.1.21 --commit "$(git rev-parse HEAD)"'
+run "release gate accepts the source identity the tree declares" \
+  bash -c 'tag="v$(sed -n "s/^STREAMBRIDGE_VERSION_NAME=//p" streambridge.version.properties)";
+           scripts/verify-release-target.sh --tag "$tag" --commit "$(git rev-parse HEAD)"'
 
 run "release draft requires both Android and iOS builds" \
   python3 - <<'PYTEST'
@@ -161,8 +184,8 @@ assert 'STREAMBRIDGE_IOS_SIGNING: "1"' not in workflow
 assert "inputs.include_ios" not in workflow
 assert "inputs.require_tracking_credentials" not in workflow
 assert 'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID' in workflow
-assert 'report_populated MDBLIST "$mdblist" CLIENT_ID || tracking_missing=1' in workflow
-assert 'report_populated SIMKL "$simkl" CLIENT_ID || tracking_missing=1' in workflow
+assert 'report_populated MDBLIST "$mdblist" BUILD_CLIENT_ID || tracking_missing=1' in workflow
+assert 'report_populated SIMKL "$simkl" BUILD_CLIENT_ID || tracking_missing=1' in workflow
 PYTEST
 
 run "release gate rejects other version tags" \
@@ -320,19 +343,24 @@ PY
 
 section "Version wiring"
 
-run "README, version properties and Xcode agree on 0.1.21 / 121" \
+run "README, version properties, Xcode and the release gate agree" \
   python3 - <<'PYTEST'
 props = dict(line.split("=", 1) for line in open("streambridge.version.properties", encoding="utf-8").read().splitlines() if line and not line.startswith("#"))
 name, code = props["STREAMBRIDGE_VERSION_NAME"].strip(), props["STREAMBRIDGE_VERSION_CODE"].strip()
-assert (name, code) == ("0.1.21", "121"), (name, code)
+assert name.startswith("0.1.") and code.isdigit(), (name, code)
 readme = open("README.md", encoding="utf-8").read()
-assert f"version <strong>{name}</strong> ({code})" in readme
+assert f"version <strong>{name}</strong> ({code})" in readme, f"README banner is not {name} ({code})"
+assert f"## Highlights in {name}" in readme, f"README has no highlights section for {name}"
 xcconfig = open("iosApp/Configuration/Version.xcconfig", encoding="utf-8").read()
 assert f"MARKETING_VERSION={name}" in xcconfig
 assert f"CURRENT_PROJECT_VERSION={code}" in xcconfig
-# Retargeted only to the requested version; release execution still verifies
-# the exact tag commit, signing, notes and generated asset digests.
-assert 'readonly EXPECTED_TAG="v0.1.21"' in open("scripts/verify-release-target.sh", encoding="utf-8").read()
+notes = open(f"docs/RELEASE-NOTES-{name}.md", encoding="utf-8").read()
+assert f"## StreamBridge {name}" in notes
+# The gate derives its expectation from the version file; it must not pin a
+# literal version again, or every bump silently breaks the build job.
+gate = open("scripts/verify-release-target.sh", encoding="utf-8").read()
+assert 'EXPECTED_VERSION="$(version_from_file STREAMBRIDGE_VERSION_NAME)"' in gate, gate[:400]
+assert not any(f'EXPECTED_TAG="v{old}"' in gate for old in ("0.1.18", "0.1.19", "0.1.20", "0.1.21", "0.1.22"))
 PYTEST
 
 run "no watch-party invite string mentions Nuvio branding" \

@@ -368,7 +368,7 @@ internal class WeTrakrApiClient(
             method = requestMethod
             header("Accept", "application/json")
             header("User-Agent", WeTrakrConfig.USER_AGENT)
-            header("wetrakr-api-key", WeTrakrConfig.CLIENT_ID)
+            header("wetrakr-api-key", WeTrakrConfig.API_KEY_HEADER_VALUE)
             header("wetrakr-api-version", WeTrakrConfig.API_VERSION)
             token?.let { header("Authorization", "Bearer $it") }
             body?.let { setBody(TextContent(it, ContentType.Application.Json)) }

@@ -798,6 +798,7 @@ internal fun StreamList(
         listState.scrollToItem(0)
     }
 
+
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
     LazyColumn(
         state = listState,
