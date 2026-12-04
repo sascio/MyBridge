@@ -20,9 +20,16 @@ import sys
 import zipfile
 from pathlib import Path
 
-# How many per-library rows to promote to an annotation. Check runs cap the
-# number of annotations, so the rest go to the summary and the log.
-ANNOTATED_LIBRARIES = 8
+# GitHub keeps only the first ten annotations of a step, so the whole step has
+# to share one budget. Spend it on per-ABI coverage (one APK size row and one
+# native-payload row for every ABI) before spending anything on per-library
+# rows, otherwise the first APK alphabetically consumes the entire allowance
+# and the other ABIs are silent. The uncapped detail always goes to the job
+# summary and the log.
+ANNOTATION_BUDGET = 10
+
+# How many per-library rows to promote to an annotation, after per-ABI coverage.
+ANNOTATED_LIBRARIES = 4
 
 # A native library this much larger than its baseline is called out explicitly.
 REGRESSION_THRESHOLD = 1 * 1024 * 1024
@@ -179,37 +186,65 @@ def report(apk: Apk, *, baseline: dict | None, annotate: bool) -> None:
     if not annotate:
         return
 
-    top = ", ".join(
-        f"{key} {apk.buckets[key] / (1024 * 1024):.1f} MiB"
-        for key in sorted(apk.buckets, key=lambda k: apk.buckets[k], reverse=True)[:4]
-    )
-    notice(
-        "APK size",
-        f"{apk.path.name} {mb(apk.on_disk)} on disk; "
-        f"ABIs {', '.join(sorted(apk.abis)) or '(none)'}; uncompressed {top}",
-    )
-    for abi in sorted(apk.abis):
-        notice("Native payload", f"{apk.path.name} lib/{abi} {mb(apk.abi_total(abi))}")
-    for usize, abi, name, _entry in apk.largest():
-        notice("Native library", f"{apk.path.name} {abi}/{name} {mb(usize)}")
 
-    if baseline:
+def annotate_all(measured: list[Apk], baselines: list[dict | None]) -> None:
+    """Emit annotations across every APK within one shared budget.
+
+    Ordering is deliberate: size and native-payload rows for all APKs come
+    first, so every ABI is represented even when the budget runs out. Growth
+    warnings then take precedence over plain per-library rows, because a
+    library that grew is the thing a reviewer must not miss.
+    """
+    planned: list[tuple[str, str]] = []
+
+    for apk, baseline in zip(measured, baselines):
+        top = ", ".join(
+            f"{key} {apk.buckets[key] / (1024 * 1024):.1f} MiB"
+            for key in sorted(apk.buckets, key=lambda k: apk.buckets[k], reverse=True)[:4]
+        )
+        planned.append((
+            "APK size",
+            f"{apk.path.name} {mb(apk.on_disk)} on disk; "
+            f"ABIs {', '.join(sorted(apk.abis)) or '(none)'}; uncompressed {top}",
+        ))
+        for abi in sorted(apk.abis):
+            planned.append(("Native payload", f"{apk.path.name} lib/{abi} {mb(apk.abi_total(abi))}"))
+
+    # Growth against a supplied baseline outranks plain inventory rows.
+    for apk, baseline in zip(measured, baselines):
+        if not baseline:
+            continue
         base_libs = baseline.get("libraries", {})
         for usize, abi, name, _entry in sorted(apk.so_rows, reverse=True):
             base = base_libs.get(f"{abi}/{name}")
             if base is not None and usize - base >= REGRESSION_THRESHOLD:
-                notice(
+                planned.append((
                     "Native library grew",
                     f"{apk.path.name} {abi}/{name} {mb(base)} → {mb(usize)} "
                     f"({human_delta(usize - base)}) since {baseline.get('name', 'baseline')}",
-                )
+                ))
         prev = baseline.get("on_disk")
         if prev:
-            notice(
+            planned.append((
                 "APK size vs baseline",
                 f"{apk.path.name} {mb(prev)} → {mb(apk.on_disk)} "
                 f"({human_delta(apk.on_disk - prev)}) vs {baseline.get('name', 'baseline')}",
-            )
+            ))
+
+    for apk in measured:
+        for usize, abi, name, _entry in apk.largest(ANNOTATED_LIBRARIES):
+            planned.append(("Native library", f"{apk.path.name} {abi}/{name} {mb(usize)}"))
+
+    kept = planned[:ANNOTATION_BUDGET]
+    for title, message in kept:
+        notice(title, message)
+
+    dropped = len(planned) - len(kept)
+    if dropped:
+        print(
+            f"note: {dropped} further annotation(s) omitted; GitHub keeps "
+            f"{ANNOTATION_BUDGET} per step. Full detail is in the job summary."
+        )
 
 
 def write_summary(paths: list[Apk], baselines: list[dict | None]) -> None:
@@ -265,10 +300,14 @@ def main() -> int:
                 baselines_by_stem[stem] = data
 
     measured = [Apk(apk) for apk in apks]
-    for apk in measured:
-        report(apk, baseline=baselines_by_stem.get(apk.path.stem), annotate=args.notice)
+    paired = [baselines_by_stem.get(apk.path.stem) for apk in measured]
+    for apk, baseline in zip(measured, paired):
+        report(apk, baseline=baseline, annotate=args.notice)
 
-    write_summary(measured, [baselines_by_stem.get(a.path.stem) for a in measured])
+    if args.notice:
+        annotate_all(measured, paired)
+
+    write_summary(measured, paired)
 
     if args.emit_json:
         inventory = [to_json(apk) for apk in measured]
