@@ -1,95 +1,253 @@
 #!/usr/bin/env python3
-"""Print APK on-disk size and uncompressed ZIP contents. Not a substitute for aapt."""
+"""Print APK on-disk size and uncompressed ZIP contents. Not a substitute for aapt.
+
+Every packaged native library is reported individually, not only as a per-ABI
+total, because that is the level at which native-packaging regressions appear.
+The GitHub job log needs log scope to read, so the same data is also published
+as check-run annotations and as a job summary, which stay readable without it.
+
+A previous release can be supplied with --baseline so each ABI and each native
+library is compared against it.
+"""
 
 from __future__ import annotations
 
+import argparse
 import collections
+import json
+import os
 import sys
 import zipfile
 from pathlib import Path
+
+# How many per-library rows to promote to an annotation. Check runs cap the
+# number of annotations, so the rest go to the summary and the log.
+ANNOTATED_LIBRARIES = 8
+
+# A native library this much larger than its baseline is called out explicitly.
+REGRESSION_THRESHOLD = 1 * 1024 * 1024
 
 
 def mb(n: int) -> str:
     return f"{n / (1024 * 1024):.2f} MiB"
 
 
-def notice(apk: Path, buckets: collections.Counter[str], abis: set[str]) -> None:
-    """Emit one GitHub annotation so the size is readable from the Checks API.
+def human_delta(n: int) -> str:
+    if n == 0:
+        return "no change"
+    return f"{'+' if n > 0 else '-'}{abs(n) / (1024 * 1024):.2f} MiB"
+
+
+def notice(title: str, message: str) -> None:
+    """Emit one GitHub annotation.
 
     The job log is only visible with log scope; an annotation is part of the
     published check run, which keeps release evidence auditable.
     """
-    on_disk = apk.stat().st_size
-    top = ", ".join(
-        f"{key} {buckets[key] / (1024 * 1024):.1f} MiB"
-        for key in sorted(buckets, key=lambda k: buckets[k], reverse=True)[:4]
-    )
-    print(
-        f"::notice title=APK size::{apk.name} {mb(on_disk)} on disk; "
-        f"ABIs {', '.join(sorted(abis)) or '(none)'}; uncompressed {top}"
-    )
+    # An annotation carries a single line, so collapse any newlines.
+    print(f"::notice title={title}::{message.replace(chr(10), ' ').strip()}")
 
 
-def analyze(apk: Path, emit_notice: bool = False) -> None:
-    on_disk = apk.stat().st_size
-    z = zipfile.ZipFile(apk)
-    infos = z.infolist()
-    buckets: collections.Counter[str] = collections.Counter()
-    so_rows: list[tuple[int, str]] = []
-    abis: set[str] = set()
-    entries: list[tuple[int, int, str]] = []
-    for info in infos:
-        name = info.filename
-        usize = info.file_size
-        csize = info.compress_size
-        entries.append((usize, csize, name))
-        parts = name.split("/")
-        if parts[0] == "lib" and len(parts) >= 3:
-            abi = parts[1]
-            abis.add(abi)
-            buckets[f"lib/{abi}"] += usize
-            if name.endswith(".so"):
-                so_rows.append((usize, name))
-        elif name.startswith("classes") and name.endswith(".dex"):
-            buckets["dex"] += usize
-        elif name.startswith("assets/"):
-            buckets["assets"] += usize
-        elif name.startswith("res/"):
-            buckets["res"] += usize
-        elif name == "resources.arsc":
-            buckets["resources.arsc"] += usize
-        elif name.startswith("META-INF/"):
-            buckets["META-INF"] += usize
-        else:
-            buckets["other"] += usize
-    uncompressed = sum(i.file_size for i in infos)
-    print(f"APK {apk.name}")
-    print(f"  on-disk (zip)     {on_disk:>12}  {mb(on_disk)}")
-    print(f"  uncompressed sum  {uncompressed:>12}  {mb(uncompressed)}")
-    print(f"  ABIs packaged     {', '.join(sorted(abis)) or '(none)'}")
+class Apk:
+    """Measured contents of one APK."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.on_disk = path.stat().st_size
+        self.buckets: collections.Counter[str] = collections.Counter()
+        self.so_rows: list[tuple[int, str, str, str]] = []  # (size, abi, name, entry)
+        self.abis: set[str] = set()
+        self.entries: list[tuple[int, int, str]] = []
+        self._read()
+
+    def _read(self) -> None:
+        with zipfile.ZipFile(self.path) as z:
+            for info in z.infolist():
+                name = info.filename
+                usize = info.file_size
+                self.entries.append((usize, info.compress_size, name))
+                parts = name.split("/")
+                if parts[0] == "lib" and len(parts) >= 3:
+                    abi = parts[1]
+                    self.abis.add(abi)
+                    self.buckets[f"lib/{abi}"] += usize
+                    if name.endswith(".so"):
+                        self.so_rows.append((usize, abi, parts[-1], name))
+                elif name.startswith("classes") and name.endswith(".dex"):
+                    self.buckets["dex"] += usize
+                elif name.startswith("assets/"):
+                    self.buckets["assets"] += usize
+                elif name.startswith("res/"):
+                    self.buckets["res"] += usize
+                elif name == "resources.arsc":
+                    self.buckets["resources.arsc"] += usize
+                elif name.startswith("META-INF/"):
+                    self.buckets["META-INF"] += usize
+                else:
+                    self.buckets["other"] += usize
+        self.uncompressed = sum(usize for usize, _csize, _name in self.entries)
+
+    def abi_total(self, abi: str) -> int:
+        return self.buckets[f"lib/{abi}"]
+
+    def largest(self, count: int = ANNOTATED_LIBRARIES) -> list[tuple[int, str, str, str]]:
+        return sorted(self.so_rows, reverse=True)[:count]
+
+
+def parse_baseline(spec: str) -> list[dict]:
+    """Read an inventory written by --emit-json.
+
+    The file holds one record per APK, so a multi-ABI run can record all of its
+    artifacts once and compare against them later.
+    """
+    try:
+        data = json.loads(Path(spec).read_text())
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot read --baseline {spec}: {exc}") from exc
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
+        raise SystemExit(f"--baseline {spec} is not an apk-size-report inventory")
+    return data
+
+
+def summarize(apk: Apk, baseline: dict | None) -> list[str]:
+    """Build the markdown job summary. Returns lines."""
+    lines: list[str] = []
+    lines.append(f"### `{apk.path.name}`")
+    lines.append("")
+    lines.append(f"- on-disk (zip): **{mb(apk.on_disk)}**")
+    lines.append(f"- uncompressed sum: {apk.uncompressed:,} B ({mb(apk.uncompressed)})")
+    lines.append(f"- ABIs packaged: {', '.join(sorted(apk.abis)) or '(none)'}")
+    if baseline:
+        prev = baseline.get("on_disk", 0)
+        lines.append(
+            f"- on-disk vs `{baseline.get('name', 'baseline')}`: "
+            f"{mb(prev)} → {mb(apk.on_disk)} ({human_delta(apk.on_disk - prev)})"
+        )
+    lines.append("")
+    lines.append("#### Native payload per ABI")
+    lines.append("")
+    lines.append("| ABI | native total | baseline | delta |")
+    lines.append("|---|---|---|---|")
+    for abi in sorted(apk.abis):
+        total = apk.abi_total(abi)
+        cell_base, cell_delta = "—", "—"
+        if baseline:
+            base_abi = baseline.get("abis", {}).get(abi)
+            if base_abi is not None:
+                cell_base = mb(base_abi)
+                cell_delta = human_delta(total - base_abi)
+        lines.append(f"| `{abi}` | {mb(total)} | {cell_base} | {cell_delta} |")
+    lines.append("")
+    lines.append("#### Packaged native libraries")
+    lines.append("")
+    lines.append("| ABI | library | size | baseline | delta |")
+    lines.append("|---|---|---|---|---|")
+    base_libs = (baseline or {}).get("libraries", {})
+    for usize, abi, name, _entry in sorted(apk.so_rows, reverse=True):
+        key = f"{abi}/{name}"
+        base = base_libs.get(key)
+        cell_base = mb(base) if base is not None else "—"
+        cell_delta = human_delta(usize - base) if base is not None else "—"
+        lines.append(f"| `{abi}` | `{name}` | {mb(usize)} | {cell_base} | {cell_delta} |")
+    if not apk.so_rows:
+        lines.append("| — | *(no native libraries packaged)* | — | — | — |")
+    lines.append("")
+    return lines
+
+
+def report(apk: Apk, *, baseline: dict | None, annotate: bool) -> None:
+    print(f"APK {apk.path.name}")
+    print(f"  on-disk (zip)     {apk.on_disk:>12}  {mb(apk.on_disk)}")
+    print(f"  uncompressed sum  {apk.uncompressed:>12}  {mb(apk.uncompressed)}")
+    print(f"  ABIs packaged     {', '.join(sorted(apk.abis)) or '(none)'}")
     print("  buckets (uncompressed):")
-    for key, total in sorted(buckets.items(), key=lambda kv: kv[1], reverse=True):
+    for key, total in sorted(apk.buckets.items(), key=lambda kv: kv[1], reverse=True):
         print(f"    {key:<22} {total:>12}  {mb(total)}")
-    print("  native .so:")
-    for usize, name in sorted(so_rows, reverse=True):
-        print(f"    {usize:>12}  {mb(usize):>10}  {name}")
-    if emit_notice:
-        notice(apk, buckets, abis)
+    print("  native total per ABI:")
+    for abi in sorted(apk.abis):
+        print(f"    {abi:<22} {apk.abi_total(abi):>12}  {mb(apk.abi_total(abi))}")
+    print("  native .so (largest first):")
+    for usize, abi, name, _entry in sorted(apk.so_rows, reverse=True):
+        print(f"    {usize:>12}  {mb(usize):>10}  {abi:<12} {name}")
     print("  top 20 entries (uncompressed):")
-    for usize, csize, name in sorted(entries, reverse=True)[:20]:
+    for usize, csize, name in sorted(apk.entries, reverse=True)[:20]:
         print(f"    {usize:>12}  c={csize:>10}  {name}")
     print()
 
+    if not annotate:
+        return
+
+    top = ", ".join(
+        f"{key} {apk.buckets[key] / (1024 * 1024):.1f} MiB"
+        for key in sorted(apk.buckets, key=lambda k: apk.buckets[k], reverse=True)[:4]
+    )
+    notice(
+        "APK size",
+        f"{apk.path.name} {mb(apk.on_disk)} on disk; "
+        f"ABIs {', '.join(sorted(apk.abis)) or '(none)'}; uncompressed {top}",
+    )
+    for abi in sorted(apk.abis):
+        notice("Native payload", f"{apk.path.name} lib/{abi} {mb(apk.abi_total(abi))}")
+    for usize, abi, name, _entry in apk.largest():
+        notice("Native library", f"{apk.path.name} {abi}/{name} {mb(usize)}")
+
+    if baseline:
+        base_libs = baseline.get("libraries", {})
+        for usize, abi, name, _entry in sorted(apk.so_rows, reverse=True):
+            base = base_libs.get(f"{abi}/{name}")
+            if base is not None and usize - base >= REGRESSION_THRESHOLD:
+                notice(
+                    "Native library grew",
+                    f"{apk.path.name} {abi}/{name} {mb(base)} → {mb(usize)} "
+                    f"({human_delta(usize - base)}) since {baseline.get('name', 'baseline')}",
+                )
+        prev = baseline.get("on_disk")
+        if prev:
+            notice(
+                "APK size vs baseline",
+                f"{apk.path.name} {mb(prev)} → {mb(apk.on_disk)} "
+                f"({human_delta(apk.on_disk - prev)}) vs {baseline.get('name', 'baseline')}",
+            )
+
+
+def write_summary(paths: list[Apk], baselines: list[dict | None]) -> None:
+    """Publish to the job summary when running inside Actions."""
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return
+    lines: list[str] = ["## APK size report", ""]
+    for apk, baseline in zip(paths, baselines):
+        lines.extend(summarize(apk, baseline))
+        lines.append("")
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def to_json(apk: Apk) -> dict:
+    return {
+        "name": apk.path.name,
+        "on_disk": apk.on_disk,
+        "uncompressed": apk.uncompressed,
+        "abis": {abi: apk.abi_total(abi) for abi in sorted(apk.abis)},
+        "libraries": {f"{abi}/{name}": usize for usize, abi, name, _ in apk.so_rows},
+    }
+
 
 def main() -> int:
-    args = sys.argv[1:]
-    emit_notice = "--notice" in args
-    args = [a for a in args if a != "--notice"]
-    if not args:
-        print("usage: apk-size-report.py <apk-or-dir>...", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apks", nargs="+", help="APK files, or directories containing them")
+    parser.add_argument("--notice", action="store_true",
+                        help="also emit check-run annotations (GitHub Actions)")
+    parser.add_argument("--baseline", action="append", default=[],
+                        help="baseline JSON written by --emit-json (repeatable, matched by file stem)")
+    parser.add_argument("--emit-json", metavar="PATH",
+                        help="write the measured inventory so a later run can compare against it")
+    args = parser.parse_args()
+
     apks: list[Path] = []
-    for raw in args:
+    for raw in args.apks:
         path = Path(raw)
         if path.is_dir():
             apks.extend(sorted(path.glob("*.apk")))
@@ -98,8 +256,24 @@ def main() -> int:
     if not apks:
         print("no APKs found", file=sys.stderr)
         return 1
-    for apk in apks:
-        analyze(apk, emit_notice=emit_notice)
+
+    baselines_by_stem: dict[str, dict] = {}
+    for spec in args.baseline:
+        for data in parse_baseline(spec):
+            stem = Path(str(data.get("name", ""))).stem
+            if stem:
+                baselines_by_stem[stem] = data
+
+    measured = [Apk(apk) for apk in apks]
+    for apk in measured:
+        report(apk, baseline=baselines_by_stem.get(apk.path.stem), annotate=args.notice)
+
+    write_summary(measured, [baselines_by_stem.get(a.path.stem) for a in measured])
+
+    if args.emit_json:
+        inventory = [to_json(apk) for apk in measured]
+        Path(args.emit_json).write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {args.emit_json}")
     return 0
 
 

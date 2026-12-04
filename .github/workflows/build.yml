@@ -249,9 +249,16 @@ jobs:
           # that passes vacuously and silently voids the no-DEX guarantee.
           python3 .github/verify-cloudstream-apk.py --apk "$APK" --expect-no-runtime
 
+      # Per-library native sizes are published to the job summary and the check
+      # annotations, not only the log, because a missing packaging rule shows up
+      # as one oversized .so long before anyone reads a build log.
       - name: APK size report
         if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
-        run: python3 .github/apk-size-report.py --notice androidApp/build/outputs/apk/full/release
+        run: |
+          set -euo pipefail
+          python3 .github/apk-size-report.py --notice \
+            --emit-json "${RUNNER_TEMP}/apk-size.json" \
+            androidApp/build/outputs/apk/full/release
 
       - name: Record that CI release APKs are not production
         if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}

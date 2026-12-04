@@ -191,6 +191,12 @@ android {
             useLegacyPackaging = true
             // Packaged exactly as published, so its checksum stays verifiable.
             keepDebugSymbols += "**/libnuvio_usenet.so"
+            // Audio Sync uses the JNI API (com.k2fsa.sherpa.onnx loads
+            // "sherpa-onnx-jni"); these unused native APIs duplicate runtime code.
+            // Both link sherpa-onnx-core statically, so they are siblings of the JNI
+            // library rather than dependencies of it and nothing here can load them.
+            // Matches Nuvio Official 1.1.0-beta.4 androidApp/build.gradle.kts.
+            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so",
                 "lib/*/libavcodec.so",
