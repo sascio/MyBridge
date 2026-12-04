@@ -34,6 +34,16 @@ ANNOTATED_LIBRARIES = 4
 # A native library this much larger than its baseline is called out explicitly.
 REGRESSION_THRESHOLD = 1 * 1024 * 1024
 
+# Libraries that must never reach the APK again. They duplicate code that the
+# JNI library already links statically, so shipping them only costs download
+# size. Checking this from the packaged ZIP, rather than trusting the Gradle
+# exclusion, means a re-added dependency cannot slip through unnoticed.
+UNWANTED_LIBRARIES = ("libsherpa-onnx-c-api.so", "libsherpa-onnx-cxx-api.so")
+
+# The JNI library the Kotlin bindings actually load. If this is missing Audio
+# Sync cannot work at all, so its absence is a hard failure, not a note.
+REQUIRED_LIBRARIES = ("libsherpa-onnx-jni.so",)
+
 
 def mb(n: int) -> str:
     return f"{n / (1024 * 1024):.2f} MiB"
@@ -100,6 +110,24 @@ class Apk:
     def largest(self, count: int = ANNOTATED_LIBRARIES) -> list[tuple[int, str, str, str]]:
         return sorted(self.so_rows, reverse=True)[:count]
 
+    def packaged(self, filename: str) -> dict[str, int]:
+        """Map ABI -> uncompressed size for every copy of one library."""
+        return {abi: usize for usize, abi, name, _entry in self.so_rows if name == filename}
+
+    def verify_native_set(self) -> list[str]:
+        """Return one line per ABI stating the unwanted/required audit result."""
+        lines: list[str] = []
+        for abi in sorted(self.abis):
+            present = [lib for lib in UNWANTED_LIBRARIES if abi in self.packaged(lib)]
+            missing = [lib for lib in REQUIRED_LIBRARIES if abi not in self.packaged(lib)]
+            if present:
+                lines.append(f"FAIL {abi}: unwanted native library packaged: {', '.join(present)}")
+            elif missing:
+                lines.append(f"FAIL {abi}: required native library missing: {', '.join(missing)}")
+            else:
+                lines.append(f"OK {abi}: no unwanted sherpa C API libraries, JNI library present")
+        return lines
+
 
 def parse_baseline(spec: str) -> list[dict]:
     """Read an inventory written by --emit-json.
@@ -133,6 +161,12 @@ def summarize(apk: Apk, baseline: dict | None) -> list[str]:
             f"{mb(prev)} → {mb(apk.on_disk)} ({human_delta(apk.on_disk - prev)})"
         )
     lines.append("")
+    if apk.abis:
+        lines.append("#### Native set audit")
+        lines.append("")
+        for line in apk.verify_native_set():
+            lines.append(f"- `{line}`")
+        lines.append("")
     lines.append("#### Native payload per ABI")
     lines.append("")
     lines.append("| ABI | native total | baseline | delta |")
@@ -181,6 +215,10 @@ def report(apk: Apk, *, baseline: dict | None, annotate: bool) -> None:
     print("  top 20 entries (uncompressed):")
     for usize, csize, name in sorted(apk.entries, reverse=True)[:20]:
         print(f"    {usize:>12}  c={csize:>10}  {name}")
+    if apk.abis:
+        print("  native set audit:")
+        for line in apk.verify_native_set():
+            print(f"    {line}")
     print()
 
     if not annotate:
@@ -313,6 +351,17 @@ def main() -> int:
         inventory = [to_json(apk) for apk in measured]
         Path(args.emit_json).write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
         print(f"wrote {args.emit_json}")
+
+    # A packaged APK that still carries the unwanted libraries, or has lost the
+    # JNI library, fails the build: this is the regression this report exists to
+    # catch, and a note in a table is too easy to miss.
+    failures = [
+        line for apk in measured for line in apk.verify_native_set() if line.startswith("FAIL")
+    ]
+    if failures:
+        for line in failures:
+            print(f"::error title=Native packaging::{line}")
+        return 1
     return 0
 
 
