@@ -43,7 +43,12 @@ internal fun PublicMetaDbProviderCard(modifier: Modifier = Modifier) {
     TrackingProviderCard(
         brand = TrackingBrand.PUBLICMETADB,
         mode = if (auth.isAuthenticated) TrackingConnectionCardMode.CONNECTED else TrackingConnectionCardMode.DISCONNECTED,
-        credentialsConfigured = true,
+        // PublicMetaDB has no build-time credential: the per-profile Bearer token *
+        // is* the credential, so the card can only offer Connect once this profile
+        // holds one. Hardcoding `true` claimed a connection was available when no
+        // token had ever been entered. Connecting is still possible from the
+        // disconnected state, so the dialog is deliberately not gated on this flag.
+        credentialsConfigured = auth.isAuthenticated,
         isLoading = auth.isBusy,
         connectedLabel = stringResource(
             Res.string.settings_publicmetadb_connected_as,

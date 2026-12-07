@@ -188,7 +188,15 @@ jobs:
           # public OAuth device-flow client, so the client id is its only credential
           # -- there is deliberately no MDBLIST_CLIENT_SECRET.
           missing=()
-          for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
+          # TRAKT_CLIENT_SECRET is deliberately absent from this list. Trakt signs
+          # in with PKCE (S256) to auth.trakt.tv and only needs the client id;
+          # TraktAuthRepository.hasRequiredCredentials() checks the id alone, and
+          # every token request sends a secret only when one was configured.
+          # Listing it here reported a correctly configured PKCE build as missing a
+          # credential and pushed users into compiling a real secret into the APK.
+          # A secret from a pre-2026-10 registration is still honoured if present,
+          # but it is reported separately and never required.
+          for property_name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
             if property_present "${property_name}"; then
               echo "${property_name} present=true"
             else
@@ -204,13 +212,19 @@ jobs:
             echo
             echo "| Property | Present |"
             echo "| --- | --- |"
-            for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
+            for property_name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
               if property_present "${property_name}"; then
                 echo "| \`${property_name}\` | yes |"
               else
                 echo "| \`${property_name}\` | **no** |"
               fi
             done
+            # Optional, informational only: never gated, never required.
+            if property_present TRAKT_CLIENT_SECRET; then
+              echo "| \`TRAKT_CLIENT_SECRET\` (optional, legacy) | yes |"
+            else
+              echo "| \`TRAKT_CLIENT_SECRET\` (optional, legacy) | no — expected for a PKCE app |"
+            fi
             echo
             echo "A missing provider is expected to show its missing-credentials state on device."
           } >> "${GITHUB_STEP_SUMMARY}"
@@ -503,7 +517,10 @@ jobs:
               | sort -u
           fi
 
-          for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
+          # TRAKT_CLIENT_SECRET is not listed: the PKCE flow needs only the client
+          # id, and requiring the secret here reported a healthy build as missing a
+          # credential. See the Android job's comment for the full reasoning.
+          for property_name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
             if property_present "${property_name}"; then
               echo "${property_name} present=true"
             else
