@@ -449,6 +449,31 @@ def test_a_merged_clinit_still_yields_only_the_map():
         check("a merged class does not fail the gate", result.returncode == 0, result.stdout)
 
 
+def test_keys_need_not_be_adjacent_in_the_method():
+    """The real release method interleaves keys at positions 0,1,5,6,9,10,...
+
+    R8 reorders literals, so the map's keys are not contiguous. Extraction must
+    find all nine anyway -- a strict key/value alternation recovered only seven,
+    which is exactly how this failed on a correct build.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        interleaved: list[str] = []
+        for index, name in enumerate(STORAGE_ID_FIELD_VALUES):
+            interleaved.append(name)
+            interleaved.append("" if name == "trakt_client_secret" else f"synth-{name}")
+            if index % 2 == 0:
+                interleaved.append("unrelated-constant")
+        dex.write_bytes(build_dex(interleaved))
+        result, report = run_inspector(dex, "--require-resolvable")
+        entry = report[0]
+        check("all nine keys are recovered",
+              len(entry["storage_ids"]) == 9
+              and all(info["present"] for info in entry["storage_ids"].values()),
+              entry["storage_ids"])
+        check("interleaved constants do not fail the gate", result.returncode == 0, result.stdout)
+
+
 def test_the_gate_requires_the_ids_the_providers_need():
     with tempfile.TemporaryDirectory() as tmp:
         dex = Path(tmp) / "classes.dex"

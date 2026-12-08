@@ -255,12 +255,6 @@ class Dex:
                     best = run
         return best
 
-    def class_literals_by_descriptor(self, descriptor: str) -> list[str]:
-        for desc, class_data_off in self.classes():
-            if desc == descriptor:
-                return self.class_literals(class_data_off).get("<clinit>", [])
-        return []
-
     def credential_map_literals(self) -> tuple[str, str, list[str]]:
         """Find the generated credential map, whatever the class is called.
 
@@ -330,9 +324,6 @@ def inspect(data: bytes, dex_name: str) -> dict:
     else:
         report["map_keyed_by"] = "absent"
     report["credential_build_config_class"] = bool(descriptor)
-    report["debug_key_positions"] = [
-        i for i, lit in enumerate(dex.class_literals_by_descriptor(descriptor)) if lit in BUILD_NAMES or lit in STORAGE_IDS
-    ] if descriptor else []
     return report
 
 
@@ -492,7 +483,7 @@ def main(argv: list[str]) -> int:
         line = (
             f"{report['dex']}: class_present={report['credential_build_config_class']} "
             f"map_keyed_by={report['map_keyed_by']} "
-            f"key_positions={report.get('debug_key_positions')} "
+            f"map_class={report['map_class']} "
             f"map_literals={report['map_literals']} "
             f"upper_keys={','.join(build_present) or 'none'} "
             f"storage_id_keys={','.join(storage_present) or 'none'}"
