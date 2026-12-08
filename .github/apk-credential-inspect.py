@@ -146,7 +146,8 @@ def inspect(strings: list[str], dex_name: str, window: int = 3) -> dict:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apk", type=Path, help="APK to inspect")
+    parser.add_argument("apks", nargs="*", type=Path, help="APK(s) to inspect")
+    parser.add_argument("--apk", type=Path, action="append", help="APK to inspect (repeatable)")
     parser.add_argument("--dex-file", type=Path, help="raw .dex (for tests)")
     parser.add_argument("--json", type=Path)
     parser.add_argument("--notice", action="store_true")
@@ -155,8 +156,8 @@ def main(argv: list[str]) -> int:
     sources: list[tuple[str, bytes]] = []
     if args.dex_file:
         sources.append((args.dex_file.name, args.dex_file.read_bytes()))
-    if args.apk:
-        sources.extend(iter_dex(args.apk))
+    for apk in [*(args.apk or []), *args.apks]:
+        sources.extend(iter_dex(apk))
     if not sources:
         print("::error::nothing to inspect", file=sys.stderr)
         return 1
