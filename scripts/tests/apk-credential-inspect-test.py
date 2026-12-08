@@ -423,6 +423,32 @@ def test_the_gate_passes_a_build_whose_map_is_readable():
         check("a readable map passes the gate", result.returncode == 0, result.stdout)
 
 
+def test_a_merged_clinit_still_yields_only_the_map():
+    """R8 merges classes, so one method can hold the map AND the enum's names.
+
+    The real release APK hit exactly this: 40 literals in one <clinit>, both key
+    forms present, and a naive whole-method view called it a broken mixture in a
+    correctly generated build.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        merged = (
+            [n.upper() for n in STORAGE_ID_FIELD_VALUES]   # enum constant names
+            + ["synthetic unrelated literal"]
+            + WORKING_MAP_LITERALS                          # the generated map
+            + STORAGE_ID_FIELD_VALUES                       # enum constructor args
+        )
+        dex.write_bytes(build_dex(merged))
+        result, report = run_inspector(dex, "--require-resolvable",
+                                       "--require", "trakt_client_id")
+        entry = report[0]
+        check("the map run is isolated from the enum names",
+              entry["map_keyed_by"] == "storage_id", entry["map_keyed_by"])
+        check("only the map's own literals are counted",
+              entry["map_literals"] == len(WORKING_MAP_LITERALS), entry["map_literals"])
+        check("a merged class does not fail the gate", result.returncode == 0, result.stdout)
+
+
 def test_the_gate_requires_the_ids_the_providers_need():
     with tempfile.TemporaryDirectory() as tmp:
         dex = Path(tmp) / "classes.dex"

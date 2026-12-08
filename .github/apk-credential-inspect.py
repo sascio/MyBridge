@@ -218,7 +218,46 @@ class Dex:
                 out[self.string(name_idx)] = literals
         return out
 
-    def credential_map_literals(self) -> tuple[str, list[str]]:
+    @staticmethod
+    def longest_map_run(literals: list[str]) -> list[str]:
+        """Extract the contiguous key/value run that is the generated map.
+
+        Release builds are minified and R8 merges classes, so one <clinit> can hold
+        both the generated map and unrelated constants -- the CredentialKey enum's
+        constant names, for instance, which are the upper-case form of the very ids
+        we look for. Judging the whole method would then see "both key forms" in a
+        perfectly good build.
+
+        mapOf("k" to "v", ...) compiles to alternating key/value const-strings, so
+        the map is the longest run where every other literal is a known key of one
+        single form. Everything outside that run is somebody else's string.
+        """
+        best: list[str] = []
+        for form in (STORAGE_IDS, BUILD_NAMES):
+            index = 0
+            while index < len(literals) - 1:
+                if literals[index] not in form:
+                    index += 1
+                    continue
+                start = index
+                seen: set[str] = set()
+                while (index + 1 < len(literals) and literals[index] in form):
+                    # A key repeated inside one map literal is impossible in
+                    # Kotlin (mapOf keeps the last value), so a repeat means the run
+                    # has left the generated map and entered unrelated constants --
+                    # the enum's constructor arguments, whose values are the key
+                    # names again.
+                    if literals[index] in seen:
+                        break
+                    seen.add(literals[index])
+                    index += 2
+                run = literals[start:index]
+                if len(run) > len(best):
+                    best = run
+                index = max(index, start + 1)
+        return best
+
+    def credential_map_literals(self) -> tuple[str, str, list[str]]:
         """Find the generated credential map, whatever the class is called.
 
         A release build is minified, so R8 renames IntegrationCredentialBuildConfig.
@@ -226,15 +265,18 @@ class Dex:
         contain several credential keys. Returns (class descriptor, literals).
         """
         best: tuple[str, str, list[str]] = ("", "", [])
-        best_hits = 0
+        best_keys = (0, 0)
         for descriptor, class_data_off in self.classes():
             for method, literals in self.class_literals(class_data_off).items():
-                # Only key-shaped literals count; values are arbitrary strings.
-                hits = sum(
-                    1 for lit in literals if lit in BUILD_NAMES or lit in STORAGE_IDS
-                )
-                if hits >= 2 and hits > best_hits:
-                    best, best_hits = (descriptor, method, literals), hits
+                run = self.longest_map_run(literals)
+                keys = sum(1 for lit in run[::2] if lit in BUILD_NAMES or lit in STORAGE_IDS)
+                # The generated map holds every key; a longer run that merely
+                # straddles unrelated constants (the enum's argument block, say)
+                # holds fewer distinct keys. Rank by distinct keys, then by length.
+                distinct = len({lit for lit in run[::2]})
+                score = (keys, distinct)
+                if keys >= 2 and score > best_keys:
+                    best, best_keys = (descriptor, method, run), score
         return best
 
 
