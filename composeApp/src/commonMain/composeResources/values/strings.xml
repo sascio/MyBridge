@@ -615,8 +615,6 @@
     <string name="compose_settings_page_debrid">Connected Services</string>
     <string name="compose_settings_page_homescreen">Home Layout</string>
     <string name="compose_settings_page_integrations">Integrations</string>
-    <string name="compose_settings_page_integration_credentials">Integration credentials</string>
-    <string name="settings_integrations_credentials_description">Client IDs and API keys for Trakt, Simkl, MDBList, AniList and WeTrakr, plus a connection test</string>
     <string name="compose_settings_page_licenses_attributions">Licenses &amp; Attribution</string>
     <string name="compose_settings_page_live_tv">Live TV</string>
     <string name="compose_settings_page_mdblist_ratings">MDBList Ratings</string>
