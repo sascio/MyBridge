@@ -358,8 +358,8 @@ def test_optional_ids_are_reported_when_present():
             Path(tmp),
         )
     check("all five present exits 0", code == 0, out[:300])
-    check("AniList reported as compiled in", "ANILIST_CLIENT_ID compiled_in=true" in out)
-    check("WeTrakr reported as compiled in", "WETRAKR_CLIENT_ID compiled_in=true" in out)
+    check("AniList reported in the credential map", "ANILIST_CLIENT_ID in_credential_map=true" in out)
+    check("WeTrakr reported in the credential map", "WETRAKR_CLIENT_ID in_credential_map=true" in out)
 
 
 def test_missing_optional_ids_never_fail_the_build():
@@ -369,7 +369,7 @@ def test_missing_optional_ids_never_fail_the_build():
             generated_config("synth-trakt", "", "synth-simkl", "synth-mdb"), Path(tmp)
         )
     check("missing optional ids still exit 0", code == 0, out[:300])
-    check("the fallback is explained", "built-in default applies" in out)
+    check("optional absence does not gate", "in_credential_map=false" in out)
 
 
 def test_a_required_id_still_fails_when_the_optional_ones_are_present():
@@ -423,6 +423,71 @@ def test_the_decode_script_reports_optional_ids_without_gating():
         "ANILIST" not in gate_block and "WETRAKR" not in gate_block,
         gate_block[:300],
     )
+
+
+# --- 8. the file AniList/WeTrakr actually read ------------------------------
+
+
+def overrides_file(anilist="", wetrakr=""):
+    return (
+        "object TrackingClientOverrides {\n"
+        f'    const val ANILIST_CLIENT_ID = "{anilist}"\n'
+        f'    const val WETRAKR_CLIENT_ID = "{wetrakr}"\n'
+        "}\n"
+    )
+
+
+def run_propagation_with_overrides(generated, overrides, tmpdir):
+    gen = tmpdir / "IntegrationCredentialBuildConfig.kt"
+    gen.write_text(generated)
+    ov = tmpdir / "TrackingClientOverrides.kt"
+    if overrides is not None:
+        ov.write_text(overrides)
+    elif ov.exists():
+        ov.unlink()
+    result = subprocess.run(
+        ["bash", str(PROPAGATION), str(gen), str(ov)],
+        cwd=tmpdir, capture_output=True, text=True,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+BASE = 'object IntegrationCredentialBuildConfig {\n    val values: Map<String, String> = mapOf(\n        "TRAKT_CLIENT_ID" to "t", "SIMKL_CLIENT_ID" to "s", "MDBLIST_CLIENT_ID" to "m",\n    )\n}\n'
+
+
+def test_overrides_file_is_checked_not_just_the_credential_map():
+    # A mismatched constant name passes a check on the credential map but still
+    # ships the built-in default, so the overrides file must be read directly.
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation_with_overrides(
+            BASE, overrides_file("987654", "synth-wetrakr-id"), Path(tmp)
+        )
+    check("overrides present exits 0", code == 0, out[:300])
+    check("AniList override reported", "ANILIST_CLIENT_ID override_compiled_in=true" in out)
+    check("WeTrakr override reported", "WETRAKR_CLIENT_ID override_compiled_in=true" in out)
+
+
+def test_empty_overrides_apply_the_builtin_default_without_failing():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation_with_overrides(BASE, overrides_file("", ""), Path(tmp))
+    check("empty overrides still exit 0", code == 0)
+    check("the default fallback is explained", "built-in default applies" in out)
+
+
+def test_a_missing_overrides_file_warns_but_does_not_fail():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation_with_overrides(BASE, None, Path(tmp))
+    check("missing overrides file exits 0", code == 0)
+    check("it warns instead of failing", "::warning::" in out and "optional" in out)
+
+
+def test_override_values_are_never_printed():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, out = run_propagation_with_overrides(
+            BASE, overrides_file("987654321", "synth-wetrakr-secret-id"), Path(tmp)
+        )
+    check("AniList override value not printed", "987654321" not in out)
+    check("WeTrakr override value not printed", "synth-wetrakr-secret-id" not in out)
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

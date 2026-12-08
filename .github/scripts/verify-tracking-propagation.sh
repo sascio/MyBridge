@@ -36,15 +36,36 @@ done
 # AniList and WeTrakr are OPTIONAL and never gate this check.
 #
 # Both ship a working built-in public client id, so a build without them is
-# perfectly usable and must not fail. They are reported so a typo in the
-# properties file is visible instead of silently falling back to the default.
+# perfectly usable and must not fail.
+#
+# They are read at runtime from TrackingClientOverrides, a *different* generated
+# file from the one above, so checking them here would only report what the
+# credential map contains, not what the client actually uses. A mismatched
+# constant name would pass a check on this file and still ship the built-in
+# default. The overrides file is therefore verified separately below.
 for name in ANILIST_CLIENT_ID WETRAKR_CLIENT_ID; do
     if grep -Eq "\"${name}\"[[:space:]]+to[[:space:]]+\"[^\"]+\"" "${generated}"; then
-        echo "${name} compiled_in=true (optional)"
+        echo "${name} in_credential_map=true (optional)"
     else
-        echo "${name} compiled_in=false (optional; the built-in default applies)"
+        echo "${name} in_credential_map=false (optional)"
     fi
 done
+
+# The file AniListConfig / WeTrakrConfig actually read. Optional: absent means the
+# built-in default applies, which is valid. Reported so a typo is visible.
+overrides="${2:-composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/core/build/TrackingClientOverrides.kt}"
+if [ -f "${overrides}" ]; then
+    for constant in ANILIST_CLIENT_ID WETRAKR_CLIENT_ID; do
+        # A populated override looks like:  const val ANILIST_CLIENT_ID = "<non-empty>"
+        if grep -Eq "const val ${constant}[[:space:]]*=[[:space:]]*\"[^\"]+\"" "${overrides}"; then
+            echo "${constant} override_compiled_in=true (optional)"
+        else
+            echo "${constant} override_compiled_in=false (optional; the built-in default applies)"
+        fi
+    done
+else
+    echo "::warning::${overrides} was not found; AniList/WeTrakr overrides could not be checked. They are optional, so this does not fail the build."
+fi
 
 # Trakt PKCE: a client id is the whole credential. Never require the secret.
 if grep -Eq '"TRAKT_CLIENT_SECRET"[[:space:]]+to[[:space:]]+"[^"]+"' "${generated}"; then
