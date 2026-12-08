@@ -33,6 +33,19 @@ for name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
     fi
 done
 
+# AniList and WeTrakr are OPTIONAL and never gate this check.
+#
+# Both ship a working built-in public client id, so a build without them is
+# perfectly usable and must not fail. They are reported so a typo in the
+# properties file is visible instead of silently falling back to the default.
+for name in ANILIST_CLIENT_ID WETRAKR_CLIENT_ID; do
+    if grep -Eq "\"${name}\"[[:space:]]+to[[:space:]]+\"[^\"]+\"" "${generated}"; then
+        echo "${name} compiled_in=true (optional)"
+    else
+        echo "${name} compiled_in=false (optional; the built-in default applies)"
+    fi
+done
+
 # Trakt PKCE: a client id is the whole credential. Never require the secret.
 if grep -Eq '"TRAKT_CLIENT_SECRET"[[:space:]]+to[[:space:]]+"[^"]+"' "${generated}"; then
     echo "TRAKT_CLIENT_SECRET compiled_in=true (optional, legacy)"
@@ -43,4 +56,4 @@ fi
 if [ "${failed}" -ne 0 ]; then
     exit 1
 fi
-echo "All required tracking client ids reached the build."
+echo "All required tracking client ids reached the build (AniList/WeTrakr optional)."

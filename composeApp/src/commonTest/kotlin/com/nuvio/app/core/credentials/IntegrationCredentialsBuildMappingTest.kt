@@ -120,6 +120,10 @@ class IntegrationCredentialsBuildMappingTest {
         }
         // PKCE: a client id is the whole credential, so a secret must never be required.
         // It is fine for one to be absent, and this must not assert either way.
+
+        // AniList and WeTrakr are optional: both ship a built-in public client id, so
+        // a build without them is still usable. They are never asserted as required.
+        // Names only, as above; no value is read or printed.
     }
 
     @Test

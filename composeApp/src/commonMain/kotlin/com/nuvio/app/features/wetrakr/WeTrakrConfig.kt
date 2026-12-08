@@ -25,9 +25,10 @@ object WeTrakrConfig {
      * object was first touched, which happens during startup
      * (`ensureTrackingProvidersRegistered`). In a build with no compiled-in
      * WETRAKR_CLIENT_ID that froze the value as the built-in default, so a client
-     * id typed on Settings → Integrations → Credentials was ignored until the
-     * process was killed — and because [API_KEY_HEADER_VALUE] falls back to the
-     * client id, the same stale value was sent as the `wetrakr-api-key` header.
+     * id saved at runtime (through `IntegrationCredentials`, which is also what a
+     * build-time override is mirrored into) was ignored until the process was
+     * killed — and because [API_KEY_HEADER_VALUE] falls back to the client id, the
+     * same stale value was sent as the `wetrakr-api-key` header.
      */
     val CLIENT_ID: String
         get() = IntegrationCredentials.value(CredentialKey.WETRAKR_CLIENT_ID)

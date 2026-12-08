@@ -276,7 +276,7 @@ def run_propagation(generated: str | None, tmpdir: Path):
     return result.returncode, result.stdout + result.stderr
 
 
-def generated_config(trakt="", secret="", simkl="", mdblist=""):
+def generated_config(trakt="", secret="", simkl="", mdblist="", anilist="", wetrakr=""):
     return (
         "object IntegrationCredentialBuildConfig {\n"
         "    val values: Map<String, String> = mapOf(\n"
@@ -284,6 +284,8 @@ def generated_config(trakt="", secret="", simkl="", mdblist=""):
         f'        "TRAKT_CLIENT_SECRET" to "{secret}",\n'
         f'        "SIMKL_CLIENT_ID" to "{simkl}",\n'
         f'        "MDBLIST_CLIENT_ID" to "{mdblist}",\n'
+        f'        "ANILIST_CLIENT_ID" to "{anilist}",\n'
+        f'        "WETRAKR_CLIENT_ID" to "{wetrakr}",\n'
         "    )\n"
         "}\n"
     )
@@ -337,6 +339,89 @@ def test_the_build_runs_the_propagation_gate():
         "the gate runs after the build that generates the config",
         decode < verify and assemble < verify,
         f"decode@{decode} assemble@{assemble} verify@{verify}",
+    )
+
+
+# --- 7. optional AniList / WeTrakr ids --------------------------------------
+
+ANILIST_SYNTH = "synth-anilist-1234"
+WETRAKR_SYNTH = "synth-wetrakr-abcd"
+
+
+def test_optional_ids_are_reported_when_present():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(
+            generated_config(
+                "synth-trakt", "", "synth-simkl", "synth-mdb",
+                anilist=ANILIST_SYNTH, wetrakr=WETRAKR_SYNTH,
+            ),
+            Path(tmp),
+        )
+    check("all five present exits 0", code == 0, out[:300])
+    check("AniList reported as compiled in", "ANILIST_CLIENT_ID compiled_in=true" in out)
+    check("WeTrakr reported as compiled in", "WETRAKR_CLIENT_ID compiled_in=true" in out)
+
+
+def test_missing_optional_ids_never_fail_the_build():
+    # Both ship a built-in public client id, so their absence must not gate.
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(
+            generated_config("synth-trakt", "", "synth-simkl", "synth-mdb"), Path(tmp)
+        )
+    check("missing optional ids still exit 0", code == 0, out[:300])
+    check("the fallback is explained", "built-in default applies" in out)
+
+
+def test_a_required_id_still_fails_when_the_optional_ones_are_present():
+    # Optional support must not weaken the required gate.
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(
+            generated_config(
+                "synth-trakt", "", "synth-simkl", "",
+                anilist=ANILIST_SYNTH, wetrakr=WETRAKR_SYNTH,
+            ),
+            Path(tmp),
+        )
+    check("a missing required id still fails", code != 0)
+    check("the failing property is named", "MDBLIST_CLIENT_ID is empty" in out)
+
+
+def test_optional_values_are_never_printed():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, out = run_propagation(
+            generated_config(
+                "synth-trakt", "", "synth-simkl", "synth-mdb",
+                anilist=ANILIST_SYNTH, wetrakr=WETRAKR_SYNTH,
+            ),
+            Path(tmp),
+        )
+    check("AniList value not printed", ANILIST_SYNTH not in out)
+    check("WeTrakr value not printed", WETRAKR_SYNTH not in out)
+
+
+def test_the_decode_script_reports_optional_ids_without_gating():
+    script = SCRIPT.read_text()
+    required = re.search(r"for property_name in ([^;]+); do", script)
+    listed = required.group(1).split() if required else []
+    check(
+        "the required list is still exactly the three ids",
+        listed == ["TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID"],
+        str(listed),
+    )
+    # They must be mentioned, but only ever in an optional context.
+    check(
+        "AniList and WeTrakr are reported as optional",
+        "ANILIST_CLIENT_ID WETRAKR_CLIENT_ID" in script and "(optional" in script,
+    )
+    # The gating loop itself must not contain them: only the block between
+    # `missing=()` and the first `done` after it decides what fails the job.
+    gate_start = script.find("missing=()")
+    gate_end = script.find("done", gate_start)
+    gate_block = script[gate_start:gate_end]
+    check(
+        "neither optional id is added to the missing list",
+        "ANILIST" not in gate_block and "WETRAKR" not in gate_block,
+        gate_block[:300],
     )
 
 def main():

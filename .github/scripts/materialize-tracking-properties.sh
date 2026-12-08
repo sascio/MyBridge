@@ -71,6 +71,16 @@ for property_name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
     fi
 done
 
+# Optional, never gated: both ship a built-in public client id, so their absence
+# is not an error. Reported so a typo is visible rather than silently ignored.
+for property_name in ANILIST_CLIENT_ID WETRAKR_CLIENT_ID; do
+    if property_present "${property_name}"; then
+        echo "${property_name} present=true (optional)"
+    else
+        echo "${property_name} present=false (optional; built-in default applies)"
+    fi
+done
+
 {
     echo "### Tracking credentials in this build"
     echo
@@ -83,6 +93,13 @@ done
             echo "| \`${property_name}\` | yes |"
         else
             echo "| \`${property_name}\` | **no** |"
+        fi
+    done
+    for property_name in ANILIST_CLIENT_ID WETRAKR_CLIENT_ID; do
+        if property_present "${property_name}"; then
+            echo "| \`${property_name}\` (optional) | yes |"
+        else
+            echo "| \`${property_name}\` (optional) | no — built-in default applies |"
         fi
     done
     if property_present TRAKT_CLIENT_SECRET; then
