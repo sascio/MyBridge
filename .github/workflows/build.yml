@@ -669,17 +669,17 @@ jobs:
           # masquerade as a configured credential. TRAKT_REDIRECT_URI is deliberately
           # excluded because it has a public, non-secret default (the app's own
           # callback scheme), so it is never blank in any build.
-          if grep -Eq '"(TRAKT_(CLIENT_ID|CLIENT_SECRET)|SIMKL_CLIENT_ID|MDBLIST_(CLIENT_ID|API_KEY)|ANILIST_CLIENT_ID|WETRAKR_(CLIENT_ID|API_KEY))" to "[^"]+"' \
+          if grep -Eq '"(trakt_(client_id|client_secret)|simkl_client_id|mdblist_(client_id|api_key)|anilist_client_id|wetrakr_(client_id|api_key))" to "[^"]+"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
             echo "::error::A developer credential is populated without any local.properties"
-            grep -Eo '"[A-Z_]+" to "[^"]+"' \
+            grep -Eo '"[a-z_]+" to "[^"]+"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt" | sed 's/ to .*/ is populated/' || true
             failed=1
           fi
 
           # The redirect URI keeps its public default; guessing it from a user's
           # device would only produce a callback the app cannot service.
-          if ! grep -qF '"TRAKT_REDIRECT_URI" to "nuvio://auth/trakt"' \
+          if ! grep -qF '"trakt_redirect_uri" to "nuvio://auth/trakt"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
             echo "::error::TRAKT_REDIRECT_URI lost its default callback URI"
             failed=1
