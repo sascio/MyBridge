@@ -364,6 +364,31 @@ jobs:
           PYREPORT
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
+      # The gate above reads the *generated Kotlin*, which is an input to the
+      # build, not its output. A key-name mismatch between the generator and the
+      # resolver compiles cleanly, passes that gate, and still ships an app that
+      # reports every provider as unconfigured -- which is exactly what happened
+      # on 0.1.22. This inspects the packaged APK's DEX string table instead, and
+      # reports presence only: no value is ever printed.
+      - name: Verify credentials inside the packaged APK
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk-report
+          ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
+          test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
+          python3 .github/apk-credential-inspect.py --notice --json apk-report/apk-credentials.json "${ARM64}"
+
+      # The artifact ZIPs are not reachable from every environment, so keep the
+      # ARM64 binary in the actions cache too; it lets the packaged APK be
+      # inspected directly instead of trusting a build log.
+      - name: Cache the ARM64 release APK for inspection
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: androidApp/build/outputs/apk/full/release/*arm64-v8a*.apk
+          key: apk-arm64-${{ github.sha }}-${{ github.run_attempt }}
+
       - name: Upload APK identity report
         if: ${{ !cancelled() && env.CI_VERIFICATION_ONLY != 'true' && steps.verify_full_apk.outcome == 'success' }}
         uses: actions/upload-artifact@v7
