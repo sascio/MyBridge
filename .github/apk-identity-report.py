@@ -131,6 +131,80 @@ def parse_certs(output: str) -> dict[str, str]:
 
 
 APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+V2_SCHEME_ID = 0x7109871A
+
+
+def signing_block_pairs(path: Path) -> dict[int, bytes]:
+    """Return the (id -> value) pairs of the APK Signing Block, or {} if none."""
+    try:
+        size = path.stat().st_size
+        window = 1024 * 1024  # the block sits immediately before the central dir
+        start = max(0, size - window)
+        with path.open("rb") as handle:
+            handle.seek(start)
+            tail = handle.read()
+        marker = tail.rfind(APK_SIG_BLOCK_MAGIC)
+        if marker < 0:
+            return {}
+        # Layout, all little-endian:
+        #   [uint64 size-of-block][pairs...][uint64 same-size][16-byte magic]
+        # where "size-of-block" counts everything after its own 8 bytes, so the
+        # block starts at marker - 8 (the size field) - block_size.
+        block_size = int.from_bytes(tail[marker - 8:marker], "little")
+        block_start = marker - 8 - block_size
+        if block_start < 0:
+            return {}
+        pairs_blob = tail[block_start:marker - 8]
+        pairs: dict[int, bytes] = {}
+        offset = 0
+        while offset + 12 <= len(pairs_blob):
+            length = int.from_bytes(pairs_blob[offset:offset + 8], "little")
+            if length < 4 or offset + 8 + length > len(pairs_blob):
+                break
+            pair_id = int.from_bytes(pairs_blob[offset + 8:offset + 12], "little")
+            pairs[pair_id] = pairs_blob[offset + 12:offset + 8 + length]
+            offset += 8 + length
+        return pairs
+    except (OSError, ValueError):
+        return {}
+
+
+def v2_certificates(path: Path) -> list[bytes]:
+    """Extract the signer certificates from the v2 scheme (DER, untrusted bytes)."""
+    value = signing_block_pairs(path).get(V2_SCHEME_ID)
+    if not value:
+        return []
+    try:
+        # v2 value: [length-prefixed signers]; signer: signed data, signatures,
+        # public key. Signed data: digests, certificates, additional attributes.
+        offset = 0
+        signers_len = int.from_bytes(value[offset:offset + 4], "little")
+        offset += 4
+        signer_end = offset + signers_len
+        certificates: list[bytes] = []
+        while offset < signer_end:
+            signer_len = int.from_bytes(value[offset:offset + 4], "little")
+            offset += 4
+            signer_stop = offset + signer_len
+            signed_len = int.from_bytes(value[offset:offset + 4], "little")
+            offset += 4
+            signed_end = offset + signed_len
+            digests_len = int.from_bytes(value[offset:offset + 4], "little")
+            offset += 4 + digests_len
+            certs_len = int.from_bytes(value[offset:offset + 4], "little")
+            offset += 4
+            certs_end = offset + certs_len
+            while offset < certs_end:
+                cert_len = int.from_bytes(value[offset:offset + 4], "little")
+                offset += 4
+                certificates.append(value[offset:offset + cert_len])
+                offset += cert_len
+            offset = signer_stop if signer_stop > signed_end else signed_end
+        return certificates
+    except (ValueError, IndexError):
+        return []
+
+
 
 
 def v1_signature_entries(path: Path) -> list[str]:
@@ -156,7 +230,8 @@ def has_signing_block(path: Path, window: int = 8 * 1024 * 1024) -> bool:
         return False
 
 
-def classify_signer(dn: str, verified: bool, v1: bool, block: bool) -> str:
+def classify_signer(dn: str, verified: bool, v1: bool, block: bool,
+                    certificates: list[bytes]) -> str:
     """Signed-ness comes from the file; the key identity is a bonus when known.
 
     apksigner's exit status is the authority on whether Android will accept the
@@ -173,7 +248,13 @@ def classify_signer(dn: str, verified: bool, v1: bool, block: bool) -> str:
         return "signed"
     if any(marker in dn for marker in DEBUG_SIGNER_MARKERS):
         return "debug-signed"
-    return "custom-signed"
+    # apksigner does not always print the subject, but the signing block always
+    # carries the certificate. The Android debug keystore's subject is a stable
+    # string, so the DER itself identifies a debug key without ASN.1 parsing.
+    for certificate in certificates:
+        if b"Android Debug" in certificate:
+            return "debug-signed"
+    return "custom-signed" if certificates else "signed"
 
 
 def read_version_file(path: Path) -> dict[str, str]:
@@ -233,11 +314,17 @@ def inspect(path: Path, aapt2: str | None, apksigner: str | None) -> dict[str, s
     signing_block = has_signing_block(path)
     record["v1_entries"] = str(len(v1_entries))
     record["signing_block"] = "true" if signing_block else "false"
+    certificates = v2_certificates(path)
+    if certificates:
+        # Cryptographic key identity: two APKs with the same fingerprint install
+        # over each other; different fingerprints do not.
+        record["key_sha256"] = hashlib.sha256(certificates[0]).hexdigest()
     record["signing"] = classify_signer(
         record.get("signer_dn", ""),
         record.get("signature_verified") == "true",
         bool(v1_entries),
         signing_block,
+        certificates,
     )
     return record
 
@@ -287,6 +374,7 @@ def main(argv: list[str]) -> int:
 
     failures: list[str] = []
     records: list[dict[str, str]] = []
+    notice_lines: list[str] = []
     for apk in apks:
         record = inspect(apk, aapt2, apksigner)
         records.append(record)
@@ -313,7 +401,7 @@ def main(argv: list[str]) -> int:
         line = f"{apk.name} sha256={record['sha256']} size={record['size_bytes']} {detail}".strip()
         print(line)
         if args.notice:
-            print(f"::notice::{line}")
+            notice_lines.append(line)
         if record.get("signing") == "unsigned":
             failures.append(
                 f"{apk.name}: no signature was found, so Android will refuse to install it"
@@ -325,7 +413,7 @@ def main(argv: list[str]) -> int:
         elif record.get("signing") == "signed" and args.explain_signing:
             # Signed, but which key is unknown. Cert details are public metadata,
             # so quoting the tool is safe and is the only way to fix the parser.
-            for line in record.get("signer_tool_output", "").splitlines()[:12]:
+            for line in record.get("signer_tool_output", "").splitlines()[:3]:
                 print(f"::notice::apksigner ({apk.name}): {line}")
 
     if missing:
@@ -336,9 +424,9 @@ def main(argv: list[str]) -> int:
     # signed by different keys, some of them would refuse to install over the
     # others.
     digests = {
-        record["signer_sha256"]
+        record.get("signer_sha256") or record.get("key_sha256")
         for record in records
-        if record.get("signer_sha256")
+        if record.get("signer_sha256") or record.get("key_sha256")
     }
     if len(digests) > 1:
         failures.append(
@@ -352,6 +440,9 @@ def main(argv: list[str]) -> int:
             json.dumps({"apks": records, "expected": expected}, indent=2) + "\n",
             encoding="utf-8",
         )
+
+    if args.notice and notice_lines:
+        print("::notice::APK checksums and identity (from the files): " + " | ".join(notice_lines))
 
     for failure in failures:
         print(f"::error::{failure}")

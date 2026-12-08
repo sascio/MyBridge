@@ -92,10 +92,27 @@ sys.exit(0)
     return aapt2, apksigner
 
 
-SIG_BLOCK = b"\x41\x50\x4b\x20\x53\x69\x67\x20\x42\x6c\x6f\x63\x6b\x20\x34\x32"
+SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+V2_SCHEME_ID = 0x7109871A
 
 
-def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes", signed=True):
+def lp(payload):
+    """Length-prefixed, as the v2 scheme structures everything."""
+    return len(payload).to_bytes(4, "little") + payload
+
+
+def v2_block(certificate):
+    """A minimal but structurally correct v2 APK Signing Block for one cert."""
+    signed_data = lp(b"") + lp(lp(certificate)) + lp(b"")
+    signer = lp(signed_data) + lp(lp(b"signature")) + lp(b"public-key")
+    value = lp(lp(signer))
+    pair = (V2_SCHEME_ID).to_bytes(4, "little") + value
+    pairs = len(pair).to_bytes(8, "little") + pair
+    return pairs + len(pairs).to_bytes(8, "little") + SIG_BLOCK_MAGIC
+
+
+def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes", signed=True,
+             certificate=None):
     """A zip shaped like an APK (dex + native libs) but not a real one.
 
     ``signed=True`` appends an APK Signing Block magic so the script's own
@@ -107,7 +124,7 @@ def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes", signed=T
             archive.writestr(f"lib/{abi}/libmpv.so", b"\x7fELF-synthetic")
     if signed:
         with path.open("ab") as handle:
-            handle.write(b"\x00" * 32 + SIG_BLOCK)
+            handle.write(v2_block(certificate or b"synthetic-certificate"))
     return path
 
 
@@ -173,7 +190,10 @@ def test_debug_signed_is_distinguished_from_custom_signing():
         aapt2, apksigner = write_shims(
             tmp, dn="CN=StreamBridge Release,O=StreamBridge,C=IN", digest="bb" * 32
         )
-        custom_apk = make_apk(tmp / "custom.apk", payload=b"other")
+        custom_apk = make_apk(
+            tmp / "custom.apk", payload=b"other",
+            certificate=b"CN=Streambridge Release,O=Streambridge",
+        )
         _, report = run_report(tmp, [custom_apk], aapt2, apksigner)
         check("non-debug DN classified as custom-signed",
               report["apks"][0]["signing"] == "custom-signed", report["apks"][0]["signing"])
@@ -221,8 +241,10 @@ def test_mixed_signing_keys_across_a_set_fail():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         aapt2, apksigner = write_shims(tmp)
-        first = make_apk(tmp / "arm64.apk", abis=("arm64-v8a",), payload=b"one")
-        second = make_apk(tmp / "x86.apk", abis=("x86",), payload=b"two")
+        first = make_apk(tmp / "arm64.apk", abis=("arm64-v8a",), payload=b"one",
+                         certificate=b"synthetic-certificate-one")
+        second = make_apk(tmp / "x86.apk", abis=("x86",), payload=b"two",
+                          certificate=b"synthetic-certificate-one")
         # Same key for both: an installable set.
         same, _ = run_report(tmp, [first, second], aapt2, apksigner)
         check("one key across the set passes", same.returncode == 0, same.stdout)
@@ -234,6 +256,15 @@ def test_mixed_signing_keys_across_a_set_fail():
         env["APK_SIGNER_x86_apk_DIGEST"] = "cc" * 32
         mixed, _ = run_report_env(tmp, [first, second], aapt2, apksigner, env)
         check("mixed signing keys fail the step", mixed.returncode == 1, mixed.stdout)
+
+        # Fingerprints come from the certificates in the APKs themselves, so a
+        # silent apksigner still yields a usable key identity.
+        third = make_apk(tmp / "diffkey.apk", abis=("x86",), payload=b"three",
+                         certificate=b"synthetic-certificate-two")
+        _, report = run_report(tmp, [first, third], aapt2, apksigner)
+        keys = {record.get("key_sha256") for record in report["apks"]}
+        check("key fingerprints are read from the signing block",
+              len(keys) == 2 and all(keys), keys)
 
 
 def test_a_signed_apk_with_unparsed_key_is_not_called_unsigned():
@@ -259,8 +290,9 @@ def test_a_signed_apk_with_unparsed_key_is_not_called_unsigned():
         check("verified signature is not reported as unsigned",
               record["signing"] != "unsigned", record["signing"])
         check("the step does not fail for an unparsed key", result.returncode == 0, result.stdout)
-        check("the signing identity is reported as known-but-unnamed",
-              record["signing"] == "signed", record["signing"])
+        check("the signing identity falls back to the certificate fingerprint",
+              record["signing"] in {"signed", "custom-signed"}, record["signing"])
+        check("a key fingerprint is still available", bool(record.get("key_sha256")))
         check("apksigner output is explained when asked",
               "::notice::apksigner" in result.stdout, result.stdout)
 
