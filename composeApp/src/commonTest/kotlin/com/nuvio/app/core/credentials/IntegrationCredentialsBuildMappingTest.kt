@@ -96,6 +96,33 @@ class IntegrationCredentialsBuildMappingTest {
     }
 
     @Test
+    fun theCiBuildCarriesTheThreeTrackingClientIds() {
+        // The Android build job decodes NUVIO_LOCAL_PROPERTIES_BASE64 into
+        // local.properties before running tests, so this JVM run is the first place
+        // that can prove the credentials actually reached the build. Without it the
+        // app shipped showing "Trakt is not configured" while CI stayed green.
+        //
+        // Only NAMES are asserted; no value is read, compared or printed. A source
+        // build with no local.properties legitimately has none, so the check is
+        // skipped there rather than failed.
+        val configured = IntegrationCredentialBuildConfig.configuredNames
+        if (configured.isEmpty()) {
+            // Nothing was injected at all: an unconfigured developer build.
+            return
+        }
+        setOf("TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID").forEach { name ->
+            assertTrue(
+                name in configured,
+                "$name was not compiled into this build, so the app will report it as " +
+                    "unconfigured on device. Check that the credential decode step ran " +
+                    "before the tests and that the properties file defines it.",
+            )
+        }
+        // PKCE: a client id is the whole credential, so a secret must never be required.
+        // It is fine for one to be absent, and this must not assert either way.
+    }
+
+    @Test
     fun thePresenceReportNeverContainsAValue() {
         IntegrationCredentials.registerBuildConfig()
         val report = IntegrationCredentials.presenceReport()
