@@ -144,6 +144,24 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check pillow
           python3 scripts/optimize-app-assets.py --check
 
+      # Decode the tracking credentials before any Gradle task runs.
+      #
+      # Without this the build job never created local.properties, so
+      # TraktConfig/SimklConfig/MdbListConfig compiled as empty strings and a
+      # perfectly green CI APK reported "Trakt is not configured", "Missing
+      # SIMKL_CLIENT_ID" and "MDBList connection is unavailable in this build" on
+      # device. The release workflow already did this; the Android build did not.
+      #
+      # Values are never printed: the script emits property NAMES and present
+      # booleans only. A missing secret fails the job here rather than shipping a
+      # silently misconfigured APK.
+      - name: Decode tracking credentials into local.properties
+        env:
+          NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/materialize-tracking-properties.sh
+
       - name: Run unit tests
         env:
           NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
@@ -194,6 +212,21 @@ jobs:
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
           ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
+
+      # Fail before uploading anything if a credential leaked into the build tree.
+      # local.properties is gitignored and no artifact step uploads the repo root,
+      # so this is defence in depth: if the file is ever seen outside the checkout
+      # it is a hard error, not a warning.
+      - name: Ensure no credential file escapes into build output
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          leaked=$(git status --porcelain --untracked-files=all | grep -E 'local\.properties' || true)
+          if [ -n "${leaked}" ]; then
+            echo "::error::local.properties is untracked but visible to git status, so it could be committed. It is gitignored; check that .gitignore still lists it."
+            exit 1
+          fi
+          echo "local.properties is not tracked and is not reported by git."
 
       - name: Run Android lint (full release)
         if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}

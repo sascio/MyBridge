@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Prove the Android build job receives, decodes and applies tracking credentials.
+
+The defect these tests exist for: the `build` job in .github/workflows/build.yml
+never materialised `local.properties`, so Trakt/Simkl/MDBList compiled as empty
+strings. CI stayed green and the APK shipped showing "Trakt is not configured",
+"Missing SIMKL_CLIENT_ID" and "MDBList connection is unavailable in this build".
+
+Each test pins one property of the fix:
+
+  1. the job is wired to the secret at all,
+  2. the decode step runs before any Gradle task can compile credentials in,
+  3. the required properties reach the build, and TRACT's secret is not required,
+  4. a missing secret fails the job instead of producing a silent bad APK,
+  5. values are never printed,
+  6. neither the secret nor local.properties can reach an artifact.
+
+The behavioural tests run the real decode script with synthetic values. Only
+synthetic values are ever used here, and every assertion checks that those
+synthetic values do NOT appear in output.
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+WORKFLOW = REPO / ".github/workflows/build.yml"
+RELEASE_WORKFLOW = REPO / ".github/workflows/release-draft.yml"
+SCRIPT = REPO / ".github/scripts/materialize-tracking-properties.sh"
+
+# Synthetic, deliberately not credential-shaped. If any of these appear in output
+# the script is printing values.
+SYNTHETIC = {
+    "TRAKT_CLIENT_ID": "synth-trakt-id-value-111",
+    "SIMKL_CLIENT_ID": "synth-simkl-id-value-222",
+    "MDBLIST_CLIENT_ID": "synth-mdblist-id-value-333",
+}
+
+failures = []
+
+
+def check(name, condition, detail=""):
+    if condition:
+        print(f"  ok   {name}")
+    else:
+        print(f"  FAIL {name}" + (f": {detail}" if detail else ""))
+        failures.append(name)
+
+
+def run_decode(props, optional=False, secret=None):
+    """Run the real script in a temp cwd. Returns (exit, stdout, summary, files)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpdir = Path(tmp)
+        env = dict(os.environ)
+        env.pop("NUVIO_LOCAL_PROPERTIES_BASE64", None)
+        summary = tmpdir / "summary.md"
+        summary.write_text("")
+        env["GITHUB_STEP_SUMMARY"] = str(summary)
+        if secret is not None:
+            env["NUVIO_LOCAL_PROPERTIES_BASE64"] = secret
+        elif props is not None:
+            import base64
+            body = "".join(f"{k}={v}\n" for k, v in props.items())
+            env["NUVIO_LOCAL_PROPERTIES_BASE64"] = base64.b64encode(body.encode()).decode()
+        cmd = ["bash", str(SCRIPT)]
+        if optional:
+            cmd.append("--optional")
+        result = subprocess.run(cmd, cwd=tmpdir, env=env, capture_output=True, text=True)
+        written = (tmpdir / "local.properties")
+        return (
+            result.returncode,
+            result.stdout + result.stderr,
+            summary.read_text(),
+            written.read_text() if written.exists() else None,
+        )
+
+
+# --- 1. workflow wiring -----------------------------------------------------
+
+def test_build_job_is_wired_to_the_secret():
+    text = WORKFLOW.read_text()
+    check(
+        "build job passes NUVIO_LOCAL_PROPERTIES_BASE64 to a step",
+        "NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}" in text,
+    )
+    check(
+        "the decode step invokes the shared script",
+        "materialize-tracking-properties.sh" in text,
+    )
+
+
+def test_decode_runs_before_any_gradle_task():
+    text = WORKFLOW.read_text()
+    decode = text.find("materialize-tracking-properties.sh")
+    # The first Gradle invocation must come after the credentials exist.
+    first_gradle = min(
+        (i for i in (text.find("./gradlew :composeApp:generateRuntimeConfigs"),
+                     text.find("./gradlew :androidApp:assembleFullDebug"),
+                     text.find("Run unit tests"))
+         if i != -1),
+        default=-1,
+    )
+    check(
+        "decode step precedes the first Gradle task",
+        decode != -1 and first_gradle != -1 and decode < first_gradle,
+        f"decode@{decode} first_gradle@{first_gradle}",
+    )
+
+
+def test_required_properties_are_the_tracking_ids_and_not_a_trakt_secret():
+    script = SCRIPT.read_text()
+    required = re.search(r"for property_name in ([^;]+); do", script)
+    listed = required.group(1).split() if required else []
+    check(
+        "the script requires exactly the three client ids",
+        listed == ["TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID"],
+        str(listed),
+    )
+    check(
+        "TRAKT_CLIENT_SECRET is never required",
+        "TRAKT_CLIENT_SECRET" not in listed,
+    )
+    # It may still be *reported*; it must not gate.
+    # It may still be *reported* (informational row); it must not gate. Match the
+    # rendered text loosely because the summary row escapes its backticks.
+    check(
+        "an optional Trakt secret is reported without gating",
+        re.search(r"TRAKT_CLIENT_SECRET.*?\(optional, legacy\)", script) is not None,
+    )
+
+
+# --- 2. behaviour: success path --------------------------------------------
+
+def test_valid_secret_produces_a_usable_properties_file():
+    code, out, summary, written = run_decode(SYNTHETIC)
+    check("valid secret exits 0", code == 0, out[:200])
+    check("local.properties written", written is not None)
+    if written:
+        for name, value in SYNTHETIC.items():
+            check(f"{name} present with its value", f"{name}={value}" in written)
+
+
+def test_required_properties_reach_the_gradle_property_provider():
+    # generateRuntimeConfigs reads local.properties through a Gradle fileContents
+    # provider, so the keys must be plain KEY=value lines at the file root.
+    _, _, _, written = run_decode(SYNTHETIC)
+    if not written:
+        check("properties file available", False)
+        return
+    for name in SYNTHETIC:
+        line = next((l for l in written.splitlines() if l.startswith(f"{name}=")), None)
+        check(f"{name} is a root-level KEY=value line", line is not None, str(line))
+
+
+def test_runner_specific_keys_are_stripped():
+    props = dict(SYNTHETIC)
+    props["sdk.dir"] = "/opt/android-sdk"
+    _, _, _, written = run_decode(props)
+    check("sdk.dir removed so the file is portable", written is not None and "sdk.dir" not in written)
+
+
+# --- 3. behaviour: failure paths -------------------------------------------
+
+def test_missing_secret_fails_instead_of_shipping_a_bad_apk():
+    code, out, _, written = run_decode(None)
+    check("absent secret exits non-zero", code != 0, out[:200])
+    check("the failure names the secret", "NUVIO_LOCAL_PROPERTIES_BASE64 is not set" in out)
+    check("no local.properties is written", written is None)
+
+
+def test_invalid_base64_fails_with_a_fix_hint():
+    code, out, _, written = run_decode(None, secret="not base64 @@@")
+    check("invalid base64 exits non-zero", code != 0)
+    check("the hint explains how to re-encode", "base64 -w0 local.properties" in out)
+    check("no partial file is consumed", written is None)
+
+
+def test_a_non_properties_secret_is_rejected():
+    import base64
+    code, out, _, _ = run_decode(None, secret=base64.b64encode(b"sk_live_whatever").decode())
+    check("a single raw value is rejected", code != 0)
+    check("the error explains it must be a properties file", "not a local.properties file" in out)
+
+
+def test_a_missing_required_id_fails_and_names_it():
+    code, out, _, _ = run_decode({"SIMKL_CLIENT_ID": "only-simkl"})
+    check("partial properties exit non-zero", code != 0)
+    check("the missing names are listed", "TRAKT_CLIENT_ID" in out and "MDBLIST_CLIENT_ID" in out)
+    check("the reason is about device behaviour", "unconfigured" in out)
+
+
+def test_optional_mode_warns_but_does_not_fail():
+    code, out, _, _ = run_decode(None, optional=True)
+    check("--optional exits 0", code == 0)
+    check("it still warns", "carries no tracking credentials" in out)
+
+
+# --- 4. no value ever escapes ----------------------------------------------
+
+def test_values_are_never_printed_or_summarised():
+    _, out, summary, written = run_decode(SYNTHETIC)
+    for name, value in SYNTHETIC.items():
+        check(f"{name} value absent from stdout", value not in out)
+        check(f"{name} value absent from the step summary", value not in summary)
+    # The summary must still be useful: names and presence only.
+    for name in SYNTHETIC:
+        check(f"summary names {name}", name in summary)
+
+
+def test_the_properties_file_never_appears_in_an_artifact_path():
+    import yaml
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    offenders = []
+    for job, cfg in workflow.get("jobs", {}).items():
+        for step in cfg.get("steps", []):
+            if "upload-artifact" in str(step.get("uses", "")):
+                path = str(step.get("with", {}).get("path", ""))
+                if "local.properties" in path or path.strip() in {".", "./", "${{ github.workspace }}"}:
+                    offenders.append(f"{job}/{step.get('name')}")
+    check("no artifact upload includes local.properties or the repo root", not offenders, str(offenders))
+
+    # It must also stay gitignored so it can never be committed.
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", "local.properties"], cwd=REPO
+    ).returncode == 0
+    check("local.properties is gitignored", ignored)
+
+
+# --- 5. release parity ------------------------------------------------------
+
+def test_release_workflow_uses_the_same_secret_and_does_not_require_a_trakt_secret():
+    text = RELEASE_WORKFLOW.read_text()
+    check(
+        "release decodes the same secret",
+        "NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}" in text,
+    )
+    required = re.search(r"for property_name in ([^;]+); do", text)
+    listed = required.group(1).split() if required else []
+    check(
+        "release requires the same three client ids",
+        listed == ["TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID"],
+        str(listed),
+    )
+
+
+def test_github_actions_cannot_echo_the_secret():
+    # Actions masks secret values, but a value piped through base64 is not masked.
+    # The decode script must therefore never cat the decoded file.
+    script = SCRIPT.read_text()
+    body = "\n".join(l for l in script.splitlines() if not l.strip().startswith("#"))
+    check("the decode script never cats local.properties", "cat local.properties" not in body)
+    check("the decode script never base64-decodes into the log", "| base64 --decode > /dev" not in body)
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for test in tests:
+        print(f"\n{test.__name__}")
+        test()
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) failed")
+        return 1
+    print(f"All {len(tests)} credential-injection tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

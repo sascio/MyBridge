@@ -122,6 +122,7 @@ fi
 
 section "Release workflows"
 run_with_yaml "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
+run_with_yaml "tracking credentials are decoded into the Android build" python3 scripts/tests/tracking-credential-injection-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py
 run "iOS production signing and provisioning" python3 scripts/tests/ios-signing-test.py
 run "Unsigned iOS release verification" python3 scripts/tests/unsigned-ipa-test.py
