@@ -481,6 +481,35 @@ def test_a_missing_overrides_file_warns_but_does_not_fail():
     check("it warns instead of failing", "::warning::" in out and "optional" in out)
 
 
+def test_device_test_artifacts_are_uploaded_with_checksums():
+    """A device-testing build is useless if the APKs never leave the runner.
+
+    Uploads were already gated on a passing verification and on CI_VERIFICATION_ONLY,
+    which meant a dispatch run with upload_artifacts unticked (the default) built
+    the APKs and threw them away. Pin the wiring that makes an installable set
+    appear, and pin the checksum/identity step that describes it.
+    """
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    check("the debug APK artifact is uploaded", "Stream-Bridge-CI-full-debug-APK" in workflow)
+    check("the release APK artifact is uploaded",
+          "Stream-Bridge-CI-full-release-APK-not-production" in workflow)
+    check("the signing status note accompanies the release APKs",
+          "signing-status/CI-NOT-PRODUCTION.txt" in workflow)
+    check("uploads are gated on the APK verification step",
+          "steps.verify_full_apk.outcome == 'success'" in workflow)
+    check("checksums and identity are published as annotations",
+          "apk-identity-report.py" in workflow and "--notice" in workflow)
+    check("the identity report asserts the shipped applicationId",
+          "--expect-package com.streambridge.app" in workflow)
+    check("the identity report asserts the shipped version",
+          "--version-file streambridge.version.properties" in workflow)
+    check("the JSON report is retained as an artifact",
+          "Stream-Bridge-apk-identity-report" in workflow)
+    # The credential gates must still run before any upload in the same job.
+    check("credential verification precedes the upload steps",
+          workflow.index("verify-tracking-propagation.sh") < workflow.index("Stream-Bridge-CI-full-debug-APK"))
+
+
 def test_override_values_are_never_printed():
     with tempfile.TemporaryDirectory() as tmp:
         _, out = run_propagation_with_overrides(

@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Prove the APK identity report reads the APK instead of trusting the build config.
+
+The device-testing report tells a person what package id, version and signing key
+their installable file carries. If that report were derived from Gradle properties
+or from a hard-coded expectation it would agree with the config and still describe
+the wrong bytes. These tests drive the real script against synthetic APK zips --
+no Android SDK, no network, no real signature -- and check that the values come
+from the file.
+
+Fake ``aapt2``/``apksigner`` shims are used because the runner in this sandbox has
+no build-tools; the parsing paths they exercise are the same ones the real tools'
+output shapes produce.
+
+Nothing here touches credentials: the fixtures describe package metadata only.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / ".github/apk-identity-report.py"
+VERSION_PROPERTIES = REPO / "streambridge.version.properties"
+
+failures = []
+
+
+def check(name, condition, detail=""):
+    if condition:
+        print(f"  ok   {name}")
+    else:
+        print(f"  FAIL {name}" + (f": {detail}" if detail else ""))
+        failures.append(name)
+
+
+BADGING = """package: name='com.streambridge.app' versionCode='{code}' versionName='{name}'
+sdkVersion:'26'
+targetSdkVersion:'36'
+native-code: 'arm64-v8a'
+"""
+
+CERTS = """Verifies
+Verified using v1 scheme (JAR signing): {v1}
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Signer #1 certificate DN: {dn}
+Signer #1 certificate SHA-256 digest: {digest}
+"""
+
+
+def write_shims(directory, apk_abi="arm64-v8a", code="122", name="0.1.22",
+                dn="CN=Android Debug,O=Android,C=US",
+                digest="aa" * 32, badging=True):
+    """Create fake aapt2/apksigner whose output describes one synthetic APK.
+
+    The signer shims honour ``APK_SIGNER_<basename>`` so a test can give two APKs
+    in one set different signing keys, which is the case a real set must never
+    be in.
+    """
+    aapt2 = directory / "aapt2"
+    aapt2.write_text(
+        "#!/bin/sh\n"
+        + ("cat <<'EOF'\n" + BADGING.format(code=code, name=name) + "EOF\n" if badging else "exit 1\n"),
+        encoding="utf-8",
+    )
+    aapt2.chmod(0o755)
+    apksigner = directory / "apksigner"
+    # A Python shim: per-APK signer via APK_SIGNER_<sanitised basename>, so one
+    # test can hand two APKs different keys.
+    apksigner.write_text(
+        f"""#!/usr/bin/env python3
+import os, re, sys
+apk = sys.argv[-1]
+key = "APK_SIGNER_" + re.sub(r"[^A-Za-z0-9]", "_", os.path.basename(apk))
+dn = os.environ.get(key, {dn!r})
+digest = os.environ.get(key + "_DIGEST", {digest!r})
+print("Verifies")
+print("Verified using v1 scheme (JAR signing): false")
+print("Verified using v2 scheme (APK Signature Scheme v2): true")
+print("Verified using v3 scheme (APK Signature Scheme v3): true")
+print("Signer #1 certificate DN: " + dn)
+print("Signer #1 certificate SHA-256 digest: " + digest)
+sys.exit(0)
+""",
+        encoding="utf-8",
+    )
+    apksigner.chmod(0o755)
+    return aapt2, apksigner
+
+
+def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes"):
+    """A zip that is shaped like an APK (dex + native libs) but is not one."""
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("classes.dex", payload)
+        for abi in abis:
+            archive.writestr(f"lib/{abi}/libmpv.so", b"\x7fELF-synthetic")
+    return path
+
+
+def run_report(tmp, apks, aapt2, apksigner, *extra):
+    return run_report_env(tmp, apks, aapt2, apksigner, None, *extra)
+
+
+def run_report_env(tmp, apks, aapt2, apksigner, env, *extra):
+    out = Path(tmp) / "report.json"
+    result = subprocess.run(
+        [
+            sys.executable, str(SCRIPT),
+            "--aapt2", str(aapt2),
+            "--apksigner", str(apksigner),
+            "--emit-json", str(out),
+            *extra,
+            *[str(apk) for apk in apks],
+        ],
+        capture_output=True, text=True, check=False, env=env,
+    )
+    report = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
+    return result, report
+
+
+def test_reports_values_from_the_apk_not_the_config():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk")
+        result, report = run_report(tmp, [apk], aapt2, apksigner)
+        check("report exits 0", result.returncode == 0, result.stdout + result.stderr)
+        apk_record = report["apks"][0]
+        check("package read from badging", apk_record.get("package") == "com.streambridge.app")
+        check("version code read from badging", apk_record.get("version_code") == "122")
+        check("version name read from badging", apk_record.get("version_name") == "0.1.22")
+        check("abi read from badging", apk_record.get("abis") == "arm64-v8a")
+
+
+def test_sha256_is_the_file_digest():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk")
+        result, report = run_report(tmp, [apk], aapt2, apksigner)
+        expected = __import__("hashlib").sha256(apk.read_bytes()).hexdigest()
+        check(
+            "sha256 matches an independent hash of the file",
+            report["apks"][0]["sha256"] == expected,
+            f"{report['apks'][0]['sha256']} != {expected}",
+        )
+        check("size matches the file", int(report["apks"][0]["size_bytes"]) == apk.stat().st_size)
+
+
+def test_debug_signed_is_distinguished_from_custom_signing():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        debug_apk = make_apk(tmp / "debug.apk")
+        _, report = run_report(tmp, [debug_apk], aapt2, apksigner)
+        check("android debug DN classified as debug-signed",
+              report["apks"][0]["signing"] == "debug-signed", report["apks"][0]["signing"])
+
+        aapt2, apksigner = write_shims(
+            tmp, dn="CN=StreamBridge Release,O=StreamBridge,C=IN", digest="bb" * 32
+        )
+        custom_apk = make_apk(tmp / "custom.apk", payload=b"other")
+        _, report = run_report(tmp, [custom_apk], aapt2, apksigner)
+        check("non-debug DN classified as custom-signed",
+              report["apks"][0]["signing"] == "custom-signed", report["apks"][0]["signing"])
+
+
+def test_version_mismatch_fails_the_step():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        # The APK says 0.1.19 while streambridge.version.properties says 0.1.22.
+        aapt2, apksigner = write_shims(tmp, name="0.1.19", code="119")
+        apk = make_apk(tmp / "stale.apk")
+        result, _ = run_report(
+            tmp, [apk], aapt2, apksigner, "--version-file", str(VERSION_PROPERTIES),
+            "--expect-package", "com.streambridge.app",
+        )
+        check("a stale version fails the step", result.returncode == 1, result.stdout)
+        check("the mismatch names both values",
+              "0.1.19" in result.stdout and "0.1.22" in result.stdout, result.stdout)
+
+
+def test_matching_version_passes():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk")
+        result, _ = run_report(
+            tmp, [apk], aapt2, apksigner, "--version-file", str(VERSION_PROPERTIES),
+            "--expect-package", "com.streambridge.app",
+        )
+        check("matching version and package pass", result.returncode == 0, result.stdout)
+
+
+def test_wrong_package_fails_the_step():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk")
+        result, _ = run_report(
+            tmp, [apk], aapt2, apksigner, "--expect-package", "com.nuvio.app",
+        )
+        check("the wrong applicationId fails", result.returncode == 1, result.stdout)
+
+
+def test_mixed_signing_keys_across_a_set_fail():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        first = make_apk(tmp / "arm64.apk", abis=("arm64-v8a",), payload=b"one")
+        second = make_apk(tmp / "x86.apk", abis=("x86",), payload=b"two")
+        # Same key for both: an installable set.
+        same, _ = run_report(tmp, [first, second], aapt2, apksigner)
+        check("one key across the set passes", same.returncode == 0, same.stdout)
+
+        # Different key for the second APK: one of the two would refuse to
+        # install over the other.
+        env = dict(os.environ)
+        env["APK_SIGNER_x86_apk"] = "CN=Someone Else,O=Elsewhere"
+        env["APK_SIGNER_x86_apk_DIGEST"] = "cc" * 32
+        mixed, _ = run_report_env(tmp, [first, second], aapt2, apksigner, env)
+        check("mixed signing keys fail the step", mixed.returncode == 1, mixed.stdout)
+
+
+def test_missing_apk_fails_instead_of_reporting_nothing():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        result, _ = run_report(tmp, [tmp / "does-not-exist.apk"], aapt2, apksigner)
+        check("a missing APK fails the step", result.returncode == 1, result.stdout)
+
+
+def test_without_tools_it_still_hashes_and_warns():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        apk = make_apk(tmp / "app.apk", abis=("arm64-v8a", "x86_64"))
+        result, report = run_report(
+            tmp, [apk], Path(tmp) / "no-aapt2", Path(tmp) / "no-apksigner",
+        )
+        check("sha256 is still reported", len(report["apks"][0]["sha256"]) == 64)
+        check("abis fall back to the zip layout",
+              report["apks"][0].get("abis") == "arm64-v8a x86_64",
+              report["apks"][0].get("abis"))
+        # apksigner missing means signing is unknown, and an unsigned/unknown
+        # APK must not be presented as verified.
+        check("unverified signing fails the step", result.returncode == 1, result.stdout)
+
+
+def test_annotations_are_published_when_requested():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk")
+        result, _ = run_report(tmp, [apk], aapt2, apksigner, "--notice")
+        check("a notice line carries the sha256",
+              "::notice::" in result.stdout and "sha256=" in result.stdout, result.stdout)
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    for test in tests:
+        print(f"\n{test.__name__}")
+        test()
+    print()
+    if failures:
+        print(f"{len(failures)} check(s) failed")
+        return 1
+    print(f"All {len(tests)} APK identity report tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

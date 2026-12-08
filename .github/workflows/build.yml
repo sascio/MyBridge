@@ -323,6 +323,55 @@ jobs:
           See docs/SIGNING.md
           EOF
 
+      # What a tester installs must be described by the file, not by the Gradle
+      # config that was supposed to produce it. This reads package id, version
+      # code/name and signing identity out of the built APKs and publishes each
+      # SHA-256 for verification after download.
+      - name: Report APK identity and checksums
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk-report
+          AAPT2="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 -type f | sort | tail -1)"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort | tail -1)"
+          APKS=()
+          while IFS= read -r apk; do APKS+=("$apk"); done < <(
+            find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release -name '*.apk' | sort
+          )
+          python3 .github/apk-identity-report.py \
+            --notice \
+            --aapt2 "${AAPT2}" \
+            --apksigner "${APKSIGNER}" \
+            --version-file streambridge.version.properties \
+            --expect-package com.streambridge.app \
+            --emit-json apk-report/apk-identity.json \
+            "${APKS[@]}"
+          {
+            echo "### Installable APKs in this run"
+            echo
+            echo "Read from the APK files themselves; values never come from the Gradle config."
+            echo
+            echo "| APK | ABI | Size (MiB) | Signed | SHA-256 |"
+            echo "| --- | --- | --- | --- | --- |"
+            python3 - <<'PYREPORT'
+          import json
+          with open("apk-report/apk-identity.json", encoding="utf-8") as handle:
+              report = json.load(handle)
+          for apk in report["apks"]:
+              size = int(apk["size_bytes"]) / (1024 * 1024)
+              print(f"| `{apk['file']}` | {apk.get('abis', '?')} | {size:.1f} | "
+                    f"{apk.get('signing', '?')} | `{apk['sha256']}` |")
+          PYREPORT
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      - name: Upload APK identity report
+        if: ${{ !cancelled() && env.CI_VERIFICATION_ONLY != 'true' && steps.verify_full_apk.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stream-Bridge-apk-identity-report
+          path: apk-report/
+          if-no-files-found: error
+
       - name: Upload full debug APK
         if: ${{ !cancelled() && env.CI_VERIFICATION_ONLY != 'true' && steps.verify_full_apk.outcome == 'success' }}
         uses: actions/upload-artifact@v7
