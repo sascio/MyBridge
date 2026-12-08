@@ -101,12 +101,12 @@ def lp(payload):
     return len(payload).to_bytes(4, "little") + payload
 
 
-def v2_block(certificate):
-    """A minimal but structurally correct v2 APK Signing Block for one cert."""
+def v2_block(certificate, scheme_id=None):
+    """A minimal but structurally correct APK Signing Block for one cert."""
     signed_data = lp(b"") + lp(lp(certificate)) + lp(b"")
     signer = lp(signed_data) + lp(lp(b"signature")) + lp(b"public-key")
     value = lp(lp(signer))
-    pair = (V2_SCHEME_ID).to_bytes(4, "little") + value
+    pair = (scheme_id or V2_SCHEME_ID).to_bytes(4, "little") + value
     pairs = len(pair).to_bytes(8, "little") + pair
     return pairs + len(pairs).to_bytes(8, "little") + SIG_BLOCK_MAGIC
 
@@ -340,6 +340,23 @@ def test_annotations_never_exceed_the_per_step_budget():
               all(record["sha256"] in result.stdout for record in
                   __import__("json").loads(
                       (tmp / "report.json").read_text(encoding="utf-8"))["apks"]))
+
+
+def test_v3_only_signing_block_is_still_read():
+    """CI's APKs verify with v3 only; v3 carries certificates like v2 does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apk = make_apk(tmp / "app.apk", certificate=b"v3-only-certificate")
+        # Rewrite the block with the v3 pair id instead of v2.
+        data = apk.read_bytes()
+        data = data[: data.rfind(SIG_BLOCK_MAGIC) - 8]
+        apk.write_bytes(data + v2_block(b"v3-only-certificate", scheme_id=0xF05368C0))
+        result, report = run_report(tmp, [apk], aapt2, apksigner)
+        record = report["apks"][0]
+        check("a v3-only block yields a key fingerprint", bool(record.get("key_sha256")),
+              record.get("key_sha256"))
+        check("a v3-only build is not failed", result.returncode == 0, result.stdout)
 
 
 def test_missing_apk_fails_instead_of_reporting_nothing():

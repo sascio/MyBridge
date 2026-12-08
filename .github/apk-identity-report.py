@@ -132,6 +132,9 @@ def parse_certs(output: str) -> dict[str, str]:
 
 APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
 V2_SCHEME_ID = 0x7109871A
+# v3, v3.1 and v3.2 repeat v2's structure with extra fields *after* the
+# certificates, so the same walk extracts their signer certificates.
+SIGNER_BLOCK_IDS = (0x7109871A, 0xF05368C0, 0x1B93AD61)
 
 
 def signing_block_pairs(path: Path) -> dict[int, bytes]:
@@ -170,8 +173,16 @@ def signing_block_pairs(path: Path) -> dict[int, bytes]:
 
 
 def v2_certificates(path: Path) -> list[bytes]:
-    """Extract the signer certificates from the v2 scheme (DER, untrusted bytes)."""
-    value = signing_block_pairs(path).get(V2_SCHEME_ID)
+    """Extract signer certificates from the v2/v3 schemes (untrusted bytes)."""
+    pairs = signing_block_pairs(path)
+    found: list[bytes] = []
+    for scheme_id in SIGNER_BLOCK_IDS:
+        if pairs.get(scheme_id):
+            found.extend(_certificates_from_scheme_value(pairs[scheme_id]))
+    return found
+
+
+def _certificates_from_scheme_value(value: bytes) -> list[bytes]:
     if not value:
         return []
     try:
@@ -398,6 +409,8 @@ def main(argv: list[str]) -> int:
             )
             if record.get(field)
         )
+        if record.get("key_sha256"):
+            detail += f" key_sha256={record['key_sha256']}"
         line = f"{apk.name} sha256={record['sha256']} size={record['size_bytes']} {detail}".strip()
         print(line)
         if args.notice:
