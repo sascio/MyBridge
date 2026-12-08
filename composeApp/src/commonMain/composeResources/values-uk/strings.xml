@@ -1340,7 +1340,7 @@
     <string name="settings_trakt_features">ФУНКЦІЇ</string>
     <string name="settings_trakt_finish_sign_in">Завершити підтвердження підключення</string>
     <string name="settings_trakt_intro_description">Синхронізуйте список перегляду, прогрес, розділ «Продовжити перегляд», скроблінг та особисті списки з Trakt.</string>
-    <string name="settings_trakt_missing_credentials">У local.properties відсутні TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET.</string>
+    <string name="settings_trakt_missing_credentials">У local.properties відсутні TRAKT_CLIENT_ID.</string>
     <string name="settings_trakt_open_login">Відкрити вхід у Trakt</string>
     <string name="settings_trakt_save_actions_description">Синхронізуйте список перегляду, прогрес, розділ «Продовжити перегляд», скроблінг та особисті списки з Trakt.</string>
     <string name="settings_trakt_sign_in_description">Синхронізуйте список перегляду, прогрес, розділ «Продовжити перегляд», скроблінг та особисті списки з Trakt.</string>

@@ -144,6 +144,57 @@ def inspect(strings: list[str], dex_name: str, window: int = 3) -> dict:
     return report
 
 
+
+def gate_failures(reports: list[dict], required: list[str]) -> list[str]:
+    """Decide whether the packaged APK can actually resolve its credentials.
+
+    The failure this exists for: a build where every credential KEY is compiled in
+    (the generated map is populated, so every "is it present" check passes) but the
+    ids the runtime looks up are absent, because the generator keyed the map by a
+    different name. Presence is not readability.
+    """
+    failures: list[str] = []
+    combined_lower = {
+        name for report in reports for name, info in report["storage_ids"].items()
+        if info["present"]
+    }
+    combined_upper = {
+        name for report in reports for name, info in report["build_names"].items()
+        if info["present"]
+    }
+    upper_with_value = {
+        name for report in reports for name, info in report["build_names"].items()
+        if info["has_non_empty_neighbour"]
+    }
+
+    if combined_upper and not combined_lower:
+        failures.append(
+            "credential values are compiled in under the build names "
+            f"({', '.join(sorted(combined_upper))}) but none of the storage ids the "
+            "runtime reads are present, so every provider will report itself "
+            "unconfigured on device. The generator and the resolver disagree on the "
+            "key shape."
+        )
+
+    # An id that has a value but no resolvable key is the same defect seen from the
+    # other side; report it once, above, rather than per key.
+    for storage_id in required:
+        if storage_id not in combined_lower:
+            failures.append(
+                f"{storage_id} is not present in the packaged APK, so that provider "
+                "cannot connect in this build."
+            )
+    # A required key present with no neighbouring value means the key shape is right
+    # but the value never reached the build.
+    for storage_id in required:
+        build_name = storage_id.upper()
+        if build_name in upper_with_value and storage_id not in combined_lower:
+            failures.append(
+                f"{storage_id} has a value in the generated map but no resolvable key"
+            )
+    return failures
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apks", nargs="*", type=Path, help="APK(s) to inspect")
@@ -151,6 +202,21 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dex-file", type=Path, help="raw .dex (for tests)")
     parser.add_argument("--json", type=Path)
     parser.add_argument("--notice", action="store_true")
+    parser.add_argument(
+        "--require-resolvable",
+        action="store_true",
+        help=(
+            "fail when generated credential keys are present but the storage ids the "
+            "runtime reads are absent, or when a required id has no value"
+        ),
+    )
+    parser.add_argument(
+        "--require",
+        action="append",
+        default=[],
+        metavar="STORAGE_ID",
+        help="storage id that must be present (repeatable); implies --require-resolvable",
+    )
     args = parser.parse_args(argv)
 
     sources: list[tuple[str, bytes]] = []
@@ -200,6 +266,15 @@ def main(argv: list[str]) -> int:
     if args.notice:
         for line in lines:
             print(f"::notice::{line}")
+
+    if args.require_resolvable or args.require:
+        failures = gate_failures(reports, args.require)
+        for failure in failures:
+            print(f"::error::{failure}")
+        if args.json:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf-8")
+        return 1 if failures else 0
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf-8")

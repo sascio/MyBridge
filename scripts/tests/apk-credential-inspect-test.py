@@ -80,10 +80,10 @@ def build_dex(strings):
     return bytes(header) + ids + bytes(data)
 
 
-def run_inspector(dex_path):
+def run_inspector(dex_path, *extra):
     out = dex_path.parent / "out.json"
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--dex-file", str(dex_path), "--json", str(out)],
+        [sys.executable, str(SCRIPT), "--dex-file", str(dex_path), "--json", str(out), *extra],
         capture_output=True, text=True, check=False,
     )
     report = json.loads(out.read_text()) if out.is_file() else []
@@ -160,6 +160,45 @@ def test_empty_value_is_distinguishable_from_present():
         check("an empty key reports only empty neighbours",
               "empty" in entry["TRAKT_CLIENT_SECRET"]["neighbouring_value_shapes"]
               or not entry["TRAKT_CLIENT_SECRET"]["has_non_empty_neighbour"])
+
+
+def test_the_gate_fails_a_build_whose_map_is_unreadable():
+    """The exact 0.1.22 shape: keys present, runtime ids absent, hashed values present."""
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        dex.write_bytes(build_dex(BROKEN_STRINGS))
+        result, _ = run_inspector(dex, "--require-resolvable")
+        check("the unreadable map fails the gate", result.returncode == 1, result.stdout)
+        check("the failure explains the key-shape mismatch",
+              "key shape" in result.stdout, result.stdout)
+
+
+def test_the_gate_passes_a_build_whose_map_is_readable():
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        dex.write_bytes(build_dex(WORKING_STRINGS))
+        result, _ = run_inspector(dex, "--require-resolvable")
+        check("a readable map passes the gate", result.returncode == 0, result.stdout)
+
+
+def test_the_gate_requires_the_ids_the_providers_need():
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        dex.write_bytes(build_dex(WORKING_STRINGS))
+        ok, _ = run_inspector(dex, "--require", "trakt_client_id", "--require", "simkl_client_id")
+        check("present required ids pass", ok.returncode == 0, ok.stdout)
+        missing, _ = run_inspector(dex, "--require", "wetrakr_client_id")
+        check("an absent required id fails", missing.returncode == 1, missing.stdout)
+        check("the absent id is named", "wetrakr_client_id" in missing.stdout)
+
+
+def test_the_gate_does_not_print_values():
+    with tempfile.TemporaryDirectory() as tmp:
+        dex = Path(tmp) / "classes.dex"
+        dex.write_bytes(build_dex(BROKEN_STRINGS))
+        result, _ = run_inspector(dex, "--require-resolvable")
+        for secret in ("synth-trakt-value-111", "synth-simkl-value-222"):
+            check(f"{secret} absent from a failing gate's output", secret not in result.stdout)
 
 
 def main():

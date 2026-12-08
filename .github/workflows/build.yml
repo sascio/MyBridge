@@ -370,14 +370,25 @@ jobs:
       # reports every provider as unconfigured -- which is exactly what happened
       # on 0.1.22. This inspects the packaged APK's DEX string table instead, and
       # reports presence only: no value is ever printed.
-      - name: Verify credentials inside the packaged APK
+      - name: Verify credentials resolve inside the packaged APK
         if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
         run: |
           set -euo pipefail
           mkdir -p apk-report
           ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
           test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
-          python3 .github/apk-credential-inspect.py --notice --json apk-report/apk-credentials.json "${ARM64}"
+          # --require-resolvable fails when the map is compiled in under keys the
+          # runtime cannot read; --require fails when a provider's id is absent
+          # outright. AniList and WeTrakr are deliberately not required: both ship
+          # a built-in public client id, so a build without an override is valid.
+          python3 .github/apk-credential-inspect.py \
+            --notice \
+            --require-resolvable \
+            --require trakt_client_id \
+            --require simkl_client_id \
+            --require mdblist_client_id \
+            --json apk-report/apk-credentials.json \
+            "${ARM64}"
 
       # The artifact ZIPs are not reachable from every environment, so keep the
       # ARM64 binary in the actions cache too; it lets the packaged APK be

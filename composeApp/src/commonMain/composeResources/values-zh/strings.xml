@@ -1311,7 +1311,7 @@
     <string name="settings_trakt_features">功能</string>
     <string name="settings_trakt_finish_sign_in">完成连接授权</string>
     <string name="settings_trakt_intro_description">与 Trakt 同步你的待看清单、观看进度、继续观看、同步记录和个人列表。</string>
-    <string name="settings_trakt_missing_credentials">local.properties 中缺少 Trakt 凭据（TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET）。</string>
+    <string name="settings_trakt_missing_credentials">local.properties 中缺少 Trakt 凭据（TRAKT_CLIENT_ID）。</string>
     <string name="settings_trakt_open_login">打开 Trakt 登录页</string>
     <string name="settings_trakt_save_actions_description">与 Trakt 同步你的待看清单、观看进度、继续观看、同步记录和个人列表。</string>
     <string name="settings_trakt_sign_in_description">与 Trakt 同步你的待看清单、观看进度、继续观看、同步记录和个人列表。</string>
@@ -1813,7 +1813,7 @@
     <string name="trakt_library_load_failed">加载 Trakt 媒体库失败</string>
     <string name="trakt_list_fallback_title">列表 %1$d</string>
     <string name="trakt_missing_auth_code">Trakt 未返回授权码</string>
-    <string name="trakt_missing_credentials">local.properties 中缺少 TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET。</string>
+    <string name="trakt_missing_credentials">local.properties 中缺少 TRAKT_CLIENT_ID。</string>
     <string name="trakt_progress_load_failed">加载 Trakt 进度失败</string>
     <string name="trakt_public_list">Trakt 公开列表</string>
     <string name="trakt_public_list_enter_valid_id_or_url">请输入有效的 Trakt 列表 ID 或链接</string>

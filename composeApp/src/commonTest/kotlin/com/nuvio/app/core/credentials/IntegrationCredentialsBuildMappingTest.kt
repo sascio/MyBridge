@@ -17,40 +17,29 @@ import kotlin.test.assertTrue
  */
 class IntegrationCredentialsBuildMappingTest {
 
-    /** Every key the build generator emits. Kept in sync with composeApp/build.gradle.kts. */
+    /**
+     * Every key the build generator emits: `CredentialKey.storageId` values.
+     *
+     * It used to be the UPPER_SNAKE build names, with a note claiming the app
+     * performed a "documented lowercase() mapping". No production code did: the
+     * resolver reads `values[key.storageId]`, so the whole map was unreadable. The
+     * lowercase() applied here was the reason these tests still passed.
+     * [GeneratedBuildConfigResolutionTest] now pins the real contract.
+     */
     private val generatedKeys = setOf(
-        "TRAKT_CLIENT_ID",
-        "TRAKT_CLIENT_SECRET",
-        "TRAKT_REDIRECT_URI",
-        "SIMKL_CLIENT_ID",
-        "MDBLIST_CLIENT_ID",
-        "MDBLIST_API_KEY",
-        "ANILIST_CLIENT_ID",
-        "WETRAKR_CLIENT_ID",
-        "WETRAKR_API_KEY",
+        "trakt_client_id",
+        "trakt_client_secret",
+        "trakt_redirect_uri",
+        "simkl_client_id",
+        "mdblist_client_id",
+        "mdblist_api_key",
+        "anilist_client_id",
+        "wetrakr_client_id",
+        "wetrakr_api_key",
     )
 
-    /**
-     * The generated map is keyed by `UPPER_SNAKE` build names
-     * (`TRAKT_CLIENT_ID`), while the runtime resolver and storage use the
-     * `lower_snake` storage ids (`trakt_client_id`). `generateRuntimeConfigs` emits
-     * the build form verbatim, so the correspondence is the documented
-     * lowercase() mapping. Asserting it explicitly is what catches a rename on
-     * either side: a generated key with no `CredentialKey` would be dead
-     * configuration, and a credential with no generated key would silently always
-     * be MISSING.
-     */
-    private val generatedStorageIds = generatedKeys.map { it.lowercase() }.toSet()
-
-    /**
-     * Credentials with a public, non-secret default, so they are never blank even
-     * in a build that configured nothing. The generated map is keyed by the build
-     * name, so the default is named in that form.
-     */
-    private val defaultedBuildKeys = setOf("TRAKT_REDIRECT_URI")
-
     /** The same keys as storage ids, for assertions over [CredentialKey]. */
-    private val defaultedStorageIds = defaultedBuildKeys.map { it.lowercase() }.toSet()
+    private val defaultedStorageIds = defaultedBuildKeys
 
     @Test
     fun theGeneratorEmitsExactlyTheKeysTheResolverReads() {
@@ -110,7 +99,7 @@ class IntegrationCredentialsBuildMappingTest {
             // Nothing was injected at all: an unconfigured developer build.
             return
         }
-        setOf("TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID").forEach { name ->
+        setOf("trakt_client_id", "simkl_client_id", "mdblist_client_id").forEach { name ->
             assertTrue(
                 name in configured,
                 "$name was not compiled into this build, so the app will report it as " +

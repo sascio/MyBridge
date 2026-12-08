@@ -421,6 +421,16 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
         // on-device Test button writes it out so the running app can prove which
         // values the build actually carries. Only the value the build already
         // compiled in is exported; nothing is invented.
+        // Keys here MUST be `CredentialKey.storageId` values (lower_snake), because
+        // IntegrationCredentials.registerBuildConfig() reads
+        // `IntegrationCredentialBuildConfig.values[key.storageId]` and nothing else.
+        //
+        // This list previously used the UPPER_SNAKE build names
+        // ("TRAKT_CLIENT_ID"), so every lookup missed: values were compiled in,
+        // verified present, and then never read. The app reported Trakt, Simkl and
+        // MDBList as unconfigured in the build while the ids sat unused in the same
+        // class. The first column is the property read from local.properties
+        // (unchanged); the emitted key is its storage id.
         val credentialEntries = listOf(
             "TRAKT_CLIENT_ID" to traktClientId.get(),
             "TRAKT_CLIENT_SECRET" to traktClientSecret.get(),
@@ -431,7 +441,26 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             "ANILIST_CLIENT_ID" to anilistClientId.get(),
             "WETRAKR_CLIENT_ID" to wetrakrClientId.get(),
             "WETRAKR_API_KEY" to wetrakrApiKey.get(),
+        ).map { (propertyName, value) -> propertyName.lowercase() to value }
+
+        // Fail generation rather than ship a map nothing can read. These are the
+        // storage ids IntegrationCredentials looks up; a rename on either side is a
+        // build error here instead of a silent "unconfigured" on a device.
+        val expectedCredentialKeys = setOf(
+            "trakt_client_id",
+            "trakt_client_secret",
+            "trakt_redirect_uri",
+            "simkl_client_id",
+            "mdblist_client_id",
+            "mdblist_api_key",
+            "anilist_client_id",
+            "wetrakr_client_id",
+            "wetrakr_api_key",
         )
+        check(credentialEntries.map { it.first }.toSet() == expectedCredentialKeys) {
+            "generated credential keys must match CredentialKey.storageId exactly; got " +
+                credentialEntries.map { it.first }.toSet()
+        }
         outDir.resolve("com/nuvio/app/core/build").apply {
             mkdirs()
             resolve("IntegrationCredentialBuildConfig.kt").writeText(

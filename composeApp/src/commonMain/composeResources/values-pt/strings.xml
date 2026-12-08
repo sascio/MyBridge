@@ -1017,7 +1017,7 @@
     <string name="settings_trakt_features">FUNCIONALIDADES</string>
     <string name="settings_trakt_finish_sign_in">Conclui o início de sessão do Trakt no teu navegador</string>
     <string name="settings_trakt_intro_description">Sincroniza a tua lista de conteúdos, o progresso de visualização, o Continuar a Ver, os scrobbles e as listas pessoais com o Trakt.</string>
-    <string name="settings_trakt_missing_credentials">Faltam as credenciais do Trakt no local.properties (TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET).</string>
+    <string name="settings_trakt_missing_credentials">Faltam as credenciais do Trakt no local.properties (TRAKT_CLIENT_ID).</string>
     <string name="settings_trakt_open_login">Abrir início de sessão do Trakt</string>
     <string name="settings_trakt_save_actions_description">As ações de Guardar podem agora utilizar a lista de conteúdos do Trakt e as tuas listas pessoais.</string>
     <string name="settings_trakt_sign_in_description">Inicia sessão com o Trakt para ativares a gravação em listas e o modo de biblioteca do Trakt.</string>

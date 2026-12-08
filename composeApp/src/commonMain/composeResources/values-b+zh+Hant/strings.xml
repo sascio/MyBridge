@@ -1343,7 +1343,7 @@
     <string name="settings_trakt_features">功能</string>
     <string name="settings_trakt_finish_sign_in">完成連接核准</string>
     <string name="settings_trakt_intro_description">與 Trakt 同步你的願望清單、觀看進度、繼續觀看、Scrobble 與個人清單。</string>
-    <string name="settings_trakt_missing_credentials">local.properties 中缺少 TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET。</string>
+    <string name="settings_trakt_missing_credentials">local.properties 中缺少 TRAKT_CLIENT_ID。</string>
     <string name="settings_trakt_open_login">開啟 Trakt 登入</string>
     <string name="settings_trakt_save_actions_description">與 Trakt 同步你的願望清單、觀看進度、繼續觀看、Scrobble 與個人清單。</string>
     <string name="settings_trakt_sign_in_description">與 Trakt 同步你的願望清單、觀看進度、繼續觀看、Scrobble 與個人清單。</string>

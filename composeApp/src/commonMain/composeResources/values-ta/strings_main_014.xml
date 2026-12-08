@@ -13,7 +13,7 @@
     <string name="settings_trakt_features">அம்சங்கள்</string>
     <string name="settings_trakt_finish_sign_in">இணைப்பு அனுமதியை நிறைவு செய்யவும்</string>
     <string name="settings_trakt_intro_description">Trakt-உடன் உங்கள் பார்க்கும் பட்டியல், பார்வை முன்னேற்றம், தொடர்ந்து பார்ப்பவை, scrobble-கள் மற்றும் தனிப்பட்ட பட்டியல்களை ஒத்திசைக்கவும்.</string>
-    <string name="settings_trakt_missing_credentials">local.properties-இல் TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET இல்லை.</string>
+    <string name="settings_trakt_missing_credentials">local.properties-இல் TRAKT_CLIENT_ID இல்லை.</string>
     <string name="settings_trakt_open_login">Trakt உள்நுழைவைத் திற</string>
     <string name="settings_trakt_save_actions_description">Trakt-உடன் உங்கள் பார்க்கும் பட்டியல், பார்வை முன்னேற்றம், தொடர்ந்து பார்ப்பவை, scrobble-கள் மற்றும் தனிப்பட்ட பட்டியல்களை ஒத்திசைக்கவும்.</string>
     <string name="settings_trakt_sign_in_description">Trakt-உடன் உங்கள் பார்க்கும் பட்டியல், பார்வை முன்னேற்றம், தொடர்ந்து பார்ப்பவை, scrobble-கள் மற்றும் தனிப்பட்ட பட்டியல்களை ஒத்திசைக்கவும்.</string>

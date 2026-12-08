@@ -277,15 +277,21 @@ def run_propagation(generated: str | None, tmpdir: Path):
 
 
 def generated_config(trakt="", secret="", simkl="", mdblist="", anilist="", wetrakr=""):
+    """A generated map keyed the way the runtime reads it: CredentialKey.storageId.
+
+    The fixture used to be keyed "TRAKT_CLIENT_ID", matching the generator's old
+    output. Both were wrong together: the resolver reads values["trakt_client_id"],
+    so this fixture must use storage ids or these tests guard nothing.
+    """
     return (
         "object IntegrationCredentialBuildConfig {\n"
         "    val values: Map<String, String> = mapOf(\n"
-        f'        "TRAKT_CLIENT_ID" to "{trakt}",\n'
-        f'        "TRAKT_CLIENT_SECRET" to "{secret}",\n'
-        f'        "SIMKL_CLIENT_ID" to "{simkl}",\n'
-        f'        "MDBLIST_CLIENT_ID" to "{mdblist}",\n'
-        f'        "ANILIST_CLIENT_ID" to "{anilist}",\n'
-        f'        "WETRAKR_CLIENT_ID" to "{wetrakr}",\n'
+        f'        "trakt_client_id" to "{trakt}",\n'
+        f'        "trakt_client_secret" to "{secret}",\n'
+        f'        "simkl_client_id" to "{simkl}",\n'
+        f'        "mdblist_client_id" to "{mdblist}",\n'
+        f'        "anilist_client_id" to "{anilist}",\n'
+        f'        "wetrakr_client_id" to "{wetrakr}",\n'
         "    )\n"
         "}\n"
     )
@@ -452,7 +458,7 @@ def run_propagation_with_overrides(generated, overrides, tmpdir):
     return result.returncode, result.stdout + result.stderr
 
 
-BASE = 'object IntegrationCredentialBuildConfig {\n    val values: Map<String, String> = mapOf(\n        "TRAKT_CLIENT_ID" to "t", "SIMKL_CLIENT_ID" to "s", "MDBLIST_CLIENT_ID" to "m",\n    )\n}\n'
+BASE = 'object IntegrationCredentialBuildConfig {\n    val values: Map<String, String> = mapOf(\n        "trakt_client_id" to "t", "simkl_client_id" to "s", "mdblist_client_id" to "m",\n    )\n}\n'
 
 
 def test_overrides_file_is_checked_not_just_the_credential_map():
