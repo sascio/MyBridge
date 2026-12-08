@@ -228,6 +228,16 @@ jobs:
           fi
           echo "local.properties is not tracked and is not reported by git."
 
+      # The decode step proves the properties file was right; this proves Gradle
+      # turned it into the generated Kotlin config. Without it a build can pass the
+      # first check and still ship empty client ids (wrong property name, broken
+      # runtimeLocalPropertyValue wiring, stale configuration cache).
+      - name: Verify tracking credentials reached the generated build config
+        if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/verify-tracking-propagation.sh
+
       - name: Run Android lint (full release)
         if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
         env:

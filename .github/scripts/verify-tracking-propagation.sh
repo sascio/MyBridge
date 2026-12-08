@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Prove the tracking credentials actually reached the generated build config.
+#
+# `materialize-tracking-properties.sh` runs before Gradle and fails when a value
+# is missing, but that only shows the properties file was right at that moment.
+# This checks the other end of the pipeline: the Kotlin file Gradle generates from
+# local.properties. A build can pass the first check and still ship empty client
+# ids if the property name is wrong, the Gradle wiring is broken, or the
+# configuration cache serves a stale value.
+#
+# Only presence is reported. Values are read to decide "blank or not" and are
+# never printed: the generated file is a source file, but its contents include
+# credentials, so it is never dumped.
+set -euo pipefail
+
+generated="${1:-composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt}"
+
+if [ ! -f "${generated}" ]; then
+    echo "::error::Generated IntegrationCredentialBuildConfig.kt was not found at ${generated}. generateRuntimeConfigs did not run, so no tracking credential can be in this build."
+    exit 1
+fi
+
+failed=0
+for name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
+    # A populated entry looks like:  "TRAKT_CLIENT_ID" to "<non-empty>",
+    # An empty one:                  "TRAKT_CLIENT_ID" to "",
+    if grep -Eq "\"${name}\"[[:space:]]+to[[:space:]]+\"[^\"]+\"" "${generated}"; then
+        echo "${name} compiled_in=true"
+    else
+        echo "${name} compiled_in=false"
+        echo "::error::${name} is empty in the generated build config, so the app would report it as unconfigured on device. The properties file defined it, but it did not reach Gradle. Check runtimeLocalPropertyValue/runtimeConfigValue wiring and the configuration cache."
+        failed=1
+    fi
+done
+
+# Trakt PKCE: a client id is the whole credential. Never require the secret.
+if grep -Eq '"TRAKT_CLIENT_SECRET"[[:space:]]+to[[:space:]]+"[^"]+"' "${generated}"; then
+    echo "TRAKT_CLIENT_SECRET compiled_in=true (optional, legacy)"
+else
+    echo "TRAKT_CLIENT_SECRET compiled_in=false (expected for PKCE)"
+fi
+
+if [ "${failed}" -ne 0 ]; then
+    exit 1
+fi
+echo "All required tracking client ids reached the build."

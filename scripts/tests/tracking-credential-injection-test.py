@@ -255,6 +255,90 @@ def test_github_actions_cannot_echo_the_secret():
     check("the decode script never base64-decodes into the log", "| base64 --decode > /dev" not in body)
 
 
+
+# --- 6. propagation gate ----------------------------------------------------
+
+PROPAGATION = REPO / ".github/scripts/verify-tracking-propagation.sh"
+
+
+def run_propagation(generated: str | None, tmpdir: Path):
+    """Run the propagation gate against a synthetic generated config."""
+    env = dict(os.environ)
+    target = tmpdir / "IntegrationCredentialBuildConfig.kt"
+    if generated is not None:
+        target.write_text(generated)
+    elif target.exists():
+        target.unlink()
+    result = subprocess.run(
+        ["bash", str(PROPAGATION), str(target)], cwd=tmpdir, env=env,
+        capture_output=True, text=True,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+def generated_config(trakt="", secret="", simkl="", mdblist=""):
+    return (
+        "object IntegrationCredentialBuildConfig {\n"
+        "    val values: Map<String, String> = mapOf(\n"
+        f'        "TRAKT_CLIENT_ID" to "{trakt}",\n'
+        f'        "TRAKT_CLIENT_SECRET" to "{secret}",\n'
+        f'        "SIMKL_CLIENT_ID" to "{simkl}",\n'
+        f'        "MDBLIST_CLIENT_ID" to "{mdblist}",\n'
+        "    )\n"
+        "}\n"
+    )
+
+
+def test_propagation_gate_passes_when_all_three_reached_the_build():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(
+            generated_config("synth-trakt-9f3a", "", "synth-simkl-7c1d", "synth-mdb-5e2b"), Path(tmp)
+        )
+    check("all three compiled in exits 0", code == 0, out[:300])
+    for name in ("TRAKT_CLIENT_ID", "SIMKL_CLIENT_ID", "MDBLIST_CLIENT_ID"):
+        check(f"{name} compiled_in=true reported", f"{name} compiled_in=true" in out)
+
+
+def test_propagation_gate_fails_when_a_value_did_not_reach_the_build():
+    # This is exactly the state the reported APK shipped in.
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(
+            generated_config("synth-trakt-9f3a", "", "synth-simkl-7c1d", ""), Path(tmp)
+        )
+    check("an empty client id exits non-zero", code != 0)
+    check("the empty one is named", "MDBLIST_CLIENT_ID is empty" in out)
+
+
+def test_propagation_gate_fails_when_the_config_was_never_generated():
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run_propagation(None, Path(tmp))
+    check("missing generated file exits non-zero", code != 0)
+    check("the error says generateRuntimeConfigs did not run", "generateRuntimeConfigs did not run" in out)
+
+
+def test_propagation_gate_never_prints_a_value():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, out = run_propagation(
+            generated_config("synth-trakt-9f3a", "synth-secret-0", "synth-simkl-7c1d", "synth-mdb-5e2b"),
+            Path(tmp),
+        )
+    for value in ("synth-trakt-9f3a", "synth-secret-0", "synth-simkl-7c1d", "synth-mdb-5e2b"):
+        check(f"{value} not printed", value not in out)
+    check("a legacy secret is reported as present", "TRAKT_CLIENT_SECRET compiled_in=true" in out)
+
+
+def test_the_build_runs_the_propagation_gate():
+    text = WORKFLOW.read_text()
+    check("build job runs verify-tracking-propagation.sh", "verify-tracking-propagation.sh" in text)
+    decode = text.find("materialize-tracking-properties.sh")
+    verify = text.find("verify-tracking-propagation.sh")
+    assemble = text.find("./gradlew :androidApp:assembleFullDebug")
+    check(
+        "the gate runs after the build that generates the config",
+        decode < verify and assemble < verify,
+        f"decode@{decode} assemble@{assemble} verify@{verify}",
+    )
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for test in tests:
