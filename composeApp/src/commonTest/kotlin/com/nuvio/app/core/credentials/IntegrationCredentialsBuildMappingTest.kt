@@ -38,8 +38,18 @@ class IntegrationCredentialsBuildMappingTest {
         "wetrakr_api_key",
     )
 
+    /**
+     * Credentials with a public, non-secret default, so they are never blank even in
+     * a build that configured nothing. Named in storage-id form like every other key
+     * here.
+     */
+    private val defaultedBuildKeys = setOf("trakt_redirect_uri")
+
     /** The same keys as storage ids, for assertions over [CredentialKey]. */
     private val defaultedStorageIds = defaultedBuildKeys
+
+    /** Every generated key is already a storage id; kept as a named alias. */
+    private val generatedStorageIds = generatedKeys
 
     @Test
     fun theGeneratorEmitsExactlyTheKeysTheResolverReads() {

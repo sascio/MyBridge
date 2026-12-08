@@ -47,15 +47,27 @@ class TrackingProviderConfigurationTest {
     )
 
     private fun providers() = listOf(
-        Provider("Trakt", CredentialKey.TRAKT_CLIENT_ID, "configured-trakt-id") {
-            TraktConfig.CLIENT_ID
-        } { id -> id.isNotBlank() },
-        Provider("Simkl", CredentialKey.SIMKL_CLIENT_ID, "configured-simkl-id") {
-            SimklConfig.CLIENT_ID
-        } { id -> id.isNotBlank() },
-        Provider("MDBList", CredentialKey.MDBLIST_CLIENT_ID, "configured-mdblist-id") {
-            MdbListConfig.CLIENT_ID
-        } { id -> id.isNotBlank() },
+        Provider(
+            name = "Trakt",
+            key = CredentialKey.TRAKT_CLIENT_ID,
+            sample = "configured-trakt-id",
+            read = { TraktConfig.CLIENT_ID },
+            isConfigured = { id -> id.isNotBlank() },
+        ),
+        Provider(
+            name = "Simkl",
+            key = CredentialKey.SIMKL_CLIENT_ID,
+            sample = "configured-simkl-id",
+            read = { SimklConfig.CLIENT_ID },
+            isConfigured = { id -> id.isNotBlank() },
+        ),
+        Provider(
+            name = "MDBList",
+            key = CredentialKey.MDBLIST_CLIENT_ID,
+            sample = "configured-mdblist-id",
+            read = { MdbListConfig.CLIENT_ID },
+            isConfigured = { id -> id.isNotBlank() },
+        ),
     )
 
     @Test
