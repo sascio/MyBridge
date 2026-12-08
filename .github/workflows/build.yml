@@ -340,7 +340,6 @@ jobs:
           )
           python3 .github/apk-identity-report.py \
             --notice \
-            --explain-signing \
             --aapt2 "${AAPT2}" \
             --apksigner "${APKSIGNER}" \
             --version-file streambridge.version.properties \

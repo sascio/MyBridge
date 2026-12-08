@@ -315,6 +315,33 @@ def test_an_unsigned_apk_is_rejected():
         check("an unsigned APK fails the step", result.returncode == 1, result.stdout)
 
 
+def test_annotations_never_exceed_the_per_step_budget():
+    """GitHub keeps 10 annotations per step; the 11th and later are dropped.
+
+    A real run lost every checksum because ten diagnostic notices outranked them.
+    The writer must therefore emit no more than ten notices and keep the rest on
+    stdout, so the checksums always survive.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp)
+        apks = [
+            make_apk(tmp / f"abi{i}.apk", abis=("arm64-v8a",), payload=str(i).encode(),
+                     certificate=f"cert-{i}".encode())
+            for i in range(12)
+        ]
+        result, _ = run_report(tmp, apks, aapt2, apksigner, "--notice")
+        notices = [line for line in result.stdout.splitlines() if line.startswith("::notice::")]
+        check("no more than ten notices are emitted", len(notices) <= 10, len(notices))
+        check("the overflow is still printed",
+              result.stdout.strip() != "" and "annotation budget reached" in result.stdout
+              or len(apks) <= 10)
+        check("every sha256 appears somewhere in the output",
+              all(record["sha256"] in result.stdout for record in
+                  __import__("json").loads(
+                      (tmp / "report.json").read_text(encoding="utf-8"))["apks"]))
+
+
 def test_missing_apk_fails_instead_of_reporting_nothing():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

@@ -441,8 +441,15 @@ def main(argv: list[str]) -> int:
             encoding="utf-8",
         )
 
+    # GitHub keeps at most 10 annotations per step. Exceeding that budget does
+    # not truncate politely: the last annotations are dropped, which is how the
+    # checksums disappeared while ten diagnostic lines survived. Emit one line
+    # per APK, never more than the budget, and send the rest to stdout.
     if args.notice and notice_lines:
-        print("::notice::APK checksums and identity (from the files): " + " | ".join(notice_lines))
+        for line in notice_lines[:10]:
+            print(f"::notice::{line}")
+        for line in notice_lines[10:]:
+            print(f"(annotation budget reached, stdout only) {line}")
 
     for failure in failures:
         print(f"::error::{failure}")
