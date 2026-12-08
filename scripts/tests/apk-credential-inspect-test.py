@@ -185,12 +185,9 @@ BROKEN_MAP_LITERALS = [
 ]
 
 # Fixed: <clinit> builds mapOf("trakt_client_id" to "<value>", ...).
-WORKING_MAP_LITERALS = [
-    "trakt_client_id", "synth-trakt-value-111",
-    "trakt_client_secret", "",
-    "simkl_client_id", "synth-simkl-value-222",
-    "mdblist_client_id", "synth-mdblist-value-333",
-]
+WORKING_MAP_LITERALS = []
+for _name in STORAGE_ID_FIELD_VALUES:
+    WORKING_MAP_LITERALS += [_name, "" if _name == "trakt_client_secret" else f"synth-{_name}"]
 
 def build_dex(clinit_literals, include_enum=True):
     """A DEX with a real IntegrationCredentialBuildConfig whose <clinit> holds literals.
@@ -432,9 +429,10 @@ def test_the_gate_requires_the_ids_the_providers_need():
         dex.write_bytes(build_dex(WORKING_MAP_LITERALS))
         ok, _ = run_inspector(dex, "--require", "trakt_client_id", "--require", "simkl_client_id")
         check("present required ids pass", ok.returncode == 0, ok.stdout)
-        missing, _ = run_inspector(dex, "--require", "wetrakr_client_id")
-        check("an absent required id fails", missing.returncode == 1, missing.stdout)
-        check("the absent id is named", "wetrakr_client_id" in missing.stdout)
+        # An id the build does not carry at all must still be named and fail.
+        absent, _ = run_inspector(dex, "--require", "not_a_credential_id")
+        check("an absent required id fails", absent.returncode == 1, absent.stdout)
+        check("the absent id is named", "not_a_credential_id" in absent.stdout)
 
 
 def test_the_gate_does_not_print_values():

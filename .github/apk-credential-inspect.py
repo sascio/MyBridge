@@ -225,28 +225,29 @@ class Dex:
         The map is identified by its contents instead: the <clinit> whose literals
         contain several credential keys. Returns (class descriptor, literals).
         """
-        best: tuple[str, list[str]] = ("", [])
+        best: tuple[str, str, list[str]] = ("", "", [])
         best_hits = 0
         for descriptor, class_data_off in self.classes():
-            for _method, literals in self.class_literals(class_data_off).items():
+            for method, literals in self.class_literals(class_data_off).items():
                 # Only key-shaped literals count; values are arbitrary strings.
                 hits = sum(
                     1 for lit in literals if lit in BUILD_NAMES or lit in STORAGE_IDS
                 )
                 if hits >= 2 and hits > best_hits:
-                    best, best_hits = (descriptor, literals), hits
+                    best, best_hits = (descriptor, method, literals), hits
         return best
 
 
 def inspect(data: bytes, dex_name: str) -> dict:
     dex = Dex(data)
     strings = dex.all_strings()
-    descriptor, literals = dex.credential_map_literals()
+    descriptor, method, literals = dex.credential_map_literals()
 
     report: dict = {
         "dex": dex_name,
         "string_count": len(strings),
         "map_class": descriptor,
+        "map_method": method,
         "map_literals": len(literals),
         "build_names": {},
         "storage_ids": {},
@@ -308,6 +309,34 @@ def gate_failures(reports: list[dict], required: list[str]) -> list[str]:
         if info["has_non_empty_neighbour"]
     }
 
+    # The map must contain every credential key exactly once, in one form. A partial
+    # or merged discovery (the right strings, but not the map literal) would
+    # otherwise satisfy every presence check.
+    for report in reports:
+        if not report["credential_build_config_class"]:
+            continue
+        if report["map_keyed_by"] == "mixed":
+            failures.append(
+                f"{report['dex']}: the credential map contains both key forms "
+                f"({report['map_literals']} literals). The generated map must use "
+                "storage ids only; a mixture means the literal found is not the "
+                "generated map."
+            )
+            continue
+        # One form only: the mixed case is handled above and would double-count.
+        if report["map_keyed_by"] == "storage_id":
+            key_count = sum(1 for sid in STORAGE_IDS if report["storage_ids"][sid]["present"])
+        else:
+            key_count = sum(1 for name in BUILD_NAMES if report["build_names"][name]["present"])
+        # Every credential the generator emits must be in the map. A partial match
+        # is not the generated map, and shipping one would silently drop providers.
+        if key_count and len(required) and key_count != len(BUILD_NAMES):
+            failures.append(
+                f"{report['dex']}: the credential map has {key_count} of "
+                f"{len(BUILD_NAMES)} expected keys, so it is not the complete "
+                "generated map"
+            )
+
     if combined_upper and not combined_lower:
         failures.append(
             "credential values are compiled in under the build names "
@@ -319,6 +348,34 @@ def gate_failures(reports: list[dict], required: list[str]) -> list[str]:
 
     # When the map is keyed by build names, the single message above already says
     # everything: per-key repeats would just bury it.
+    # The map must contain every credential key exactly once, in one form. A partial
+    # or merged discovery (the right strings, but not the map literal) would
+    # otherwise satisfy every presence check.
+    for report in reports:
+        if not report["credential_build_config_class"]:
+            continue
+        if report["map_keyed_by"] == "mixed":
+            failures.append(
+                f"{report['dex']}: the credential map contains both key forms "
+                f"({report['map_literals']} literals). The generated map must use "
+                "storage ids only; a mixture means the literal found is not the "
+                "generated map."
+            )
+            continue
+        # One form only: the mixed case is handled above and would double-count.
+        if report["map_keyed_by"] == "storage_id":
+            key_count = sum(1 for sid in STORAGE_IDS if report["storage_ids"][sid]["present"])
+        else:
+            key_count = sum(1 for name in BUILD_NAMES if report["build_names"][name]["present"])
+        # Every credential the generator emits must be in the map. A partial match
+        # is not the generated map, and shipping one would silently drop providers.
+        if key_count and len(required) and key_count != len(BUILD_NAMES):
+            failures.append(
+                f"{report['dex']}: the credential map has {key_count} of "
+                f"{len(BUILD_NAMES)} expected keys, so it is not the complete "
+                "generated map"
+            )
+
     if combined_upper and not combined_lower:
         return failures
 
@@ -386,6 +443,7 @@ def main(argv: list[str]) -> int:
         line = (
             f"{report['dex']}: class_present={report['credential_build_config_class']} "
             f"map_keyed_by={report['map_keyed_by']} "
+            f"map_class={report['map_class']} map_method={report['map_method']} "
             f"map_literals={report['map_literals']} "
             f"upper_keys={','.join(build_present) or 'none'} "
             f"storage_id_keys={','.join(storage_present) or 'none'}"
