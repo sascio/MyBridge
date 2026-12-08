@@ -130,9 +130,47 @@ def parse_certs(output: str) -> dict[str, str]:
     return values
 
 
-def classify_signer(dn: str) -> str:
-    if not dn:
+APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+
+
+def v1_signature_entries(path: Path) -> list[str]:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return [
+                name
+                for name in archive.namelist()
+                if name.startswith("META-INF/") and name.upper().endswith((".RSA", ".DSA", ".EC"))
+            ]
+    except (zipfile.BadZipFile, OSError):
+        return []
+
+
+def has_signing_block(path: Path, window: int = 8 * 1024 * 1024) -> bool:
+    """v2+ schemes live in a block just before the central directory."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            handle.seek(max(0, size - window))
+            return APK_SIG_BLOCK_MAGIC in handle.read()
+    except OSError:
+        return False
+
+
+def classify_signer(dn: str, verified: bool, v1: bool, block: bool) -> str:
+    """Signed-ness comes from the file; the key identity is a bonus when known.
+
+    apksigner's exit status is the authority on whether Android will accept the
+    signature. The DN only says *which* key it was, so a build-tools version whose
+    output this script cannot parse must not turn a verified APK into an
+    "unsigned" one.
+    """
+    signed = verified or v1 or block
+    if not signed:
         return "unsigned"
+    if not verified:
+        return "signed-unverified"
+    if not dn:
+        return "signed"
     if any(marker in dn for marker in DEBUG_SIGNER_MARKERS):
         return "debug-signed"
     return "custom-signed"
@@ -187,8 +225,20 @@ def inspect(path: Path, aapt2: str | None, apksigner: str | None) -> dict[str, s
             ["verify", "--print-certs", "--verbose", str(path)],
         )
         record["signature_verified"] = "true" if code == 0 else "false"
-        record.update(parse_certs(output))
-    record["signing"] = classify_signer(record.get("signer_dn", ""))
+        record["signer_tool_output"] = "\n".join(
+            line for line in output.splitlines() if line.strip()
+        )
+    record.update(parse_certs(record.get("signer_tool_output", "")))
+    v1_entries = v1_signature_entries(path)
+    signing_block = has_signing_block(path)
+    record["v1_entries"] = str(len(v1_entries))
+    record["signing_block"] = "true" if signing_block else "false"
+    record["signing"] = classify_signer(
+        record.get("signer_dn", ""),
+        record.get("signature_verified") == "true",
+        bool(v1_entries),
+        signing_block,
+    )
     return record
 
 
@@ -205,6 +255,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--expect-package", help="required applicationId")
     parser.add_argument("--aapt2", help="path to aapt2 (else ANDROID_HOME or PATH)")
     parser.add_argument("--apksigner", help="path to apksigner (else ANDROID_HOME or PATH)")
+    parser.add_argument(
+        "--explain-signing",
+        action="store_true",
+        help="quote apksigner output when a signer's identity could not be parsed",
+    )
     args = parser.parse_args(argv)
 
     apks = [apk for apk in args.apks if apk.is_file()]
@@ -260,7 +315,18 @@ def main(argv: list[str]) -> int:
         if args.notice:
             print(f"::notice::{line}")
         if record.get("signing") == "unsigned":
-            failures.append(f"{apk.name}: no signing certificate was found")
+            failures.append(
+                f"{apk.name}: no signature was found, so Android will refuse to install it"
+            )
+        elif record.get("signing") == "signed-unverified":
+            failures.append(
+                f"{apk.name}: apksigner rejected the signature, so Android may refuse to install it"
+            )
+        elif record.get("signing") == "signed" and args.explain_signing:
+            # Signed, but which key is unknown. Cert details are public metadata,
+            # so quoting the tool is safe and is the only way to fix the parser.
+            for line in record.get("signer_tool_output", "").splitlines()[:12]:
+                print(f"::notice::apksigner ({apk.name}): {line}")
 
     if missing:
         for path in missing:

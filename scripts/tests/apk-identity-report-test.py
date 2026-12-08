@@ -92,12 +92,22 @@ sys.exit(0)
     return aapt2, apksigner
 
 
-def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes"):
-    """A zip that is shaped like an APK (dex + native libs) but is not one."""
+SIG_BLOCK = b"\x41\x50\x4b\x20\x53\x69\x67\x20\x42\x6c\x6f\x63\x6b\x20\x34\x32"
+
+
+def make_apk(path, abis=("arm64-v8a",), payload=b"synthetic-apk-bytes", signed=True):
+    """A zip shaped like an APK (dex + native libs) but not a real one.
+
+    ``signed=True`` appends an APK Signing Block magic so the script's own
+    file-level signature detection can be exercised without build-tools.
+    """
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("classes.dex", payload)
         for abi in abis:
             archive.writestr(f"lib/{abi}/libmpv.so", b"\x7fELF-synthetic")
+    if signed:
+        with path.open("ab") as handle:
+            handle.write(b"\x00" * 32 + SIG_BLOCK)
     return path
 
 
@@ -226,6 +236,53 @@ def test_mixed_signing_keys_across_a_set_fail():
         check("mixed signing keys fail the step", mixed.returncode == 1, mixed.stdout)
 
 
+def test_a_signed_apk_with_unparsed_key_is_not_called_unsigned():
+    """Build-tools printed a DN this parser does not recognise.
+
+    CI hit exactly this: apksigner exited 0 for all eight APKs (the signature is
+    valid) while the DN line did not match the expected format. Reporting those
+    as "no signing certificate" contradicted the tool that just verified them.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2, apksigner = write_shims(tmp, dn="O=Streambridge,CN=Unusual Format")
+        # Remove the DN and digest lines entirely: worst case for the parser.
+        apksigner.write_text(
+            apksigner.read_text(encoding="utf-8").replace(
+                'print("Signer #1 certificate DN: " + dn)', 'pass'
+            ).replace('print("Signer #1 certificate SHA-256 digest: " + digest)', 'pass'),
+            encoding="utf-8",
+        )
+        apk = make_apk(tmp / "app.apk")
+        result, report = run_report(tmp, [apk], aapt2, apksigner, "--explain-signing")
+        record = report["apks"][0]
+        check("verified signature is not reported as unsigned",
+              record["signing"] != "unsigned", record["signing"])
+        check("the step does not fail for an unparsed key", result.returncode == 0, result.stdout)
+        check("the signing identity is reported as known-but-unnamed",
+              record["signing"] == "signed", record["signing"])
+        check("apksigner output is explained when asked",
+              "::notice::apksigner" in result.stdout, result.stdout)
+
+
+def test_an_unsigned_apk_is_rejected():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        aapt2 = tmp / "aapt2"
+        write_shims(tmp)
+        aapt2 = tmp / "aapt2"
+        # apksigner refuses the signature and no v1/v2 evidence exists.
+        apksigner = tmp / "apksigner"
+        apksigner.write_text(
+            "#!/bin/sh\necho 'DOES NOT VERIFY'\nexit 1\n", encoding="utf-8"
+        )
+        apk = make_apk(tmp / "app.apk", signed=False)
+        result, report = run_report(tmp, [apk], aapt2, apksigner)
+        check("an unsigned APK is classified as unsigned",
+              report["apks"][0]["signing"] == "unsigned", report["apks"][0]["signing"])
+        check("an unsigned APK fails the step", result.returncode == 1, result.stdout)
+
+
 def test_missing_apk_fails_instead_of_reporting_nothing():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -245,9 +302,15 @@ def test_without_tools_it_still_hashes_and_warns():
         check("abis fall back to the zip layout",
               report["apks"][0].get("abis") == "arm64-v8a x86_64",
               report["apks"][0].get("abis"))
-        # apksigner missing means signing is unknown, and an unsigned/unknown
-        # APK must not be presented as verified.
-        check("unverified signing fails the step", result.returncode == 1, result.stdout)
+        # apksigner missing: the file's own signing block still proves it is
+        # signed, so the report degrades to "signed with unknown key" instead of
+        # inventing an unsigned verdict.
+        check("signing evidence from the file is used when apksigner is absent",
+              report["apks"][0].get("signing") == "signed-unverified",
+              report["apks"][0].get("signing"))
+        check("the file's signing block is detected",
+              report["apks"][0].get("signing_block") == "true")
+        check("an unverifiable signature fails the step", result.returncode == 1, result.stdout)
 
 
 def test_annotations_are_published_when_requested():
