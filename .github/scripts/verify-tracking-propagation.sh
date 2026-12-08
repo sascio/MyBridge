@@ -26,8 +26,10 @@ for name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID; do
     # An empty one:                  "TRAKT_CLIENT_ID" to "",
     if grep -Eq "\"${name}\"[[:space:]]+to[[:space:]]+\"[^\"]+\"" "${generated}"; then
         echo "${name} compiled_in=true"
+        echo "::notice::${name} present=true"
     else
         echo "${name} compiled_in=false"
+        echo "::notice::${name} present=false"
         echo "::error::${name} is empty in the generated build config, so the app would report it as unconfigured on device. The properties file defined it, but it did not reach Gradle. Check runtimeLocalPropertyValue/runtimeConfigValue wiring and the configuration cache."
         failed=1
     fi
@@ -59,8 +61,10 @@ if [ -f "${overrides}" ]; then
         # A populated override looks like:  const val ANILIST_CLIENT_ID = "<non-empty>"
         if grep -Eq "const val ${constant}[[:space:]]*=[[:space:]]*\"[^\"]+\"" "${overrides}"; then
             echo "${constant} override_compiled_in=true (optional)"
+            echo "::notice::${constant} build_override_present=true (optional)"
         else
             echo "${constant} override_compiled_in=false (optional; the built-in default applies)"
+            echo "::notice::${constant} build_override_present=false (optional, built-in default applies)"
         fi
     done
 else
