@@ -220,42 +220,46 @@ class Dex:
 
     @staticmethod
     def longest_map_run(literals: list[str]) -> list[str]:
-        """Extract the contiguous key/value run that is the generated map.
+        """Extract the generated map's key/value pairs from a method's literals.
 
         Release builds are minified and R8 merges classes, so one <clinit> can hold
-        both the generated map and unrelated constants -- the CredentialKey enum's
-        constant names, for instance, which are the upper-case form of the very ids
-        we look for. Judging the whole method would then see "both key forms" in a
-        perfectly good build.
+        the generated map *and* unrelated constants -- notably the CredentialKey
+        enum's constant names and its storageId arguments, which are the two key
+        forms we look for. R8 also reorders literals, so strict key/value
+        alternation cannot be assumed.
 
-        mapOf("k" to "v", ...) compiles to alternating key/value const-strings, so
-        the map is the longest run where every other literal is a known key of one
-        single form. Everything outside that run is somebody else's string.
+        Instead: a key literal is a map entry when a value literal follows it
+        before the next key literal. The value must not itself be a key name --
+        the enum's arguments put a key name in the value position, which is the
+        signature of having left the map.
         """
         best: list[str] = []
         for form in (STORAGE_IDS, BUILD_NAMES):
-            index = 0
-            while index < len(literals) - 1:
-                if literals[index] not in form:
-                    index += 1
-                    continue
-                start = index
+            keys = [i for i, lit in enumerate(literals) if lit in form]
+            for start_pos, first in enumerate(keys):
+                run: list[str] = []
                 seen: set[str] = set()
-                while (index + 1 < len(literals) and literals[index] in form):
-                    # A key repeated inside one map literal is impossible in
-                    # Kotlin (mapOf keeps the last value), so a repeat means the run
-                    # has left the generated map and entered unrelated constants --
-                    # the enum's constructor arguments, whose values are the key
-                    # names again.
-                    if literals[index] in seen:
+                previous = None
+                for position in keys[start_pos:]:
+                    key = literals[position]
+                    if key in seen:
                         break
-                    seen.add(literals[index])
-                    index += 2
-                run = literals[start:index]
+                    following = literals[position + 1] if position + 1 < len(literals) else None
+                    if following is None or following in STORAGE_IDS or following in BUILD_NAMES:
+                        # Nothing that could be this key's value.
+                        continue
+                    seen.add(key)
+                    run.extend([key, following])
+                    previous = position
                 if len(run) > len(best):
                     best = run
-                index = max(index, start + 1)
         return best
+
+    def class_literals_by_descriptor(self, descriptor: str) -> list[str]:
+        for desc, class_data_off in self.classes():
+            if desc == descriptor:
+                return self.class_literals(class_data_off).get("<clinit>", [])
+        return []
 
     def credential_map_literals(self) -> tuple[str, str, list[str]]:
         """Find the generated credential map, whatever the class is called.
@@ -326,6 +330,9 @@ def inspect(data: bytes, dex_name: str) -> dict:
     else:
         report["map_keyed_by"] = "absent"
     report["credential_build_config_class"] = bool(descriptor)
+    report["debug_key_positions"] = [
+        i for i, lit in enumerate(dex.class_literals_by_descriptor(descriptor)) if lit in BUILD_NAMES or lit in STORAGE_IDS
+    ] if descriptor else []
     return report
 
 
@@ -485,7 +492,7 @@ def main(argv: list[str]) -> int:
         line = (
             f"{report['dex']}: class_present={report['credential_build_config_class']} "
             f"map_keyed_by={report['map_keyed_by']} "
-            f"map_class={report['map_class']} map_method={report['map_method']} "
+            f"key_positions={report.get('debug_key_positions')} "
             f"map_literals={report['map_literals']} "
             f"upper_keys={','.join(build_present) or 'none'} "
             f"storage_id_keys={','.join(storage_present) or 'none'}"
