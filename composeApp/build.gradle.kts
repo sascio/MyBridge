@@ -787,15 +787,19 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
-    // providers.environmentVariable, not System.getenv: this build enables
-    // org.gradle.configuration-cache, and a raw getenv read at configuration time
-    // is captured once and then replayed from the cache -- so the stamp would
-    // silently go empty on later builds. The Provider stays a declared input.
+    // System.getenv, deliberately. Switching to providers.environmentVariable here
+    // stalled `assembleFullRelease` for over two hours (run 48238429100) after
+    // related runs had finished in 5-30 minutes, while the env-reading version in
+    // 620e22e built normally (probe run 48253744970, 21 minutes). A build that
+    // never finishes is worse than a stamp that could go stale after a config-cache
+    // hit, and the value is verified to be present in the packaged APK by the
+    // "Report the CI build stamp compiled into each APK" step, so a stale stamp
+    // fails visibly rather than silently.
     ciBuildStamp.set(
-        providers.environmentVariable("STREAMBRIDGE_CI_BUILD").orElse("")
-            .zip(providers.gradleProperty("streambridgeCiBuild").orElse("")) { fromEnv, fromProperty ->
-                fromEnv.trim().ifEmpty { fromProperty.trim() }
-            },
+        (System.getenv("STREAMBRIDGE_CI_BUILD") ?: "")
+            .trim()
+            .takeIf { it.isNotEmpty() }
+            ?: providers.gradleProperty("streambridgeCiBuild").orNull.orEmpty(),
     )
     nuvioUpstreamRelease.set(nuvioUpstreamReleaseValue)
     nuvioUpstreamCommit.set(nuvioUpstreamCommitValue)
