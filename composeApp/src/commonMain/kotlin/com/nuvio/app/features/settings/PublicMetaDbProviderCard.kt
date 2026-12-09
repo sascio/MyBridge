@@ -43,12 +43,18 @@ internal fun PublicMetaDbProviderCard(modifier: Modifier = Modifier) {
     TrackingProviderCard(
         brand = TrackingBrand.PUBLICMETADB,
         mode = if (auth.isAuthenticated) TrackingConnectionCardMode.CONNECTED else TrackingConnectionCardMode.DISCONNECTED,
-        // PublicMetaDB has no build-time credential: the per-profile Bearer token *
-        // is* the credential, so the card can only offer Connect once this profile
-        // holds one. Hardcoding `true` claimed a connection was available when no
-        // token had ever been entered. Connecting is still possible from the
-        // disconnected state, so the dialog is deliberately not gated on this flag.
-        credentialsConfigured = auth.isAuthenticated,
+        // Matches Nuvio Enhanced (luqmanfadlli/NuvioMobile-Enhanced @ 6c2ad793),
+        // which passes `true` here.
+        //
+        // This line previously read `auth.isAuthenticated`, which read well and was
+        // wrong: TrackingProviderCard uses the flag as
+        // `enabled = credentialsConfigured && !isLoading` on the Connect button, so
+        // a profile with no token had a permanently disabled button *and* the
+        // "unavailable in this build" error beneath it. A fresh install could never
+        // enter an API key at all -- the exact opposite of "you can connect from
+        // the disconnected state". The dialog is opened by onConnectRequested and
+        // already validates before storing anything.
+        credentialsConfigured = publicMetaDbCredentialsConfigured(),
         isLoading = auth.isBusy,
         connectedLabel = stringResource(
             Res.string.settings_publicmetadb_connected_as,
@@ -185,3 +191,19 @@ private fun publicMetaDbAccountError(auth: PublicMetaDbAuthError?, sync: PublicM
     sync == PublicMetaDbSyncError.UNAVAILABLE -> stringResource(Res.string.settings_publicmetadb_unavailable)
     else -> null
 }
+
+/**
+ * Whether the Settings card may offer its Connect control.
+ *
+ * PublicMetaDB has no build-time credential, so this must be `true` in every
+ * state, including "no key has ever been entered". `TrackingProviderCard` uses the
+ * value as `enabled = credentialsConfigured && !isLoading` on the Connect button and
+ * renders its `missingCredentialsMessage` (an error) whenever it is false.
+ *
+ * It once returned `isAuthenticated`, which reads sensibly and inverted the flow: a
+ * profile with no key got a disabled button *and* "unavailable in this build", so a
+ * fresh install could never open the key dialog. Nuvio Enhanced
+ * (luqmanfadlli/NuvioMobile-Enhanced @ 6c2ad793) passes `true`; this keeps that
+ * behaviour and gives it a testable seam (see PublicMetaDbApiKeyTest).
+ */
+internal fun publicMetaDbCredentialsConfigured(): Boolean = true
