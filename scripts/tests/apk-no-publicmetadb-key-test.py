@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Prove the PublicMetaDB APK check can tell a leaking build from a clean one.
 
-The check exists because PublicMetaDB is absent from the build-time credential
-map by design -- its key is typed by the user at runtime -- so
-`apk-credential-inspect.py` says nothing about it. These fixtures are synthetic
-DEX string tables:
+Two things have to be true of this check, and the first version of it got the
+second one wrong:
 
-  * CLEAN  -- persistence ids and the public URL, no candidate key.
-  * KEYED  -- the same, plus an opaque token shaped like an API key. This is the
-              build that must fail.
-  * NOSTORE -- no persistence ids. A build that dropped storage would forget
-              every saved key, so this must fail too.
+  * it must fail when a build-time credential channel for PublicMetaDB exists,
+    and
+  * it must PASS a real release APK. An R8-minified binary is full of 24-36
+    character mixed literals (mangled names, digests), so a "key-shaped string"
+    heuristic fails every shipping build and proves nothing.
 
-No real key appears here; the synthetic token is obviously fake and only its
-shape matters.
+Fixtures are a clean image, an image whose credential map carries a PublicMetaDB
+entry, an image with no persistence identity, and an image whose only key-shaped
+strings are ordinary identifiers.
+
+No real key appears here; the synthetic entry is obviously fake.
 """
 
 import struct
@@ -48,37 +49,40 @@ def uleb128(value):
             return bytes(out)
 
 
-def build_dex(strings):
-    """A minimal readable DEX: header + string_ids + string_data only.
+def _proven_dex_builder():
+    """The builder from apk-credential-inspect-test.py.
 
-    `dex_strings` reads the string table, so no class definitions are needed to
-    exercise the check. Sorted by UTF-8 bytes, as the format requires.
+    A readable string table is not enough: this check reads the credential map
+    out of IntegrationCredentialBuildConfig.<clinit>, so the fixture has to emit
+    a real class. That test already builds exactly that shape and is itself
+    covered, so reuse it rather than maintain a second, subtly different DEX
+    encoder. Reiterating a module runs its main() only under __main__, so import
+    it by path.
     """
-    unique = sorted(set(strings), key=lambda t: t.encode("utf-8"))
-    header_size = 0x70
-    n_str = len(unique)
-    string_ids_off = header_size
-    data_off = string_ids_off + n_str * 4
+    import importlib.util
 
-    data = bytearray()
-    offsets = []
-    for text in unique:
-        encoded = text.encode("utf-8")
-        offsets.append(data_off + len(data))
-        data += uleb128(len(encoded)) + encoded + b"\x00"
-    while (data_off + len(data)) % 4:
-        data += b"\x00"
+    path = Path(__file__).resolve().parent / "apk-credential-inspect-test.py"
+    spec = importlib.util.spec_from_file_location("apk_credential_inspect_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build_dex
 
-    header = bytearray(b"\x00" * header_size)
-    header[0:8] = b"dex\n035\x00"
-    struct.pack_into("<I", header, 0x20, header_size)   # header_size
-    struct.pack_into("<I", header, 0x24, 0x12345678)    # endian_tag
-    struct.pack_into("<I", header, 0x38, n_str)         # string_ids_size
-    struct.pack_into("<I", header, 0x3C, string_ids_off)  # string_ids_off
-    struct.pack_into("<I", header, 0x40, data_off)      # data_size
 
-    string_ids = b"".join(struct.pack("<I", o) for o in offsets)
-    return bytes(header) + string_ids + bytes(data)
+PROVEN_BUILD_DEX = _proven_dex_builder()
+
+
+def build_dex(map_literals, include_enum=True):
+    """A DEX whose credential map holds `map_literals` (key, value, key, ...)."""
+    return PROVEN_BUILD_DEX(map_literals, include_enum=include_enum)
+
+
+def dex_with_strings(extra_strings):
+    """A DEX that carries ordinary strings but an empty credential map.
+
+    The class is still emitted so the image is shaped like the app; the extra
+    strings ride along in the string table.
+    """
+    return PROVEN_BUILD_DEX(list(extra_strings), include_enum=True)
 
 
 PERSISTENCE = [
@@ -87,70 +91,85 @@ PERSISTENCE = [
     "https://publicmetadb.com",
 ]
 
-CLEAN = PERSISTENCE + [
+# The nine ids a clean build's credential map carries. Deliberately no
+# "publicmetadb": that is what the check must catch.
+CLEAN_MAP_LITERALS = [
+    item
+    for name in (
+        "trakt_client_id", "trakt_client_secret", "trakt_redirect_uri",
+        "simkl_client_id", "mdblist_client_id", "mdblist_api_key",
+        "anilist_client_id", "wetrakr_client_id", "wetrakr_api_key",
+    )
+    for item in (name, f"synth-{name}")
+]
+
+# Ordinary identifiers a real release APK is full of. None is a credential, and
+# none may be reported as one.
+ORDINARY = [
     "Bearer ",
-    "RATE_LIMITED",
     "Authorization",
     "PublicMetaDbApiClient",
     "settings_publicmetadb_connected_as",
+    "aB3xK9mQ2pL7vR4tY8nW1zC6",      # mangled-class shape
+    "8f14e45fceea167a5a36dedd4bea2543",  # hex digest
 ]
 
-# Shape only: 24+ chars, letters AND digits. Not a real credential.
-FAKE_KEY = "pmdbfake0000000000000000abcd"
+# A build-time credential entry that would compile a PublicMetaDB key into the
+# build.
+LEAKING_STRINGS = ["publicmetadb_api_key", "synth-publicmetadb-value"]
 
-LEAKING = CLEAN + [FAKE_KEY]
 
+def run(map_literals, table_strings=None, label="fixture", extra_args=()):
+    """Build one APK: `map_literals` in the credential map, `table_strings` present.
 
-def run(strings, label):
+    The two are separate because the check reads the map from
+    IntegrationCredentialBuildConfig.<clinit> while the persistence identity is
+    just a string the runtime uses, so it may sit anywhere in the image.
+    """
+    table_strings = table_strings if table_strings is not None else []
     with tempfile.TemporaryDirectory() as tmp:
-        dex = Path(tmp) / f"{label}.dex"
-        dex.write_bytes(build_dex(strings))
+        path = Path(tmp) / "classes.dex"
+        path.write_bytes(build_dex(list(map_literals) + list(table_strings)))
+        paths = [path]
+        # Positional arguments are APKs, matching how CI invokes this, so wrap
+        # the dex files in a zip the way a real package holds them.
+        import zipfile
+
+        target = Path(tmp) / f"{label}.apk"
+        with zipfile.ZipFile(target, "w") as archive:
+            for index, path in enumerate(paths):
+                name = "classes.dex" if index == 0 else f"classes{index}.dex"
+                archive.write(path, name)
+        args = [*extra_args, str(target)]
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--dex-file", str(dex)],
+            [sys.executable, str(SCRIPT), *args],
             capture_output=True,
             text=True,
         )
 
 
 def main():
-    print("== a clean APK passes, and reports what it found")
-    result = run(CLEAN, "clean")
-    check("clean build exits 0", result.returncode == 0, result.stdout + result.stderr)
+    print("== a clean image passes")
+    result = run(CLEAN_MAP_LITERALS, PERSISTENCE, "clean")
+    check("clean image exits 0", result.returncode == 0, result.stdout + result.stderr)
+    check("clean image confirms persistence ids", "persistence_ids=yes" in result.stdout, result.stdout)
     check(
-        "clean build confirms persistence ids",
-        "persistence_ids=yes" in result.stdout,
-        result.stdout,
-    )
-    check("clean build finds no candidate", "key_candidates=0" in result.stdout, result.stdout)
-
-    print("== a build carrying a key-shaped literal fails")
-    result = run(LEAKING, "leaking")
-    check("leaking build exits 1", result.returncode == 1, result.stdout + result.stderr)
-    check(
-        "leaking build names the problem",
-        "possible embedded API key" in result.stdout,
-        result.stdout,
-    )
-    check(
-        "leaking build reports the count",
-        "key_candidates=1" in result.stdout,
+        "clean image has no PublicMetaDB channel",
+        "publicmetadb_channel_keys=0" in result.stdout,
         result.stdout,
     )
 
-    print("== the failure never prints the value")
+    print("== a build-time PublicMetaDB credential fails")
+    result = run(CLEAN_MAP_LITERALS, PERSISTENCE + LEAKING_STRINGS, "leaking")
+    check("leaking image exits 1", result.returncode == 1, result.stdout + result.stderr)
     check(
-        "the token itself is not echoed",
-        FAKE_KEY not in result.stdout and FAKE_KEY not in result.stderr,
-        "the check must report a masked shape, never the string",
-    )
-    check(
-        "but its shape is reported",
-        "len=" in result.stdout and "first=" in result.stdout,
+        "the credential channel is named",
+        "build-time credential channel for PublicMetaDB" in result.stdout,
         result.stdout,
     )
 
-    print("== a build that dropped persistence fails")
-    result = run([s for s in CLEAN if s not in PERSISTENCE], "nostore")
+    print("== an image that dropped persistence fails")
+    result = run(CLEAN_MAP_LITERALS, [], "nostore")
     check("build without storage exits 1", result.returncode == 1, result.stdout + result.stderr)
     check(
         "the missing identity is named",
@@ -158,12 +177,95 @@ def main():
         result.stdout,
     )
 
-    print("== the allow-list keeps ordinary identifiers from matching")
-    result = run(CLEAN, "clean-again")
+    print("== resource names containing 'publicmetadb' are not a channel")
+    # The app has ~34 of these (settings_publicmetadb_connected_as, ...). A
+    # substring test would fail every real build.
+    resources = [
+        "settings_publicmetadb_connected_as",
+        "settings_publicmetadb_api_key_label",
+        "library_publicmetadb_title",
+        "tracking_source_publicmetadb",
+    ]
+    result = run(CLEAN_MAP_LITERALS, PERSISTENCE + resources, "resources")
     check(
-        "Authorization / RATE_LIMITED are not candidates",
-        "key_candidates=0" in result.stdout,
+        "real resource names do not fail the build",
+        result.returncode == 0,
+        result.stdout + result.stderr,
+    )
+
+    print("== ordinary long identifiers are not treated as keys")
+    result = run(
+        CLEAN_MAP_LITERALS, PERSISTENCE + ORDINARY, "ordinary",
+        extra_args=("--list-shape-candidates",),
+    )
+    check(
+        "a mangled-name-shaped literal does not fail the build",
+        result.returncode == 0,
+        result.stdout + result.stderr,
+    )
+    check(
+        "it is counted as an observation instead",
+        "key-shaped literal(s)" in result.stdout and "not evidence" in result.stdout,
         result.stdout,
+    )
+    check(
+        "the observation never echoes a literal",
+        "aB3xK9mQ2pL7vR4tY8nW1zC6" not in result.stdout
+        and "8f14e45fceea167a5a36dedd4bea2543" not in result.stdout,
+        result.stdout,
+    )
+
+    print("== persistence may live in any dex of the image, not only classes.dex")
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / "a.dex"
+        first.write_bytes(build_dex(CLEAN_MAP_LITERALS + ORDINARY))
+        second = Path(tmp) / "b.dex"
+        # Persistence ids only in the second dex, as a real split puts them in
+        # whichever dex holds the platform implementation.
+        second.write_bytes(build_dex(PERSISTENCE, include_enum=False))
+        apk = Path(tmp) / "split.apk"
+        import zipfile
+
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.write(first, "classes.dex")
+            archive.write(second, "classes2.dex")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), str(apk)],
+            capture_output=True,
+            text=True,
+        )
+    check(
+        "a split image passes",
+        result.returncode == 0,
+        result.stdout + result.stderr,
+    )
+    check(
+        "the split image is aggregated",
+        "2 dex (2 readable)" in result.stdout,
+        result.stdout,
+    )
+
+    print("== a split image that dropped persistence still fails")
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / "a.dex"
+        first.write_bytes(build_dex(CLEAN_MAP_LITERALS))
+        second = Path(tmp) / "b.dex"
+        second.write_bytes(build_dex(ORDINARY, include_enum=False))
+        apk = Path(tmp) / "split-nostore.apk"
+        import zipfile
+
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.write(first, "classes.dex")
+            archive.write(second, "classes2.dex")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), str(apk)],
+            capture_output=True,
+            text=True,
+        )
+    check(
+        "aggregation does not mask a real absence",
+        result.returncode == 1,
+        result.stdout + result.stderr,
     )
 
     if failures:

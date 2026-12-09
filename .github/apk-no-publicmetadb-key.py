@@ -3,26 +3,43 @@
 
 PublicMetaDB is the one integration with no build-time credential: the Bearer
 token a user pastes in Settings is the credential, and it lives in AES/GCM
-AndroidKeyStore storage per profile. That is exactly why it needs its own check.
-`.github/apk-credential-inspect.py` inspects the `IntegrationCredentialBuildConfig`
-map, and PublicMetaDB is absent from it by design -- so a clean report there says
-nothing about this provider. A key that leaked in here would be a key no rotation
-could reach: it would be identical in every install of the build.
+AndroidKeyStore storage per profile. `.github/apk-credential-inspect.py` inspects
+the `IntegrationCredentialBuildConfig` map, and PublicMetaDB is absent from that
+map by design -- so a clean report there says nothing about this provider.
 
-What is asserted
----------------
-  1. No string in any DEX matches a PublicMetaDB API-key shape, and
-  2. the storage ids the runtime reads (`nuvio_publicmetadb_auth`,
-     `com.nuvio.media.publicmetadb.credentials.v1`, ...) ARE present, because a
-     build that dropped persistence would silently forget every saved key.
+What this asserts, on the packaged APK
+-------------------------------------
+  1. No string in the APK is one of the names under which a PublicMetaDB key
+     could enter the build-time credential channel (`publicmetadb_api_key` and
+     the two obvious spellings). This is the real gate.
+     `composeApp/build.gradle.kts` generates that map from a fixed list of nine
+     `CredentialKey` storage ids and fails the build unless the emitted keys
+     equal them exactly, so a key can only be compiled in by adding an entry —
+     and it would have to be called one of these. Matching is exact rather than
+     substring because ~34 resource names contain "publicmetadb"
+     (`settings_publicmetadb_connected_as`), all harmless.
 
-(1) is worth stating precisely. A key is opaque and unknown at build time, so it
-is matched by shape -- 24+ chars of `[A-Za-z0-9_-]` containing a digit and a
-letter. That does flag identifiers such as `Authorization` headers or
-`RATE_LIMITED`; so the check reports the match *masked* (length, first and last
-char, and a shape label), never the string, and `--allow` suppresses known
-constant names. It cannot prove the absence of a key the user typed; it proves
-the build shipped no candidate literal, which is the part a build can control.
+     Checked against the whole string pool rather than the parsed map on
+     purpose: `apk-credential-inspect.py` recovers the map by looking for
+     *known* CredentialKey names, so a newly added PublicMetaDB entry is
+     invisible to it by construction.
+
+  2. The persistence identity the runtime reads back is present in *some* dex
+     (`nuvio_publicmetadb_auth`, `com.nuvio.media.publicmetadb.credentials.v1`),
+     as is the public base URL. A build that dropped storage would still accept
+     a key on the settings screen and then lose it, which looks identical to a
+     correct one until the user restarts.
+
+Why there is no "scan for a key-shaped string" gate
+--------------------------------------------------
+That was the first version of this script, and a real release APK refuted it: an
+R8-minified binary is full of 24-36 character mixed-alphabet literals -- mangled
+class names, hex digests, resource ids -- and they are indistinguishable from an
+opaque token by shape. It reported eight candidates in `classes.dex` of a
+shipping APK, none of them a key. A gate that fails on every build teaches
+people to ignore it. `--list-shape-candidates` still prints the count, counted
+across all dex files and masked, explicitly as an observation and not a verdict:
+the absence of a hardcoded key cannot be established by string shape alone.
 
 Usage:
     apk-no-publicmetadb-key.py app.apk [more.apk ...]
@@ -40,32 +57,30 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 INSPECTOR = HERE / "apk-credential-inspect.py"
 
-# Persistence identity the runtime depends on. If these vanish, saved keys are
-# unreachable even though the UI would still accept one.
+# Persistence identity the runtime depends on; present in whichever dex holds
+# PublicMetaDbPlatform.android.kt, so it is aggregated rather than required per dex.
 REQUIRED_STRINGS = (
     "nuvio_publicmetadb_auth",
     "com.nuvio.media.publicmetadb.credentials.v1",
 )
 
-# Base URL is public and must survive; a missing one means the provider shipped
-# without a backend.
+# Public and required: a build without it ships the provider without a backend.
 PUBLIC_URL = "https://publicmetadb.com"
 
-# A candidate key: long, opaque, and mixed. Deliberately narrower than "any
-# long string" so URLs, class names and sentence-shaped copy do not match.
-CANDIDATE = re.compile(r"^[A-Za-z0-9_-]{24,}$")
-
-ALLOWED_CONSTANTS = frozenset(
-    {
-        "PublicMetaDbApiClient",
-        "PublicMetaDbAuthStore",
-        "PublicMetaDbTracker",
-        "com.nuvio.media.publicmetadb",
-        "nuvio_publicmetadb_auth",
-        "X-RateLimit-Reset-After",
-        "settings_publicmetadb_",
-    }
+# Names under which a PublicMetaDB key would enter the build-time credential
+# channel. There is no such channel today: composeApp/build.gradle.kts generates
+# IntegrationCredentialBuildConfig from nine fixed CredentialKey storage ids and
+# fails the build unless the emitted keys equal them exactly. If someone adds a
+# PublicMetaDB entry, it can only appear under one of these names, so an exact
+# match is both complete and quiet -- unlike a "contains publicmetadb" test,
+# which every resource name (settings_publicmetadb_connected_as) would trip.
+FORBIDDEN_MAP_KEYS = (
+    "publicmetadb_api_key",
+    "publicmetadb_token",
+    "publicmetadb_key",
 )
+
+CANDIDATE = re.compile(r"^[A-Za-z0-9_-]{24,}$")
 
 
 def load_inspector():
@@ -77,16 +92,16 @@ def load_inspector():
     return module
 
 
-def shapes_like_a_key(text: str) -> bool:
-    if not CANDIDATE.match(text):
-        return False
-    if text in ALLOWED_CONSTANTS:
-        return False
-    if text.startswith(("http://", "https://", "com.", "android.")):
-        return False
-    has_digit = any(ch.isdigit() for ch in text)
-    has_alpha = any(ch.isalpha() for ch in text)
-    return has_digit and has_alpha
+def shape_candidates(strings: set[str]) -> list[str]:
+    out = []
+    for text in strings:
+        if not CANDIDATE.match(text):
+            continue
+        if text.startswith(("http://", "https://", "com.", "android.")):
+            continue
+        if any(ch.isdigit() for ch in text) and any(ch.isalpha() for ch in text):
+            out.append(text)
+    return out
 
 
 def masked(text: str) -> str:
@@ -94,28 +109,55 @@ def masked(text: str) -> str:
     return f"len={len(text)} first={text[0]!r} last={text[-1]!r}"
 
 
-def check_dex(module, name: str, data: bytes) -> list[str]:
-    failures = []
-    try:
-        strings = module.dex_strings(data)
-    except Exception as error:  # noqa: BLE001 - a bad dex must fail loudly, not crash
-        return [f"{name}: not a readable dex ({error})"]
+def check_image(module, sources: list[tuple[str, bytes]], list_candidates: bool) -> list[str]:
+    """Inspect every dex in one APK as a single image."""
+    failures: list[str] = []
+    pool: set[str] = set()
+    map_keys: list[str] = []
+    readable = 0
 
-    pool = set(strings)
+    for name, data in sources:
+        try:
+            pool.update(module.dex_strings(data))
+            _, _, literals = module.Dex(data).credential_map_literals()
+        except Exception as error:  # noqa: BLE001 - a bad dex must fail loudly, not crash
+            failures.append(f"{name}: not a readable dex ({error})")
+            continue
+        readable += 1
+        map_keys.extend(literals)
+
+    if readable == 0:
+        return failures + ["no readable dex in the image"]
+
+    # 1. No build-time credential channel for PublicMetaDB.
+    offenders = sorted(k for k in FORBIDDEN_MAP_KEYS if k in pool)
+    for key in offenders:
+        failures.append(
+            f"build-time credential channel for PublicMetaDB ({key!r}): a key "
+            "could be compiled into the APK instead of being entered at runtime"
+        )
+
+    # 2. The runtime can still read back what it saves.
     for required in REQUIRED_STRINGS:
         if required not in pool:
-            failures.append(f"{name}: missing persistence identity {required!r}")
+            failures.append(f"missing persistence identity {required!r}")
     if PUBLIC_URL not in pool:
-        failures.append(f"{name}: missing public base URL {PUBLIC_URL!r}")
-
-    candidates = sorted(text for text in pool if shapes_like_a_key(text))
-    for text in candidates:
-        failures.append(f"{name}: possible embedded API key ({masked(text)})")
+        failures.append(f"missing public base URL {PUBLIC_URL!r}")
 
     print(
-        f"{name}: strings={len(strings)} key_candidates={len(candidates)} "
+        f"{len(sources)} dex ({readable} readable): strings={len(pool)} "
+        f"credential_map_entries={len(map_keys)} "
+        f"publicmetadb_channel_keys={len(offenders)} "
         f"persistence_ids={'yes' if all(r in pool for r in REQUIRED_STRINGS) else 'no'}"
     )
+
+    if list_candidates:
+        candidates = shape_candidates(pool)
+        print(
+            f"  observation: {len(candidates)} key-shaped literal(s), e.g. "
+            + ", ".join(masked(c) for c in candidates[:5])
+            + " -- R8 mangling and digests look the same; not evidence."
+        )
     return failures
 
 
@@ -124,27 +166,34 @@ def main(argv: list[str]) -> int:
     parser.add_argument("apks", nargs="*", type=Path)
     parser.add_argument("--dex-file", type=Path)
     parser.add_argument("--notice", action="store_true")
+    parser.add_argument(
+        "--list-shape-candidates",
+        action="store_true",
+        help="print a masked count of key-shaped literals (observation only)",
+    )
     args = parser.parse_args(argv)
 
     module = load_inspector()
 
-    sources: list[tuple[str, bytes]] = []
+    images: list[tuple[str, list[tuple[str, bytes]]]] = []
     if args.dex_file:
-        sources.append((args.dex_file.name, args.dex_file.read_bytes()))
+        images.append((args.dex_file.name, [(args.dex_file.name, args.dex_file.read_bytes())]))
     for apk in args.apks:
-        sources.extend(module.iter_dex(apk))
-    if not sources:
+        images.append((apk.name, module.iter_dex(apk)))
+    if not images:
         print("::error::nothing to inspect", file=sys.stderr)
         return 1
 
     failures: list[str] = []
-    for name, data in sources:
-        failures.extend(check_dex(module, name, data))
+    for label, sources in images:
+        print(f"{label}:")
+        for failure in check_image(module, sources, args.list_shape_candidates):
+            failures.append(f"{label}: {failure}")
 
     for failure in failures:
         print(f"::error::{failure}")
     if args.notice and not failures:
-        print(f"::notice::no PublicMetaDB API key literal in {len(sources)} dex file(s)")
+        print(f"::notice::no build-time PublicMetaDB credential channel in {len(images)} apk(s)")
     return 1 if failures else 0
 
 
