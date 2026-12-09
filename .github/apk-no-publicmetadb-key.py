@@ -167,6 +167,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dex-file", type=Path)
     parser.add_argument("--notice", action="store_true")
     parser.add_argument(
+        "--print-ci-build",
+        action="store_true",
+        help=(
+            "print the CI build stamp compiled into the APK, so an installed "
+            "artifact can be matched to the run that produced it"
+        ),
+    )
+    parser.add_argument(
         "--list-shape-candidates",
         action="store_true",
         help="print a masked count of key-shaped literals (observation only)",
@@ -183,6 +191,24 @@ def main(argv: list[str]) -> int:
     if not images:
         print("::error::nothing to inspect", file=sys.stderr)
         return 1
+
+    if args.print_ci_build:
+        # The stamp is a CI-only identifier (short sha + run id), never a
+        # credential, so printing it is safe and is the point: it is what lets a
+        # device screenshot be matched to a run. Absence is reported, not failed
+        # -- release builds carry no stamp by design.
+        for label, sources in images:
+            found = set()
+            for name, data in sources:
+                try:
+                    found.update(
+                        text for text in module.dex_strings(data)
+                        if re.fullmatch(r"[0-9a-f]{7}-run\d+", text)
+                    )
+                except Exception:  # noqa: BLE001 - unreadable dex is reported elsewhere
+                    continue
+            stamp = ", ".join(sorted(found)) if found else "(none: not a stamped CI build)"
+            print(f"{label}: ci_build={stamp}")
 
     failures: list[str] = []
     for label, sources in images:

@@ -408,6 +408,21 @@ jobs:
           test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
           python3 .github/apk-no-publicmetadb-key.py --notice "${ARM64}"
 
+      # A CI APK and the published release both report 0.1.22 (122), so on a device
+      # they are indistinguishable -- and the full variant's updater auto-checks at
+      # startup. Print the stamp compiled into each APK so a screenshot of the About
+      # footer can be matched to the run that produced the installed binary.
+      - name: Report the CI build stamp compiled into each APK
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release \
+            -name '*.apk' | sort | while IFS= read -r apk; do
+            echo "--- $(basename "${apk}")"
+            python3 .github/apk-no-publicmetadb-key.py --print-ci-build "${apk}" \
+              | grep 'ci_build=' || echo "::error::no ci_build line for ${apk}"
+          done
+
       # The artifact ZIPs are not reachable from every environment, so keep the
       # ARM64 binary in the actions cache too; it lets the packaged APK be
       # inspected directly instead of trusting a build log.

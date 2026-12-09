@@ -787,10 +787,15 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
+    // providers.environmentVariable, not System.getenv: this build enables
+    // org.gradle.configuration-cache, and a raw getenv read at configuration time
+    // is captured once and then replayed from the cache -- so the stamp would
+    // silently go empty on later builds. The Provider stays a declared input.
     ciBuildStamp.set(
-        (System.getenv("STREAMBRIDGE_CI_BUILD") ?: "")
-            .trim()
-            .takeIf { it.isNotEmpty() } ?: providers.gradleProperty("streambridgeCiBuild").orNull.orEmpty(),
+        providers.environmentVariable("STREAMBRIDGE_CI_BUILD").orElse("")
+            .zip(providers.gradleProperty("streambridgeCiBuild").orElse("")) { fromEnv, fromProperty ->
+                fromEnv.trim().ifEmpty { fromProperty.trim() }
+            },
     )
     nuvioUpstreamRelease.set(nuvioUpstreamReleaseValue)
     nuvioUpstreamCommit.set(nuvioUpstreamCommitValue)
