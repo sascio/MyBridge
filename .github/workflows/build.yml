@@ -419,7 +419,7 @@ jobs:
           find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release \
             -name '*.apk' | sort | while IFS= read -r apk; do
             echo "--- $(basename "${apk}")"
-            python3 .github/apk-no-publicmetadb-key.py --print-ci-build "${apk}" \
+            python3 .github/apk-no-publicmetadb-key.py --notice --print-ci-build "${apk}" \
               | grep 'ci_build=' || echo "::error::no ci_build line for ${apk}"
           done
 

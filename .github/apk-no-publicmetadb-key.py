@@ -209,6 +209,11 @@ def main(argv: list[str]) -> int:
                     continue
             stamp = ", ".join(sorted(found)) if found else "(none: not a stamped CI build)"
             print(f"{label}: ci_build={stamp}")
+            # Annotations survive where logs may not (a log download needs the
+            # actions results blob store; the annotations API does not), so the
+            # identity of the built APK stays readable from the run itself.
+            if args.notice:
+                print(f"::notice::{label}: ci_build={stamp}")
 
     failures: list[str] = []
     for label, sources in images:
