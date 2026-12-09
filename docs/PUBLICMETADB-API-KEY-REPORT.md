@@ -1,6 +1,6 @@
 # PublicMetaDB API-key configuration — implementation report
 
-Branch `arena/44a0924a-mybridge`, commits `607f88c`, `182d6f9`, `48a6f36`.
+Branch `arena/44a0924a-mybridge`, commits `607f88c`, `182d6f9`, `48a6f36`, `b9659d8`.
 Status: implemented, built, and gated in CI. **Awaiting device-testing approval.**
 
 ## 1. Upstream source
@@ -134,8 +134,8 @@ string that could be a key" is not provable that way, and is not claimed.
 
 | | |
 |---|---|
-| Run | [48223760016](https://github.com/sascio/MyBridge/actions/runs/48223760016) — **success** |
-| Commit | `48a6f36` |
+| Run | [48225201956](https://github.com/sascio/MyBridge/actions/runs/48225201956) — **success** |
+| Commit | `b9659d8` (final; earlier green run `48223760016` on `48a6f36`) |
 | Android job | `Nuvio-core full Android APK` — success, all steps |
 | Kotlin tests | `:composeApp:check` passed; also passed on Kotlin/Native in run [48213145118](https://github.com/sascio/MyBridge/actions/runs/48213145118) |
 | Script tests | success |
@@ -144,10 +144,10 @@ Artifacts (all four ABI variants are packaged inside the release artifact):
 
 | Artifact | ID |
 |---|---|
-| `Stream-Bridge-CI-full-release-APK-not-production` | `16246612187` |
-| `Stream-Bridge-CI-full-debug-APK` | `16246811867` |
-| `Stream-Bridge-apk-identity-report` | `16245948781` |
-| `Stream-Bridge-unit-test-report` | `16247295730` |
+| `Stream-Bridge-CI-full-release-APK-not-production` | `16248286177` |
+| `Stream-Bridge-CI-full-debug-APK` | `16247472237` |
+| `Stream-Bridge-apk-identity-report` | `16247282584` |
+| `Stream-Bridge-unit-test-report` | `16247122899` |
 
 **Caveat, stated plainly:** this environment cannot reach the artifact or
 release-asset storage hosts, so I could not download the APKs to hash them or
