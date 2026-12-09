@@ -208,9 +208,15 @@ jobs:
           NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
           NUVIO_SUPABASE_FALLBACK_URL: ${{ secrets.NUVIO_SUPABASE_FALLBACK_URL }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # Stamped into About so an installed APK can be matched to this run.
+          # A CI APK and a published release share versionName/versionCode, so
+          # without this a test build cannot be told apart on the device.
         run: |
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
+          # Short sha keeps the About footer readable; the run id makes it unique.
+          export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
           ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
 
       # Fail before uploading anything if a credential leaked into the build tree.

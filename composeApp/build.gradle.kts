@@ -77,6 +77,17 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:Input
     abstract val appVersionCode: Property<Int>
 
+    /**
+     * Identifies a CI-built APK, for telling artifacts apart on a device.
+     *
+     * CI sets STREAMBRIDGE_CI_BUILD to `<commit>-run<id>`; nothing else sets it, so
+     * local and release builds generate an empty string and the About footer is
+     * unchanged. It does not affect versionName/versionCode on purpose: a test
+     * build must not look like a release, and must not require a version bump.
+     */
+    @get:Input
+    abstract val ciBuildStamp: Property<String>
+
     @get:Input
     abstract val supabaseUrl: Property<String>
 
@@ -499,6 +510,12 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |    const val VERSION_CODE = ${appVersionCode.get()}
                 |    const val NUVIO_UPSTREAM_RELEASE = "${nuvioUpstreamRelease.get()}"
                 |    const val NUVIO_UPSTREAM_COMMIT = "${nuvioUpstreamCommit.get()}"
+                |
+                |    /**
+                |     * Non-empty only for a CI build, e.g. "b9659d8-run48225201956".
+                |     * Shown in About so an installed APK can be matched to a run.
+                |     */
+                |    const val CI_BUILD = "${ciBuildStamp.get()}"
                 |}
                 """.trimMargin()
             )
@@ -770,6 +787,11 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
+    ciBuildStamp.set(
+        (System.getenv("STREAMBRIDGE_CI_BUILD") ?: "")
+            .trim()
+            .takeIf { it.isNotEmpty() } ?: providers.gradleProperty("streambridgeCiBuild").orNull.orEmpty(),
+    )
     nuvioUpstreamRelease.set(nuvioUpstreamReleaseValue)
     nuvioUpstreamCommit.set(nuvioUpstreamCommitValue)
     // Official Nuvio public client configuration. The publishable key is public

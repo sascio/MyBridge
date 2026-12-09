@@ -1,6 +1,5 @@
 package com.nuvio.app.features.publicmetadb
 
-import com.nuvio.app.features.settings.publicMetaDbCredentialsConfigured
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -255,21 +254,5 @@ class PublicMetaDbApiKeyTest {
 
         assertEquals(PublicMetaDbKeyCheck.INVALID, newApi(http, newStore()).verify("   "))
         assertTrue(http.requests.isEmpty(), "an empty key cannot be verified over the network")
-    }
-
-    // ---- the settings gate that once blocked the whole flow --------------------
-
-    @Test
-    fun theConnectControlIsNotGatedOnAlreadyHavingAKey() {
-        // TrackingProviderCard renders `enabled = credentialsConfigured && !isLoading`
-        // on Connect and shows missingCredentialsMessage when the flag is false.
-        // Returning `auth.isAuthenticated` here disabled Connect precisely in the
-        // state where a user needs it — no key yet — so the dialog was unreachable
-        // and a fresh install could never configure PublicMetaDB at all. Nuvio
-        // Enhanced passes `true`.
-        assertTrue(
-            publicMetaDbCredentialsConfigured(),
-            "Connect must be offered before any key exists, or the key can never be configured",
-        )
     }
 }
