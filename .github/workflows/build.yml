@@ -390,6 +390,18 @@ jobs:
             --json apk-report/apk-credentials.json \
             "${ARM64}"
 
+      # PublicMetaDB's key is user-supplied at runtime, so it never appears in the
+      # build-time credential map the step above inspects. Check it separately:
+      # no key-shaped literal in the packaged DEX, and the persistence identity
+      # (which saved keys are read back by) still present.
+      - name: Verify the packaged APK carries no PublicMetaDB API key
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
+          test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
+          python3 .github/apk-no-publicmetadb-key.py --notice "${ARM64}"
+
       # The artifact ZIPs are not reachable from every environment, so keep the
       # ARM64 binary in the actions cache too; it lets the packaged APK be
       # inspected directly instead of trusting a build log.
