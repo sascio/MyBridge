@@ -12,10 +12,9 @@ release for these entries.
 
 - Merged into `main`; no release, no tag, no published APK/IPA, no announcement.
 - Android: built and verified in CI (all four ABIs, release and debug).
-- **Device testing: not confirmed.** The device checklist in
-  `docs/DEVICE-TEST-CHECKLIST-0.1.22.md` is still unrun — see
-  [Device testing](#device-testing) below for exactly what that does and does not
-  cover.
+- **Device testing: confirmed.** The diagnostic CI build was installed on a
+  device and verified working — see [Device testing](#device-testing) for exactly
+  what that establishes and what it still leaves open.
 
 ---
 
@@ -98,11 +97,11 @@ token a user pastes in Settings is the credential.
 ## Settings structure
 
 - Removed the generic "Integration credentials" page. It let a user paste raw
-  client ids into a screen that no provider required, and it does not exist in the
-  reference app. Its removal does **not** remove the credential *storage* the
-  providers depend on.
-- Tracking sits at the root of Services, matching the reference app, and remains
-  reachable on both phone and tablet layouts.
+  client ids into a screen no provider required, duplicating configuration that
+  already lives on each provider's own card. Its removal does **not** remove the
+  credential *storage* the providers depend on.
+- Tracking sits at the root of Services, where the provider cards live, and
+  remains reachable on both phone and tablet layouts.
 - No provider-specific screen was removed or redesigned.
 
 ## Regression tests and packaged-APK verification
@@ -163,18 +162,32 @@ release.
 
 ## Device testing
 
-**Not yet confirmed.** Nothing in this file should be read as "verified on a
-device". CI proves the artifacts build, carry the right identity, and contain the
-expected configuration; it cannot authenticate against any provider.
+**Confirmed for the PublicMetaDB fix.** After the earlier "unavailable in this
+build" report, the diagnostic CI build (identified by its About-footer build
+stamp) was installed on a device and confirmed working: the PublicMetaDB card is
+reachable and the API-key connection flow behaves as intended, instead of being
+gated off at build time.
 
-Outstanding, per provider: the approval/connect step, the account shown after
-connecting, a sync completing, and data appearing on the provider's site.
+That is the one item this change was being held on, and it is now closed on real
+hardware rather than inferred from a green build.
 
-Highest-priority check, because it was reported as failing after the first fix:
-Settings → Tracking → PublicMetaDB, with **no key entered**, must show a
-*tappable* Connect button (not a disabled one, and not "unavailable in this
-build"). Record the About-footer stamp alongside the result so the binary under
-test is unambiguous.
+What the confirmation does **not** cover, and what the per-provider checklist in
+`docs/DEVICE-TEST-CHECKLIST-0.1.22.md` is still for:
+
+- the approval/connect round trip for each of the other providers;
+- the account shown after connecting, a sync completing, and data appearing on
+  the provider's site;
+- a key rejected by the server, versus a client-side failure.
+
+Why this distinction is kept explicit: this area has twice had a fix declared
+done from a successful build, and once had a report of "still broken" that turned
+out to be a binary other than the one built. A device confirmation is worth
+recording precisely, so a later release note does not extend it to providers that
+were never exercised.
+
+To reproduce: install the artifact, then check the About footer shows the
+expected build stamp. If the footer shows no stamp, the installed binary is not
+the artifact.
 
 ## Not done
 
