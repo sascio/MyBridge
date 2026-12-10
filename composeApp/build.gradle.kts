@@ -498,7 +498,8 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |    const val VERSION_NAME = "${appVersionName.get()}"
                 |    const val VERSION_CODE = ${appVersionCode.get()}
                 |    const val NUVIO_UPSTREAM_RELEASE = "${nuvioUpstreamRelease.get()}"
-                |    const val NUVIO_UPSTREAM_COMMIT = "${nuvioUpstreamCommit.get()}"                |}
+                |    const val NUVIO_UPSTREAM_COMMIT = "${nuvioUpstreamCommit.get()}"
+                |}
                 """.trimMargin()
             )
         }

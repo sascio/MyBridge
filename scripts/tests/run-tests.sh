@@ -238,6 +238,8 @@ section "Gradle Kotlin DSL safety"
 # `$ANDROID_HOME` inside a Kotlin string is an interpolation, not a shell
 # variable: it broke the 0.1.19 build with "Unresolved reference 'ANDROID_HOME'"
 # at script compilation time. Comments are fine; string literals are not.
+run "generated sources keep their trimMargin line breaks" \
+  python3 scripts/tests/trim-margin-integrity-test.py
 run "no Kotlin DSL string interpolates an unresolved bare NAME variable" \
   python3 - <<'PY'
 import pathlib, re
