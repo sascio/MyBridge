@@ -5,87 +5,69 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The "unavailable in this build" message is produced by exactly one branch in
- * [TrackingProviderCard]:
+ * The Connect control and the "unavailable in this build" message are two halves
+ * of one condition. Both live in [TrackingProviderCard], and both were once wrong
+ * for PublicMetaDB because its card derived the flag from "already connected" —
+ * so a profile with no key got a disabled button *and* an error telling it the
+ * provider was unavailable, making the API-key dialog unreachable.
  *
- *     if (!credentialsConfigured) { TrackingBrandMessage(text = missingCredentialsMessage, ...) }
+ * This test exercises the decision itself rather than the rendered card, which
+ * cannot be observed from a unit test.
  *
- * and that branch also disables the Connect button above it
- * (`enabled = credentialsConfigured && !isLoading`). So for PublicMetaDB the flag
- * cannot depend on anything: a profile with no key must be able to open the API-key
- * dialog, and `credentialsConfigured` is the only thing standing in the way.
- *
- * Why this test reads source text
- * ------------------------------
- * The flag is a composable argument with no other seam: it is evaluated inside a
- * @Composable and cannot be observed from a unit test any other way. An earlier
- * version of this coverage asserted only the *value* of
- * `publicMetaDbCredentialsConfigured()` — which would have stayed green even if the
- * card stopped calling it, or if a second `credentialsConfigured =` argument
- * appeared. Reading the call site is what actually pins the wiring, so that is what
- * this does.
- *
- * This is a guard against regression in the wiring, not a substitute for device
- * testing: it cannot prove which APK is installed.
+ * It deliberately does **not** read source files. An earlier version scraped
+ * `PublicMetaDbProviderCard.kt` with `java.io.File` to assert on its text; that
+ * compiles for the JVM but not for Kotlin/Native, so it broke the iOS simulator
+ * test job at link time, and it was a weak check regardless — it would pass on a
+ * card that never called the function it claimed to verify.
  */
 class PublicMetaDbConnectGateTest {
 
-    private val card: String = publicMetaDbProviderCardSource()
-
     @Test
-    fun theConnectGateIsNotConditionalOnHavingAKeyAlready() {
-        class Source(private val text: String) {
-            fun argumentsNamed(name: String): List<String> =
-                Regex("""\b${Regex.escape(name)}\s*=\s*([^,\n]+)""")
-                    .findAll(text)
-                    .map { it.groupValues[1].trim() }
-                    .toList()
-        }
-
-        val arguments = Source(card).argumentsNamed("credentialsConfigured")
-
+    fun aFreshProfileCanStillPressConnect() {
+        // A fresh install has no key: credentialsConfigured is what PublicMetaDB
+        // passes (true, unconditionally) and nothing is loading yet.
         assertTrue(
-            arguments.isNotEmpty(),
-            "the card must pass credentialsConfigured; found none in the call to TrackingProviderCard",
-        )
-
-        // `auth.isAuthenticated` was the bug: true only *after* a key is stored, so
-        // the missing-key state disabled Connect and showed the error instead of
-        // opening the dialog.
-        arguments.forEach { value ->
-            assertFalse(
-                value.contains("isAuthenticated"),
-                "credentialsConfigured must not be derived from an existing session; got `$value`",
-            )
-        }
-    }
-
-    @Test
-    fun theConnectGateEvaluatesToTrueWithNoKey() {
-        assertTrue(
-            publicMetaDbCredentialsConfigured(),
-            "a fresh profile has no key, so this is exactly the state the Connect button must work in",
+            trackingConnectEnabled(credentialsConfigured = publicMetaDbCredentialsConfigured(), isLoading = false),
+            "with no key entered, Connect must be tappable or the dialog can never open",
         )
     }
 
     @Test
-    fun theMessageTextIsTheOneUsersSee() {
-        // Names the exact branch that renders it, so a future reader can find it
-        // from the test and so a silent rename of the string is caught here.
-        assertTrue(
-            card.contains("settings_publicmetadb_missing_credentials"),
-            "the card supplies settings_publicmetadb_missing_credentials as missingCredentialsMessage",
+    fun connectIsDisabledOnlyWhileBusy() {
+        assertFalse(
+            trackingConnectEnabled(credentialsConfigured = true, isLoading = true),
+            "a verification in flight must not allow a second one",
         )
     }
 
-    private fun publicMetaDbProviderCardSource(): String {
-        val relative = "src/commonMain/kotlin/com/nuvio/app/features/settings/PublicMetaDbProviderCard.kt"
-        val candidates = listOf(
-            java.io.File(relative),
-            java.io.File("composeApp/$relative"),
+    @Test
+    fun aCardWithoutBuildCredentialsExplainsItselfAndStaysDisabled() {
+        // This is the state PublicMetaDB must never be in: it has no build-time
+        // credential, so the flag is constant true and this branch is unreachable.
+        assertTrue(trackingShouldExplainMissingCredentials(credentialsConfigured = false))
+        assertFalse(trackingConnectEnabled(credentialsConfigured = false, isLoading = false))
+    }
+
+    @Test
+    fun aConfiguredCardDoesNotClaimToBeUnavailable() {
+        assertFalse(
+            trackingShouldExplainMissingCredentials(credentialsConfigured = true),
+            "showing 'unavailable in this build' while Connect works would be a lie",
         )
-        val file = candidates.firstOrNull { it.isFile }
-            ?: error("PublicMetaDbProviderCard.kt not found from ${java.io.File(".").absolutePath}")
-        return file.readText()
+    }
+
+    @Test
+    fun publicMetaDbNeverReportsItselfAsUnconfigured() {
+        val configured = publicMetaDbCredentialsConfigured()
+
+        assertTrue(
+            configured,
+            "PublicMetaDB takes a user-entered key, so it is never 'missing a build credential'",
+        )
+
+        // The regression, stated end to end: with the flag true, the card is both
+        // usable and silent about being unavailable.
+        assertTrue(trackingConnectEnabled(configured, isLoading = false))
+        assertFalse(trackingShouldExplainMissingCredentials(configured))
     }
 }
