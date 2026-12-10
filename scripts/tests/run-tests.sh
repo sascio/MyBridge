@@ -122,6 +122,11 @@ fi
 
 section "Release workflows"
 run_with_yaml "production tracking credential gates and optional Trakt" python3 scripts/tests/release-tracking-test.py
+run_with_yaml "tracking credentials are decoded into the Android build" python3 scripts/tests/tracking-credential-injection-test.py
+run "APK identity, version and checksums are read from the APK" python3 scripts/tests/apk-identity-report-test.py
+run "the packaged APK is inspected for credential key shapes" python3 scripts/tests/apk-credential-inspect-test.py
+run "the packaged APK carries no PublicMetaDB API key" python3 scripts/tests/apk-no-publicmetadb-key-test.py
+run "the unreleased changelog is intact and honest" python3 scripts/tests/unreleased-changelog-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py
 run "iOS production signing and provisioning" python3 scripts/tests/ios-signing-test.py
 run "Unsigned iOS release verification" python3 scripts/tests/unsigned-ipa-test.py
@@ -183,7 +188,13 @@ assert 'STREAMBRIDGE_IOS_SIGNING: "0"' in workflow
 assert 'STREAMBRIDGE_IOS_SIGNING: "1"' not in workflow
 assert "inputs.include_ios" not in workflow
 assert "inputs.require_tracking_credentials" not in workflow
-assert 'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID' in workflow
+# Trakt signs in with PKCE and needs only the client id. The required-property
+# lists must NOT contain TRAKT_CLIENT_SECRET: doing so reported a healthy build as
+# missing a credential and invited users to compile a real secret into the APK.
+# The secret may still be *reported* as optional, so this checks the required lists
+# rather than the bare string.
+assert 'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET' not in workflow
+assert 'for property_name in TRAKT_CLIENT_ID SIMKL_CLIENT_ID MDBLIST_CLIENT_ID' in workflow
 assert 'report_populated MDBLIST "$mdblist" BUILD_CLIENT_ID || tracking_missing=1' in workflow
 assert 'report_populated SIMKL "$simkl" BUILD_CLIENT_ID || tracking_missing=1' in workflow
 PYTEST

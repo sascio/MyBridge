@@ -77,6 +77,17 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:Input
     abstract val appVersionCode: Property<Int>
 
+    /**
+     * Identifies a CI-built APK, for telling artifacts apart on a device.
+     *
+     * CI sets STREAMBRIDGE_CI_BUILD to `<commit>-run<id>`; nothing else sets it, so
+     * local and release builds generate an empty string and the About footer is
+     * unchanged. It does not affect versionName/versionCode on purpose: a test
+     * build must not look like a release, and must not require a version bump.
+     */
+    @get:Input
+    abstract val ciBuildStamp: Property<String>
+
     @get:Input
     abstract val supabaseUrl: Property<String>
 
@@ -421,6 +432,16 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
         // on-device Test button writes it out so the running app can prove which
         // values the build actually carries. Only the value the build already
         // compiled in is exported; nothing is invented.
+        // Keys here MUST be `CredentialKey.storageId` values (lower_snake), because
+        // IntegrationCredentials.registerBuildConfig() reads
+        // `IntegrationCredentialBuildConfig.values[key.storageId]` and nothing else.
+        //
+        // This list previously used the UPPER_SNAKE build names
+        // ("TRAKT_CLIENT_ID"), so every lookup missed: values were compiled in,
+        // verified present, and then never read. The app reported Trakt, Simkl and
+        // MDBList as unconfigured in the build while the ids sat unused in the same
+        // class. The first column is the property read from local.properties
+        // (unchanged); the emitted key is its storage id.
         val credentialEntries = listOf(
             "TRAKT_CLIENT_ID" to traktClientId.get(),
             "TRAKT_CLIENT_SECRET" to traktClientSecret.get(),
@@ -431,7 +452,26 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             "ANILIST_CLIENT_ID" to anilistClientId.get(),
             "WETRAKR_CLIENT_ID" to wetrakrClientId.get(),
             "WETRAKR_API_KEY" to wetrakrApiKey.get(),
+        ).map { (propertyName, value) -> propertyName.lowercase() to value }
+
+        // Fail generation rather than ship a map nothing can read. These are the
+        // storage ids IntegrationCredentials looks up; a rename on either side is a
+        // build error here instead of a silent "unconfigured" on a device.
+        val expectedCredentialKeys = setOf(
+            "trakt_client_id",
+            "trakt_client_secret",
+            "trakt_redirect_uri",
+            "simkl_client_id",
+            "mdblist_client_id",
+            "mdblist_api_key",
+            "anilist_client_id",
+            "wetrakr_client_id",
+            "wetrakr_api_key",
         )
+        check(credentialEntries.map { it.first }.toSet() == expectedCredentialKeys) {
+            "generated credential keys must match CredentialKey.storageId exactly; got " +
+                credentialEntries.map { it.first }.toSet()
+        }
         outDir.resolve("com/nuvio/app/core/build").apply {
             mkdirs()
             resolve("IntegrationCredentialBuildConfig.kt").writeText(
@@ -470,6 +510,12 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |    const val VERSION_CODE = ${appVersionCode.get()}
                 |    const val NUVIO_UPSTREAM_RELEASE = "${nuvioUpstreamRelease.get()}"
                 |    const val NUVIO_UPSTREAM_COMMIT = "${nuvioUpstreamCommit.get()}"
+                |
+                |    /**
+                |     * Non-empty only for a CI build, e.g. "b9659d8-run48225201956".
+                |     * Shown in About so an installed APK can be matched to a run.
+                |     */
+                |    const val CI_BUILD = "${ciBuildStamp.get()}"
                 |}
                 """.trimMargin()
             )
@@ -741,6 +787,20 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
+    // System.getenv, deliberately. Switching to providers.environmentVariable here
+    // stalled `assembleFullRelease` for over two hours (run 48238429100) after
+    // related runs had finished in 5-30 minutes, while the env-reading version in
+    // 620e22e built normally (probe run 48253744970, 21 minutes). A build that
+    // never finishes is worse than a stamp that could go stale after a config-cache
+    // hit, and the value is verified to be present in the packaged APK by the
+    // "Report the CI build stamp compiled into each APK" step, so a stale stamp
+    // fails visibly rather than silently.
+    ciBuildStamp.set(
+        (System.getenv("STREAMBRIDGE_CI_BUILD") ?: "")
+            .trim()
+            .takeIf { it.isNotEmpty() }
+            ?: providers.gradleProperty("streambridgeCiBuild").orNull.orEmpty(),
+    )
     nuvioUpstreamRelease.set(nuvioUpstreamReleaseValue)
     nuvioUpstreamCommit.set(nuvioUpstreamCommitValue)
     // Official Nuvio public client configuration. The publishable key is public

@@ -1337,7 +1337,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="settings_trakt_features">תכונות</string>
     <string name="settings_trakt_finish_sign_in">השלמת אישור החיבור</string>
     <string name="settings_trakt_intro_description">סנכרון רשימת הצפייה, ההתקדמות, המשך הצפייה, הסקרובלינג והרשימות האישיות עם Trakt.</string>
-    <string name="settings_trakt_missing_credentials">חסר TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET ב-local.properties.</string>
+    <string name="settings_trakt_missing_credentials">חסר TRAKT_CLIENT_ID ב-local.properties.</string>
     <string name="settings_trakt_open_login">פתיחת התחברות ל-Trakt</string>
     <string name="settings_trakt_save_actions_description">סנכרון רשימת הצפייה, ההתקדמות, המשך הצפייה, הסקרובלינג והרשימות האישיות עם Trakt.</string>
     <string name="settings_trakt_sign_in_description">סנכרון רשימת הצפייה, ההתקדמות, המשך הצפייה, הסקרובלינג והרשימות האישיות עם Trakt.</string>

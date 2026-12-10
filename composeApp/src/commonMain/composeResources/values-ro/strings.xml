@@ -1053,7 +1053,7 @@
     <string name="settings_trakt_features">CARACTERISTICI</string>
     <string name="settings_trakt_finish_sign_in">Finalizează autentificarea Trakt în browser</string>
     <string name="settings_trakt_intro_description">Sincronizează-ți lista de urmărire, progresul, istoricul, scrobble-urile și listele personale cu Trakt.</string>
-    <string name="settings_trakt_missing_credentials">Lipsesc credențialele Trakt în local.properties (TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET).</string>
+    <string name="settings_trakt_missing_credentials">Lipsesc credențialele Trakt în local.properties (TRAKT_CLIENT_ID).</string>
     <string name="settings_trakt_open_login">Deschide autentificarea Trakt</string>
     <string name="settings_trakt_save_actions_description">Acțiunile tale de salvare pot viza acum lista de urmărire Trakt (watchlist) și listele personale.</string>
     <string name="settings_trakt_sign_in_description">Autentifică-te cu Trakt pentru a activa salvarea bazată pe liste și modul de bibliotecă Trakt.</string>

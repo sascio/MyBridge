@@ -144,6 +144,24 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check pillow
           python3 scripts/optimize-app-assets.py --check
 
+      # Decode the tracking credentials before any Gradle task runs.
+      #
+      # Without this the build job never created local.properties, so
+      # TraktConfig/SimklConfig/MdbListConfig compiled as empty strings and a
+      # perfectly green CI APK reported "Trakt is not configured", "Missing
+      # SIMKL_CLIENT_ID" and "MDBList connection is unavailable in this build" on
+      # device. The release workflow already did this; the Android build did not.
+      #
+      # Values are never printed: the script emits property NAMES and present
+      # booleans only. A missing secret fails the job here rather than shipping a
+      # silently misconfigured APK.
+      - name: Decode tracking credentials into local.properties
+        env:
+          NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/materialize-tracking-properties.sh
+
       - name: Run unit tests
         env:
           NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
@@ -190,10 +208,41 @@ jobs:
           NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
           NUVIO_SUPABASE_FALLBACK_URL: ${{ secrets.NUVIO_SUPABASE_FALLBACK_URL }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # Stamped into About so an installed APK can be matched to this run.
+          # A CI APK and a published release share versionName/versionCode, so
+          # without this a test build cannot be told apart on the device.
         run: |
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
+          # Short sha keeps the About footer readable; the run id makes it unique.
+          export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
           ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
+
+      # Fail before uploading anything if a credential leaked into the build tree.
+      # local.properties is gitignored and no artifact step uploads the repo root,
+      # so this is defence in depth: if the file is ever seen outside the checkout
+      # it is a hard error, not a warning.
+      - name: Ensure no credential file escapes into build output
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          leaked=$(git status --porcelain --untracked-files=all | grep -E 'local\.properties' || true)
+          if [ -n "${leaked}" ]; then
+            echo "::error::local.properties is untracked but visible to git status, so it could be committed. It is gitignored; check that .gitignore still lists it."
+            exit 1
+          fi
+          echo "local.properties is not tracked and is not reported by git."
+
+      # The decode step proves the properties file was right; this proves Gradle
+      # turned it into the generated Kotlin config. Without it a build can pass the
+      # first check and still ship empty client ids (wrong property name, broken
+      # runtimeLocalPropertyValue wiring, stale configuration cache).
+      - name: Verify tracking credentials reached the generated build config
+        if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/verify-tracking-propagation.sh
 
       - name: Run Android lint (full release)
         if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
@@ -249,9 +298,16 @@ jobs:
           # that passes vacuously and silently voids the no-DEX guarantee.
           python3 .github/verify-cloudstream-apk.py --apk "$APK" --expect-no-runtime
 
+      # Per-library native sizes are published to the job summary and the check
+      # annotations, not only the log, because a missing packaging rule shows up
+      # as one oversized .so long before anyone reads a build log.
       - name: APK size report
         if: ${{ !cancelled() && steps.assemble_full.outcome == 'success' }}
-        run: python3 .github/apk-size-report.py --notice androidApp/build/outputs/apk/full/release
+        run: |
+          set -euo pipefail
+          python3 .github/apk-size-report.py --notice \
+            --emit-json "${RUNNER_TEMP}/apk-size.json" \
+            androidApp/build/outputs/apk/full/release
 
       - name: Record that CI release APKs are not production
         if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
@@ -272,6 +328,118 @@ jobs:
           Production drafts: .github/workflows/release-draft.yml
           See docs/SIGNING.md
           EOF
+
+      # What a tester installs must be described by the file, not by the Gradle
+      # config that was supposed to produce it. This reads package id, version
+      # code/name and signing identity out of the built APKs and publishes each
+      # SHA-256 for verification after download.
+      - name: Report APK identity and checksums
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk-report
+          AAPT2="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 -type f | sort | tail -1)"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort | tail -1)"
+          APKS=()
+          while IFS= read -r apk; do APKS+=("$apk"); done < <(
+            find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release -name '*.apk' | sort
+          )
+          python3 .github/apk-identity-report.py \
+            --notice \
+            --aapt2 "${AAPT2}" \
+            --apksigner "${APKSIGNER}" \
+            --version-file streambridge.version.properties \
+            --expect-package com.streambridge.app \
+            --emit-json apk-report/apk-identity.json \
+            "${APKS[@]}"
+          {
+            echo "### Installable APKs in this run"
+            echo
+            echo "Read from the APK files themselves; values never come from the Gradle config."
+            echo
+            echo "| APK | ABI | Size (MiB) | Signed | SHA-256 |"
+            echo "| --- | --- | --- | --- | --- |"
+            python3 - <<'PYREPORT'
+          import json
+          with open("apk-report/apk-identity.json", encoding="utf-8") as handle:
+              report = json.load(handle)
+          for apk in report["apks"]:
+              size = int(apk["size_bytes"]) / (1024 * 1024)
+              print(f"| `{apk['file']}` | {apk.get('abis', '?')} | {size:.1f} | "
+                    f"{apk.get('signing', '?')} | `{apk['sha256']}` |")
+          PYREPORT
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      # The gate above reads the *generated Kotlin*, which is an input to the
+      # build, not its output. A key-name mismatch between the generator and the
+      # resolver compiles cleanly, passes that gate, and still ships an app that
+      # reports every provider as unconfigured -- which is exactly what happened
+      # on 0.1.22. This inspects the packaged APK's DEX string table instead, and
+      # reports presence only: no value is ever printed.
+      - name: Verify credentials resolve inside the packaged APK
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk-report
+          ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
+          test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
+          # --require-resolvable fails when the map is compiled in under keys the
+          # runtime cannot read; --require fails when a provider's id is absent
+          # outright. AniList and WeTrakr are deliberately not required: both ship
+          # a built-in public client id, so a build without an override is valid.
+          python3 .github/apk-credential-inspect.py \
+            --notice \
+            --require-resolvable \
+            --require trakt_client_id \
+            --require simkl_client_id \
+            --require mdblist_client_id \
+            --json apk-report/apk-credentials.json \
+            "${ARM64}"
+
+      # PublicMetaDB's key is user-supplied at runtime, so it never appears in the
+      # build-time credential map the step above inspects. Check it separately:
+      # no key-shaped literal in the packaged DEX, and the persistence identity
+      # (which saved keys are read back by) still present.
+      - name: Verify the packaged APK carries no PublicMetaDB API key
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
+          test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
+          python3 .github/apk-no-publicmetadb-key.py --notice "${ARM64}"
+
+      # A CI APK and the published release both report 0.1.22 (122), so on a device
+      # they are indistinguishable -- and the full variant's updater auto-checks at
+      # startup. Print the stamp compiled into each APK so a screenshot of the About
+      # footer can be matched to the run that produced the installed binary.
+      - name: Report the CI build stamp compiled into each APK
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release \
+            -name '*.apk' | sort | while IFS= read -r apk; do
+            echo "--- $(basename "${apk}")"
+            python3 .github/apk-no-publicmetadb-key.py --notice --print-ci-build "${apk}" \
+              | grep 'ci_build=' || echo "::error::no ci_build line for ${apk}"
+          done
+
+      # The artifact ZIPs are not reachable from every environment, so keep the
+      # ARM64 binary in the actions cache too; it lets the packaged APK be
+      # inspected directly instead of trusting a build log.
+      - name: Cache the ARM64 release APK for inspection
+        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: androidApp/build/outputs/apk/full/release/*arm64-v8a*.apk
+          key: apk-arm64-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Upload APK identity report
+        if: ${{ !cancelled() && env.CI_VERIFICATION_ONLY != 'true' && steps.verify_full_apk.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stream-Bridge-apk-identity-report
+          path: apk-report/
+          if-no-files-found: error
 
       - name: Upload full debug APK
         if: ${{ !cancelled() && env.CI_VERIFICATION_ONLY != 'true' && steps.verify_full_apk.outcome == 'success' }}
@@ -534,17 +702,17 @@ jobs:
           # masquerade as a configured credential. TRAKT_REDIRECT_URI is deliberately
           # excluded because it has a public, non-secret default (the app's own
           # callback scheme), so it is never blank in any build.
-          if grep -Eq '"(TRAKT_(CLIENT_ID|CLIENT_SECRET)|SIMKL_CLIENT_ID|MDBLIST_(CLIENT_ID|API_KEY)|ANILIST_CLIENT_ID|WETRAKR_(CLIENT_ID|API_KEY))" to "[^"]+"' \
+          if grep -Eq '"(trakt_(client_id|client_secret)|simkl_client_id|mdblist_(client_id|api_key)|anilist_client_id|wetrakr_(client_id|api_key))" to "[^"]+"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
             echo "::error::A developer credential is populated without any local.properties"
-            grep -Eo '"[A-Z_]+" to "[^"]+"' \
+            grep -Eo '"[a-z_]+" to "[^"]+"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt" | sed 's/ to .*/ is populated/' || true
             failed=1
           fi
 
           # The redirect URI keeps its public default; guessing it from a user's
           # device would only produce a callback the app cannot service.
-          if ! grep -qF '"TRAKT_REDIRECT_URI" to "nuvio://auth/trakt"' \
+          if ! grep -qF '"trakt_redirect_uri" to "nuvio://auth/trakt"' \
               "$generated/com/nuvio/app/core/build/IntegrationCredentialBuildConfig.kt"; then
             echo "::error::TRAKT_REDIRECT_URI lost its default callback URI"
             failed=1

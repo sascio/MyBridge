@@ -9,7 +9,6 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
@@ -306,18 +305,6 @@ internal enum class SettingsPage(
         category = SettingsCategory.Services,
         parentPage = Root,
     ),
-
-    /**
-     * Developer credentials for every credential-managed integration: which
-     * values this build carries, which the user saved on this device, and an
-     * explicit connection test. Separate from Tracking, which handles signing a
-     * user account in.
-     */
-    IntegrationCredentials(
-        titleRes = Res.string.compose_settings_page_integration_credentials,
-        category = SettingsCategory.Services,
-        parentPage = Integrations,
-    ),
 }
 
 internal val SettingsPage.opensInlineOnTablet: Boolean
@@ -365,7 +352,6 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.MdbListRatings -> Icons.Default.Link
         SettingsPage.Debrid -> Icons.Default.Link
         SettingsPage.TraktAuthentication -> Icons.Default.Sync
-        SettingsPage.IntegrationCredentials -> Icons.Default.VpnKey
         SettingsPage.PlaybackPlayer -> Icons.Default.SmartDisplay
         SettingsPage.PlaybackStreamSelection -> Icons.AutoMirrored.Filled.PlaylistPlay
         SettingsPage.PlaybackUpNext -> Icons.Default.QueuePlayNext

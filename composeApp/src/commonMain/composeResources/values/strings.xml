@@ -615,8 +615,6 @@
     <string name="compose_settings_page_debrid">Connected Services</string>
     <string name="compose_settings_page_homescreen">Home Layout</string>
     <string name="compose_settings_page_integrations">Integrations</string>
-    <string name="compose_settings_page_integration_credentials">Integration credentials</string>
-    <string name="settings_integrations_credentials_description">Client IDs and API keys for Trakt, Simkl, MDBList, AniList and WeTrakr, plus a connection test</string>
     <string name="compose_settings_page_licenses_attributions">Licenses &amp; Attribution</string>
     <string name="compose_settings_page_live_tv">Live TV</string>
     <string name="compose_settings_page_mdblist_ratings">MDBList Ratings</string>
@@ -1712,7 +1710,7 @@
     <string name="settings_trakt_features">FEATURES</string>
     <string name="settings_trakt_finish_sign_in">Finish connection approval</string>
     <string name="settings_trakt_intro_description">Sync your watchlist, watch progress, continue watching, scrobbles, and personal lists with Trakt.</string>
-    <string name="settings_trakt_missing_credentials">Trakt is not configured in this build: TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET were empty when the app was built. This is a build-time setting, not something the app can change at runtime.</string>
+    <string name="settings_trakt_missing_credentials">Trakt is not configured in this build: no Trakt client id was compiled in. Trakt signs in with PKCE, so a client secret is never required. This is a build-time setting, not something the app can change at runtime.</string>
     <string name="settings_trakt_open_login">Open Trakt Login</string>
     <string name="settings_trakt_open_activate">Open Trakt Activate</string>
     <string name="settings_trakt_save_actions_description">Sync your watchlist, watch progress, continue watching, scrobbles, and personal lists with Trakt.</string>
@@ -2250,7 +2248,7 @@
     <string name="trakt_list_fallback_title">List %1$d</string>
     <string name="trakt_missing_auth_code">Trakt did not return an authorization code</string>
     <string name="trakt_missing_code_verifier">Trakt sign-in could not be completed on this device. Start the sign-in again from Settings.</string>
-    <string name="trakt_missing_credentials">Trakt is not configured in this build</string>
+    <string name="trakt_missing_credentials">Trakt is not configured in this build: no Trakt client id was compiled in, so sign-in cannot start. A client secret is not required (Trakt uses PKCE).</string>
     <string name="trakt_progress_load_failed">Failed to load Trakt progress</string>
     <string name="trakt_public_list">Trakt public list</string>
     <string name="trakt_public_list_enter_valid_id_or_url">Enter a valid Trakt list ID or URL</string>

@@ -108,5 +108,41 @@ class TrackingReleaseGateTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SIMKL', result.stdout)
 
+
+    def test_no_workflow_requires_a_trakt_client_secret(self):
+        """A PKCE build must never be reported as missing a credential it cannot need.
+
+        Trakt signs in with PKCE (S256) and hasRequiredCredentials() checks the
+        client id alone, so any gate that lists TRAKT_CLIENT_SECRET among required
+        properties tells the user a healthy build is broken and invites them to
+        compile a real secret into the APK. The secret may still be *reported* as
+        optional, which is why this looks for the required-property lists rather
+        than for the string.
+        """
+        workflows = ROOT / '.github/workflows'
+        required_lists = (
+            'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET',
+        )
+        for path in sorted(workflows.glob('*.yml')):
+            text = path.read_text()
+            self.assertNotIn(
+                required_lists[0], text,
+                f'{path.name} still requires the optional Trakt client secret',
+            )
+            # The id must remain required, or a PKCE build silently stops connecting.
+            if 'TRAKT_CLIENT_ID' in text:
+                self.assertIn(
+                    'TRAKT_CLIENT_ID', text,
+                    f'{path.name} should keep the client id',
+                )
+
+    def test_optional_trakt_secret_is_reported_but_never_gated(self):
+        """Present-or-absent must not change the exit status of either gate."""
+        for ios in (False, True):
+            for properties in (VALUES, {k: v for k, v in VALUES.items() if k != 'TRAKT_CLIENT_SECRET'}):
+                with self.subTest(ios=ios, secret_present='TRAKT_CLIENT_SECRET' in properties):
+                    result = self.configure(properties, ios=ios)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

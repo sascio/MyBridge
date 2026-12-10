@@ -17,40 +17,39 @@ import kotlin.test.assertTrue
  */
 class IntegrationCredentialsBuildMappingTest {
 
-    /** Every key the build generator emits. Kept in sync with composeApp/build.gradle.kts. */
+    /**
+     * Every key the build generator emits: `CredentialKey.storageId` values.
+     *
+     * It used to be the UPPER_SNAKE build names, with a note claiming the app
+     * performed a "documented lowercase() mapping". No production code did: the
+     * resolver reads `values[key.storageId]`, so the whole map was unreadable. The
+     * lowercase() applied here was the reason these tests still passed.
+     * [GeneratedBuildConfigResolutionTest] now pins the real contract.
+     */
     private val generatedKeys = setOf(
-        "TRAKT_CLIENT_ID",
-        "TRAKT_CLIENT_SECRET",
-        "TRAKT_REDIRECT_URI",
-        "SIMKL_CLIENT_ID",
-        "MDBLIST_CLIENT_ID",
-        "MDBLIST_API_KEY",
-        "ANILIST_CLIENT_ID",
-        "WETRAKR_CLIENT_ID",
-        "WETRAKR_API_KEY",
+        "trakt_client_id",
+        "trakt_client_secret",
+        "trakt_redirect_uri",
+        "simkl_client_id",
+        "mdblist_client_id",
+        "mdblist_api_key",
+        "anilist_client_id",
+        "wetrakr_client_id",
+        "wetrakr_api_key",
     )
 
     /**
-     * The generated map is keyed by `UPPER_SNAKE` build names
-     * (`TRAKT_CLIENT_ID`), while the runtime resolver and storage use the
-     * `lower_snake` storage ids (`trakt_client_id`). `generateRuntimeConfigs` emits
-     * the build form verbatim, so the correspondence is the documented
-     * lowercase() mapping. Asserting it explicitly is what catches a rename on
-     * either side: a generated key with no `CredentialKey` would be dead
-     * configuration, and a credential with no generated key would silently always
-     * be MISSING.
+     * Credentials with a public, non-secret default, so they are never blank even in
+     * a build that configured nothing. Named in storage-id form like every other key
+     * here.
      */
-    private val generatedStorageIds = generatedKeys.map { it.lowercase() }.toSet()
-
-    /**
-     * Credentials with a public, non-secret default, so they are never blank even
-     * in a build that configured nothing. The generated map is keyed by the build
-     * name, so the default is named in that form.
-     */
-    private val defaultedBuildKeys = setOf("TRAKT_REDIRECT_URI")
+    private val defaultedBuildKeys = setOf("trakt_redirect_uri")
 
     /** The same keys as storage ids, for assertions over [CredentialKey]. */
-    private val defaultedStorageIds = defaultedBuildKeys.map { it.lowercase() }.toSet()
+    private val defaultedStorageIds = defaultedBuildKeys
+
+    /** Every generated key is already a storage id; kept as a named alias. */
+    private val generatedStorageIds = generatedKeys
 
     @Test
     fun theGeneratorEmitsExactlyTheKeysTheResolverReads() {
@@ -93,6 +92,37 @@ class IntegrationCredentialsBuildMappingTest {
             assertFalse(resolved.isPresent, "${key.storageId} must not resolve without configuration")
             assertEquals(CredentialSource.MISSING, resolved.source)
         }
+    }
+
+    @Test
+    fun theCiBuildCarriesTheThreeTrackingClientIds() {
+        // The Android build job decodes NUVIO_LOCAL_PROPERTIES_BASE64 into
+        // local.properties before running tests, so this JVM run is the first place
+        // that can prove the credentials actually reached the build. Without it the
+        // app shipped showing "Trakt is not configured" while CI stayed green.
+        //
+        // Only NAMES are asserted; no value is read, compared or printed. A source
+        // build with no local.properties legitimately has none, so the check is
+        // skipped there rather than failed.
+        val configured = IntegrationCredentialBuildConfig.configuredNames
+        if (configured.isEmpty()) {
+            // Nothing was injected at all: an unconfigured developer build.
+            return
+        }
+        setOf("trakt_client_id", "simkl_client_id", "mdblist_client_id").forEach { name ->
+            assertTrue(
+                name in configured,
+                "$name was not compiled into this build, so the app will report it as " +
+                    "unconfigured on device. Check that the credential decode step ran " +
+                    "before the tests and that the properties file defines it.",
+            )
+        }
+        // PKCE: a client id is the whole credential, so a secret must never be required.
+        // It is fine for one to be absent, and this must not assert either way.
+
+        // AniList and WeTrakr are optional: both ship a built-in public client id, so
+        // a build without them is still usable. They are never asserted as required.
+        // Names only, as above; no value is read or printed.
     }
 
     @Test
