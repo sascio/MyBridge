@@ -159,19 +159,6 @@ internal fun LazyListScope.settingsFooterContent(isTablet: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            // Only CI builds carry this. A CI APK and the published release both
-            // report the same versionName/versionCode, so without it an installed
-            // test build is indistinguishable from a release on the device -- which
-            // makes "I installed the artifact and it still fails" unfalsifiable.
-            if (AppVersionConfig.CI_BUILD.isNotBlank()) {
-                Text(
-                    text = "CI build " + AppVersionConfig.CI_BUILD,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
         }
     }
 }

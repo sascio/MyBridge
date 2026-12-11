@@ -1,8 +1,11 @@
 # PublicMetaDB "unavailable in this build" — investigation
 
 Branch `arena/44a0924a-mybridge`. Investigated at `1d81527` (the code the
-reported-against APK was built from), fixed and stamped at `176ccf9`.
-**Awaiting device testing.**
+reported-against APK was built from), fixed at `176ccf9`, and confirmed on a
+physical device.
+
+> The temporary CI build stamp described in §7 has since been removed at the
+> end of the investigation; About shows only the normal version footer again.
 
 ## TL;DR
 
@@ -16,7 +19,8 @@ that, because **a CI APK and the published release both report `0.1.22 (122)`** 
 they are indistinguishable in Settings, and the Full variant's in-app updater
 auto-checks at startup.
 
-That is now fixed: every CI APK carries a build stamp in About.
+While the investigation ran, every CI APK carried a temporary build stamp in
+About; it has since been removed. Device testing confirmed the fix.
 
 ## 1. Which commit and APK
 
@@ -134,7 +138,12 @@ argument appears. The new test pins the **wiring**:
 Honest limit: this is a wiring guard, not device proof. It cannot tell you which
 binary is installed. Only §7 can.
 
-## 7. Distinguishable build identifier
+## 7. Distinguishable build identifier (retired)
+
+**This section records what was built during the investigation. The stamp no
+longer exists:** `AppVersionConfig.CI_BUILD`, the `STREAMBRIDGE_CI_BUILD`
+export, the About footer line and the APK read-back step were all removed
+once device testing settled the question.
 
 `AppVersionConfig.CI_BUILD`, from `STREAMBRIDGE_CI_BUILD`, which only
 `.github/workflows/build.yml` sets (`<short sha>-run<run id>`). About shows a

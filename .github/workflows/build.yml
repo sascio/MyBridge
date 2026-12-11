@@ -208,15 +208,9 @@ jobs:
           NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
           NUVIO_SUPABASE_FALLBACK_URL: ${{ secrets.NUVIO_SUPABASE_FALLBACK_URL }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          # Stamped into About so an installed APK can be matched to this run.
-          # A CI APK and a published release share versionName/versionCode, so
-          # without this a test build cannot be told apart on the device.
         run: |
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
-          # Short sha keeps the About footer readable; the run id makes it unique.
-          export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
-          echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
           ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
 
       # Fail before uploading anything if a credential leaked into the build tree.
@@ -407,21 +401,6 @@ jobs:
           ARM64=$(find androidApp/build/outputs/apk/full/release -name '*arm64-v8a*.apk' | head -1)
           test -n "${ARM64}" || { echo "::error::no arm64-v8a release APK to inspect"; exit 1; }
           python3 .github/apk-no-publicmetadb-key.py --notice "${ARM64}"
-
-      # A CI APK and the published release both report 0.1.22 (122), so on a device
-      # they are indistinguishable -- and the full variant's updater auto-checks at
-      # startup. Print the stamp compiled into each APK so a screenshot of the About
-      # footer can be matched to the run that produced the installed binary.
-      - name: Report the CI build stamp compiled into each APK
-        if: ${{ !cancelled() && steps.verify_full_apk.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          find androidApp/build/outputs/apk/full/debug androidApp/build/outputs/apk/full/release \
-            -name '*.apk' | sort | while IFS= read -r apk; do
-            echo "--- $(basename "${apk}")"
-            python3 .github/apk-no-publicmetadb-key.py --notice --print-ci-build "${apk}" \
-              | grep 'ci_build=' || echo "::error::no ci_build line for ${apk}"
-          done
 
       # The artifact ZIPs are not reachable from every environment, so keep the
       # ARM64 binary in the actions cache too; it lets the packaged APK be
