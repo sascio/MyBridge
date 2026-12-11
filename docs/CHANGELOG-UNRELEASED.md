@@ -141,7 +141,15 @@ expected credential key shapes resolve inside the packaged DEX.
 
 CI APKs are **debug-signed**; the released app is production-signed.
 
-## CI build stamp, and the debug-vs-production signing trap
+## CI build stamp, and the debug-vs-production signing trap (stamp removed)
+
+**The stamp described below was temporary and has since been removed.** It did
+its job during device testing and would otherwise ship in a user-visible
+footer, so `AppVersionConfig.CI_BUILD`, the `STREAMBRIDGE_CI_BUILD` export, the
+About footer line and the packaged-APK read-back step are gone. About shows the
+normal version line only; `versionName`/`versionCode` were never touched.
+The rest of this section is kept because the signing trap it describes is
+still real.
 
 A CI APK and the published release both report `0.1.22` (122), so an installed
 test build cannot be told apart from a release on the device. Worse: a
@@ -185,11 +193,79 @@ out to be a binary other than the one built. A device confirmation is worth
 recording precisely, so a later release note does not extend it to providers that
 were never exercised.
 
-To reproduce: install the artifact, then check the About footer shows the
-expected build stamp. If the footer shows no stamp, the installed binary is not
-the artifact.
+To reproduce: uninstall `com.streambridge.app` first, install the artifact of
+record (its identity comes from the run and the artifact checksum), and check
+that a fresh profile can connect PublicMetaDB. Releases carry no build stamp
+any more, so identify an install by the artifact you installed rather than by
+the footer.
 
 ## Not done
 
 - No version bump, no tag, no release, no published artifact.
 - No CI secrets modified; nothing needs regenerating to install a CI build.
+
+## iOS release build — the simulator test compile failure
+
+The iOS release workflow was failing, and the failing job was **not** the IPA job:
+that one was cancelled as a downstream consequence. The real failure was
+`iOS simulator Kotlin tests`:
+
+```
+KonanCompilationException: Compilation finished with errors
+e: .../PublicMetaDbConnectGateTest.kt:83:26 Unresolved reference 'java'
+e: .../PublicMetaDbConnectGateTest.kt:87:48 Unresolved reference 'isFile'
+e: .../PublicMetaDbConnectGateTest.kt:88:68 Unresolved reference 'java'
+e: .../PublicMetaDbConnectGateTest.kt:89:21 Unresolved reference 'readText'
+```
+
+The PublicMetaDB wiring test read `PublicMetaDbProviderCard.kt` off disk with
+`java.io.File` to assert on its source text. `commonTest` compiles for the JVM
+**and** for Kotlin/Native, and Native has no `java.*` package, so Android stayed
+green while iOS failed to compile. It was also a weak test: it passed on text
+rather than on behaviour.
+
+- The Connect gate moved into two pure functions,
+  `trackingConnectEnabled(configured, isLoading)` and
+  `trackingShouldExplainMissingCredentials(configured)`, used at all three call
+  sites. The test asserts the rule directly, with no filesystem access, so it
+  compiles and runs on every target.
+- `scripts/tests/common-test-portability-test.py` now fails if `commonTest`
+  references JVM-only APIs, ignoring comments and string literals so a mention in
+  prose is not a false positive. Verified against a planted `java.io.File`.
+
+Result: `iOS simulator Kotlin tests` passes (it had never completed before), the
+IPA job completes, and the required iOS release gate is green.
+
+## A second iOS failure, caused by removing the stamp
+
+Removing the stamp deleted a line **and its newline** from the `AppVersionConfig`
+heredoc in `composeApp/build.gradle.kts`, welding the closing brace onto the last
+constant:
+
+```kotlin
+const val <SOME_CONSTANT> = "..."                |}
+```
+
+The Kotlin DSL itself still compiled — the heredoc is only a string — so the next
+iOS run spent 25 minutes and failed on generated code:
+
+```
+AppVersionConfig.kt:7:97 Syntax error: Property getter or setter expected.
+```
+
+- The missing line break is restored.
+- `scripts/tests/trim-margin-integrity-test.py` scans `.gradle.kts` `trimMargin`
+  blocks and fails when a margin character follows other content on the same line.
+  Verified it reports this exact line and passes on the fix.
+
+## iOS release build — verified
+
+- `iOS simulator Kotlin tests`: **success** (previously never completed).
+- `iOS IPA (Release)`: **success**, `streambridge-0.1.22-full-release.ipa`,
+  76.33 MiB, app bundle 254.91 MiB.
+- Unsigned, as published for AltStore/SideStore: no signing material configured
+  and the `Decode provisioning profile` step is skipped by design.
+- The build script fails the job unless the packaged app's bundle identifier is
+  `com.streambridge.app*`, its version matches `STREAMBRIDGE_VERSION_NAME`, and it
+  is unsigned — so a green IPA job is itself evidence of those properties.
+- Required iOS release gate: green.
