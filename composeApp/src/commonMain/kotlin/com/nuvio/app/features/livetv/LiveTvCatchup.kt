@@ -105,11 +105,14 @@ internal fun buildLiveTvCatchupUrl(
                 else -> liveUrl + fillIn(source)
             }
         }
+        // `shift` means the server takes ?utc=&lutc=, and says so explicitly. Only
+        // fall back to an Xtream path when the live URL does not even accept a
+        // query string, which would make the shift URL unplayable.
         "shift", "timeshift" ->
-            if (catchup.source.isNullOrBlank()) {
-                xtreamGuess() ?: shiftedCatchupUrl(liveUrl, start, now)
-            } else {
+            if (liveUrl.contains('?')) {
                 shiftedCatchupUrl(liveUrl, start, now)
+            } else {
+                xtreamGuess() ?: shiftedCatchupUrl(liveUrl, start, now)
             }
         "flussonic", "flussonic-hls", "flussonic-ts", "fs" ->
             flussonicCatchupUrl(liveUrl, start, duration)

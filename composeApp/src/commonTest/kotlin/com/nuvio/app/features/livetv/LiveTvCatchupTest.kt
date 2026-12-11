@@ -181,10 +181,13 @@ class LiveTvCatchupTest {
 
     @Test
     fun shiftFormatUsesQueryParameters() {
-        val channel = channel(LiveTvCatchup(type = "shift"))
+        val channel = channel(
+            LiveTvCatchup(type = "shift"),
+            url = "http://host/channel/1.ts",
+        )
         val url = assertNotNull(buildLiveTvCatchupUrl(channel, programme(), now))
 
-        assertEquals("http://host/live/user/pass/1.ts?utc=${start / 1000}&lutc=${now / 1000}", url)
+        assertEquals("http://host/channel/1.ts?utc=${start / 1000}&lutc=${now / 1000}", url)
     }
 
     @Test
@@ -202,10 +205,11 @@ class LiveTvCatchupTest {
     fun correctionHoursShiftTheRequestedStart() {
         val channel = channel(
             LiveTvCatchup(type = "shift", correctionHours = 2.0),
+            url = "http://host/channel/1.ts",
         )
         val url = assertNotNull(buildLiveTvCatchupUrl(channel, programme(), now))
 
-        assertEquals("http://host/live/user/pass/1.ts?utc=${start / 1000 + 7_200}&lutc=${now / 1000}", url)
+        assertEquals("http://host/channel/1.ts?utc=${start / 1000 + 7_200}&lutc=${now / 1000}", url)
     }
 
     @Test
