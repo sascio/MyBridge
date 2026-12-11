@@ -88,7 +88,7 @@ class LiveTvCatchupTest {
             """.trimIndent(),
         ).single()
 
-        assertEquals(2.5, assertNotNull(channel.catchup).correctionHours)
+        assertEquals(2.5, assertNotNull(channel.catchup).correctionHours, 0.0)
     }
 
     // --- availability ------------------------------------------------------------
