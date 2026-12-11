@@ -26,6 +26,20 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    /**
+     * Archive metadata. Optional with a null default so a cache written before
+     * catch-up support still decodes; the channel simply has no archive until the
+     * playlist is next refreshed.
+     */
+    val catchup: CachedLiveTvCatchup? = null,
+)
+
+@Serializable
+private data class CachedLiveTvCatchup(
+    val type: String,
+    val source: String? = null,
+    val days: Int = 1,
+    val correctionHours: Double = 0.0,
 )
 
 @Serializable
@@ -86,6 +100,14 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
+                    catchup = channel.catchup?.let {
+                        LiveTvCatchup(
+                            type = it.type,
+                            source = it.source,
+                            days = it.days,
+                            correctionHours = it.correctionHours,
+                        )
+                    },
                 )
             },
         )
@@ -110,6 +132,14 @@ internal object LiveTvCacheStore {
                         streamType = channel.streamType,
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
+                        catchup = channel.catchup?.let {
+                            CachedLiveTvCatchup(
+                                type = it.type,
+                                source = it.source,
+                                days = it.days,
+                                correctionHours = it.correctionHours,
+                            )
+                        },
                     )
                 },
             )

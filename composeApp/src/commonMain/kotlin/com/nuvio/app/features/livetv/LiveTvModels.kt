@@ -12,6 +12,11 @@ data class LiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    /**
+     * Archive metadata from the playlist's `catchup*` / `timeshift` attributes.
+     * Null for the majority of playlists, which carry no archive.
+     */
+    val catchup: LiveTvCatchup? = null,
 )
 
 data class LiveTvEpgProgram(

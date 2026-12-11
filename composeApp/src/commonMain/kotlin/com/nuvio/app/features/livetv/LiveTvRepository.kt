@@ -740,6 +740,7 @@ internal fun parseM3uPlaylist(
                         headers = defaultLiveTvStreamHeaders(streamUrl) + pendingHeaders,
                         streamType = pendingStreamType,
                         epgId = info?.epgId?.takeIf(String::isNotBlank),
+                        catchup = info?.catchup,
                     )
                     pendingInfo = null
                     pendingHeaders.clear()
@@ -757,6 +758,7 @@ private data class M3uInfo(
     val group: String?,
     val epgId: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    val catchup: LiveTvCatchup? = null,
 )
 
 private fun parseExtInf(line: String): M3uInfo {
@@ -781,6 +783,35 @@ private fun parseExtInf(line: String): M3uInfo {
         group = readM3uAttribute(line, "group-title"),
         epgId = readM3uAttribute(line, "tvg-id"),
         headers = headers,
+        catchup = parseCatchupAttributes(line),
+    )
+}
+
+/**
+ * Reads the archive attributes a playlist may carry.
+ *
+ * `catchup`/`catchup-type` names the format, `catchup-source` the template,
+ * `catchup-days` (or `tvg-rec`/`timeshift`) the window. Some playlists only give a
+ * window, which still means "default format"; others only give a type.
+ */
+private fun parseCatchupAttributes(line: String): LiveTvCatchup? {
+    val type = readM3uAttribute(line, "catchup") ?: readM3uAttribute(line, "catchup-type")
+    val days = (
+        readM3uAttribute(line, "catchup-days")
+            ?: readM3uAttribute(line, "tvg-rec")
+            ?: readM3uAttribute(line, "timeshift")
+        )?.toIntOrNull()
+    val source = readM3uAttribute(line, "catchup-source")
+    if (type == null && (days ?: 0) <= 0 && source.isNullOrBlank()) return null
+    return LiveTvCatchup(
+        type = (type ?: "default").lowercase(),
+        source = source,
+        days = days ?: 1,
+        // Playlists outside the US write a decimal comma.
+        correctionHours = readM3uAttribute(line, "catchup-correction")
+            ?.replace(',', '.')
+            ?.toDoubleOrNull()
+            ?: 0.0,
     )
 }
 
