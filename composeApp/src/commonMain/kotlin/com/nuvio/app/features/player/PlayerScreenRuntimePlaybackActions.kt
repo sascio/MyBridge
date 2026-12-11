@@ -18,7 +18,10 @@ import com.nuvio.app.features.watchprogress.WatchProgressClock
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
+import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
+import org.jetbrains.compose.resources.getString
+import nuvio.composeapp.generated.resources.player_error_stream_ended_early
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -38,7 +41,8 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     playbackKey: PlaybackKey = activePlaybackKey,
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
-    val reported = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
+    val rated = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
+    val reported = guardAbruptEnd(rated, playbackKey)
     playbackSnapshot = if (reported.durationMs <= 0L && playbackSnapshotKey == playbackKey) {
         reported.copy(durationMs = playbackSnapshot.durationMs)
     } else {
@@ -56,6 +60,64 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     }
     return true
 }
+
+/**
+ * Keeps the last position when a stream reports "ended" long before its duration.
+ *
+ * That happens when a source cannot be reopened at the paused position — a host
+ * without byte-range support, or an expired link after the app was backgrounded.
+ * The player then reports end-of-file immediately, which used to be saved as a
+ * finished watch and lost the position. A false end is recognised by having more
+ * than a minute left right after a position further back; the position is kept,
+ * the title is not marked watched, and an error invites a retry or another source.
+ */
+private fun PlayerScreenRuntime.guardAbruptEnd(
+    snapshot: PlayerPlaybackSnapshot,
+    playbackKey: PlaybackKey,
+): PlayerPlaybackSnapshot {
+    if (!snapshot.isEnded) {
+        abruptEndPositionMs = null
+        return snapshot
+    }
+    val previous = playbackSnapshot.takeIf { playbackSnapshotKey == playbackKey }
+    if (abruptEndPositionMs == null && previous != null && !previous.isEnded) {
+        val durationMs = snapshot.durationMs.takeIf { it > 0L } ?: previous.durationMs
+        val lastPositionMs = scrubbingPositionMs ?: previous.positionMs
+        if (endedBeforeTheEnd(durationMs, lastPositionMs)) {
+            abruptEndPositionMs = lastPositionMs.coerceAtLeast(0L)
+            InAppLogger.warn(
+                "Player",
+                "Playback ended at ${snapshot.positionMs}ms of ${durationMs}ms right after " +
+                    "${lastPositionMs}ms; keeping progress",
+            )
+            scope.launch { errorMessage = getString(Res.string.player_error_stream_ended_early) }
+        }
+    }
+    val keptPositionMs = abruptEndPositionMs ?: return snapshot
+    return snapshot.copy(
+        isEnded = false,
+        isPlaying = false,
+        isLoading = false,
+        isOpening = false,
+        positionMs = keptPositionMs,
+        bufferedPositionMs = keptPositionMs,
+    )
+}
+
+private const val AbruptEndMinRemainingMs = 60_000L
+
+/**
+ * Whether an "ended" report is really the start of the title rather than its end.
+ *
+ * Split out as a plain function so the rule is testable on every target: a
+ * stream that cannot be reopened at the paused position reports end-of-file
+ * almost immediately, and telling that apart from a genuine ending is the whole
+ * point of the guard.
+ */
+internal fun endedBeforeTheEnd(durationMs: Long, lastPositionMs: Long): Boolean =
+    durationMs > 0L &&
+        !isShortPlaceholderDuration(durationMs) &&
+        durationMs - lastPositionMs > AbruptEndMinRemainingMs
 
 internal val PlayerScreenRuntime.activePlaybackIdentity: String
     get() = activeTorrentInfoHash

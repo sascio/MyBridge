@@ -3312,4 +3312,5 @@
     <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
     <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
+    <string name="player_error_stream_ended_early">Playback stopped and could not continue from where you left off. Your progress was kept. Try again or pick a different source.</string>
 </resources>
