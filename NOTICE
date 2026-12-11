@@ -129,6 +129,21 @@ Related upstream (not copied as source trees in Milestone 1):
                  (GPL-3.0-or-later; Android consumes the AAR above)
 
 
+Nuvio-One (Live TV reference)
+=============================
+The Live TV archive ("catch-up") support in
+`composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvCatchup.kt`
+is ported from the Live TV implementation of Nuvio-One,
+https://github.com/zoga2o3-ops/Nuvio-One (GPL-3.0). The algorithm and the URL
+formats it supports follow that implementation; the code was rewritten for
+StreamBridge's Compose Multiplatform `commonMain` (kotlinx-datetime and
+`kotlin.time.Instant` instead of `java.util.Calendar`/`SimpleDateFormat`, no
+Android-only APIs) so it compiles for both Android and iOS.
+
+That project's own work remains the copyright of its authors. Porting it here
+does not transfer authorship, and the combined StreamBridge distribution stays
+GPL-3.0.
+
 Historical StreamBridge client (quarantined)
 ============================================
 `legacy/streambridge-app/` is the previous independent Android client
