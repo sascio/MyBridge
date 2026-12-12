@@ -392,6 +392,30 @@ private fun LiveTvManualReloadRow(
             )
         }
 
+        // What the installed addons contributed. Shown next to the playlist status
+        // because from the viewer's side these are all just "channels", and an addon
+        // that stopped supplying its share is the same kind of problem as a playlist
+        // that did - but each has its own fix, so each gets its own line.
+        uiState.addonChannelErrors.forEach { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (uiState.vanishedAddonChannelNames.isNotEmpty()) {
+            // Reported, never deleted: the viewer's favourite is still stored against it,
+            // and the channel may well be back after the addon's next refresh.
+            Text(
+                text = stringResource(
+                    Res.string.live_tv_settings_addon_channels_unavailable,
+                    uiState.vanishedAddonChannelNames.size,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         when {
             uiState.isEpgLoading -> Text(
                 text = stringResource(Res.string.live_tv_settings_epg_loading),

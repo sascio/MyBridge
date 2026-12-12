@@ -1,11 +1,18 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.addon.addonChannelsToLiveTv
+import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import com.nuvio.app.features.livetv.addon.isAddonChannel
+import com.nuvio.app.features.livetv.addon.loadAddonChannels
+import com.nuvio.app.features.livetv.addon.mergeAddonChannels
+import com.nuvio.app.features.livetv.addon.vanishedAddonChannels
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
 import com.nuvio.app.features.livetv.recovery.restoreChannelIds
 import com.nuvio.app.features.livetv.recovery.LostChannels
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.httpGetText
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
@@ -39,6 +46,12 @@ object LiveTvRepository {
     private var refreshJob: Job? = null
     private var restoredEpg: LiveTvCachedEpg? = null
     private var epgJob: Job? = null
+    /**
+     * The addon channel load. Separate from [refreshJob] so a slow or hanging addon
+     * cannot delay the playlists appearing, and so a second refresh cancels the
+     * previous addon load rather than racing it.
+     */
+    private var addonRefreshJob: Job? = null
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
@@ -469,6 +482,60 @@ object LiveTvRepository {
                 }
             }
             refreshEpg(force = false)
+            refreshAddonChannels(signature)
+        }
+    }
+
+    /**
+     * Merges the Live TV channels offered by installed addons into the grid.
+     *
+     * Addon channels are not a separate list the viewer has to visit: they join the same
+     * channels, marked by their id, so groups, search, parental group locks, favourites
+     * and history apply to them without any of that being taught about addons.
+     *
+     * Failures are per addon and never remove anything. One addon being unreachable must
+     * not empty a grid that the playlists filled, and a channel that vanished is reported
+     * rather than deleted - the viewer's favourite is stored against it.
+     */
+    private fun refreshAddonChannels(playlistSignature: String) {
+        addonRefreshJob?.cancel()
+        addonRefreshJob = scope.launch {
+            val manifests = AddonRepository.uiState.value.addons
+                .filter { it.isActive }
+                .mapNotNull { it.manifest }
+            val sources = discoverAddonChannelSources(manifests)
+            if (sources.isEmpty()) {
+                // No addon offers Live TV any more: drop the ones we were showing, but
+                // leave the playlist channels untouched.
+                val current = _uiState.value
+                if (current.channels.any { it.isAddonChannel() }) {
+                    _uiState.value = current.copy(
+                        channels = current.channels.filterNot { it.isAddonChannel() },
+                        addonChannelErrors = emptyList(),
+                    )
+                }
+                return@launch
+            }
+            val load = loadAddonChannels(sources)
+            val current = _uiState.value
+            val refreshed = mergeAddonChannels(
+                existing = current.channels,
+                addonChannels = addonChannelsToLiveTv(load.channels),
+            )
+            // A channel that went away is worth saying out loud, but it is not a reason to
+            // delete the id a favourite or history entry points at.
+            val vanished = vanishedAddonChannels(current.channels, refreshed)
+            _uiState.value = current.copy(
+                channels = refreshed,
+                addonChannelErrors = load.errors.values.toList(),
+                vanishedAddonChannelNames = vanished.map { it.name },
+            )
+            if (playlistSignature.isNotBlank() && refreshed.isNotEmpty()) {
+                val savedAt = Clock.System.now().toEpochMilliseconds()
+                withContext(Dispatchers.Default) {
+                    LiveTvCacheStore.saveChannels(playlistSignature, savedAt, detectedEpgUrls, refreshed)
+                }
+            }
         }
     }
 
