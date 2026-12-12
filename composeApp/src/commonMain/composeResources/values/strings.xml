@@ -3334,4 +3334,14 @@
     <string name="live_tv_reminder_watch">Watch</string>
     <string name="live_tv_reminder_dismiss">Dismiss</string>
     <string name="live_tv_reminder_when">%1$s · %2$s</string>
+    <string name="live_tv_multiview_title">Multiview</string>
+    <string name="live_tv_multiview_audio">Audio</string>
+    <string name="live_tv_multiview_remove">Remove from grid</string>
+    <string name="live_tv_multiview_stream_error">This stream could not be played.</string>
+    <string name="live_tv_multiview_add_channel">Add channel</string>
+    <string name="live_tv_multiview_open">Open multiview</string>
+    <string name="live_tv_multiview_full">Grid is full (4 channels).</string>
+    <string name="live_tv_multiview_empty_slot">Choose a channel to fill this slot.</string>
+    <string name="live_tv_multiview_replaced">Channel replaced.</string>
+    <string name="live_tv_multiview_hint">Tap a tile to hear it, tap again to open it full screen.</string>
 </resources>

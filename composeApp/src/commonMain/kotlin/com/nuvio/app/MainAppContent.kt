@@ -56,6 +56,8 @@ import com.nuvio.app.core.ui.LocalPosterClickAnchor
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
+import com.nuvio.app.navigation.LiveTvMultiviewRoute
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
@@ -1585,6 +1587,24 @@ internal fun MainAppContent(
             }
         }
 
+        // Multiview: the grid is session state; starting it needs two channels,
+        // which `LiveTvScreen` enforces before calling onOpenMultiview.
+        val onLiveTvAddToMultiview: (LiveTvChannel) -> Unit = { channel ->
+            coroutineScope.launch {
+                val playable = runCatching {
+                    LiveTvRepository.prepareForPlayback(channel)
+                }.getOrDefault(channel)
+                if (LiveTvMultiviewRepository.state.value.tiles.isEmpty()) {
+                    LiveTvMultiviewRepository.start(playable)
+                } else {
+                    LiveTvMultiviewRepository.add(playable)
+                }
+            }
+        }
+        val onLiveTvOpenMultiview: () -> Unit = {
+            navController.navigate(LiveTvMultiviewRoute)
+        }
+
         // Archive playback: same player and headers as the live channel, but the URL
         // the provider's catch-up format asks for, and metadata describing the
         // programme rather than the channel, so history reads sensibly.
@@ -1798,6 +1818,8 @@ internal fun MainAppContent(
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onLiveTvChannelClick = onLiveTvChannelClick,
                                 onLiveTvCatchupClick = onLiveTvCatchupClick,
+                                onLiveTvAddToMultiview = onLiveTvAddToMultiview,
+                                onLiveTvOpenMultiview = onLiveTvOpenMultiview,
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,
@@ -1928,6 +1950,13 @@ internal fun MainAppContent(
                             openExternalStreamUrl = ::openExternalStreamUrl,
                         )
                     }
+                }
+                entry<LiveTvMultiviewRoute> { _ ->
+                    LiveTvMultiviewDestination(
+                        navController = navController,
+                        onOpenChannel = onLiveTvChannelClick,
+                        onBack = { navController.popBackStack() },
+                    )
                 }
                 entry<PlayerRoute>(
                     metadata = if (isIos) {

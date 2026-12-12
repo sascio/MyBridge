@@ -161,6 +161,18 @@ data class CatalogRoute(
     override val subtitle: String? = null,
 ) : AppRoute
 
+/**
+ * The Live TV multiview grid. No arguments: the grid is session state held by
+ * [com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository], so a
+ * process restart cannot resurrect four half-started streams.
+ */
+@Serializable
+data object LiveTvMultiviewRoute : AppRoute {
+    override val title: String = ""
+    override val hidesNavigationBar: Boolean
+        get() = true
+}
+
 @Serializable
 data class PlayerRoute(
     val launchId: Long,

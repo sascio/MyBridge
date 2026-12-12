@@ -79,6 +79,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -154,6 +155,13 @@ fun LiveTvScreen(
      * player. Defaulted so existing call sites keep compiling.
      */
     onCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
+    /**
+     * Adds a channel to the multiview grid, or starts one with it. Null hides the
+     * affordance on hosts that cannot decode several streams at once.
+     */
+    onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
+    /** Opens the grid once it has at least two channels. */
+    onOpenMultiview: (() -> Unit)? = null,
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
@@ -299,6 +307,15 @@ fun LiveTvScreen(
         } else {
             LiveTvRepository.markChannelWatched(channel)
             onChannelClick(channel)
+        }
+    }
+
+    // Starting multiview needs two channels: adding the second opens the grid, and
+    // later additions stay on the Live TV screen so the user keeps their place.
+    val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
+        { channel ->
+            add(channel)
+            if (LiveTvMultiviewRepository.canOpen) onOpenMultiview?.invoke()
         }
     }
 
@@ -820,6 +837,7 @@ fun LiveTvScreen(
                             epgPrograms = uiState.epgPrograms,
                             nowMillis = epgNowMillis,
                             onGuideClick = { channel -> guideChannelId = channel.id },
+                            onMultiviewClick = addToMultiview,
                         )
                     }
                 }
@@ -1483,6 +1501,7 @@ private fun LazyListScope.liveTvChannelList(
     epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     nowMillis: Long = 0L,
     onGuideClick: (LiveTvChannel) -> Unit = {},
+    onMultiviewClick: ((LiveTvChannel) -> Unit)? = null,
 ) {
     items(
         items = channels,
@@ -1497,6 +1516,7 @@ private fun LazyListScope.liveTvChannelList(
             programs = epgPrograms[channel.id].orEmpty(),
             nowMillis = nowMillis,
             onGuideClick = { onGuideClick(channel) },
+            onMultiviewClick = onMultiviewClick?.let { action -> { action(channel) } },
         )
     }
 }
@@ -1512,6 +1532,7 @@ private fun LiveTvChannelCard(
     programs: List<LiveTvEpgProgram> = emptyList(),
     nowMillis: Long = 0L,
     onGuideClick: () -> Unit = {},
+    onMultiviewClick: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
@@ -1553,6 +1574,23 @@ private fun LiveTvChannelCard(
                     contentDescription = null,
                     tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
                 )
+            }
+            if (onMultiviewClick != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(tokens.shapes.avatar)
+                        .background(tokens.colors.overlaySelected)
+                        .clickable(onClick = onMultiviewClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = stringResource(Res.string.live_tv_multiview_open),
+                        tint = tokens.colors.textMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier
