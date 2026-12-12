@@ -134,6 +134,7 @@ import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.membership.MemberAccessRepository
@@ -1584,6 +1585,33 @@ internal fun MainAppContent(
             }
         }
 
+        // Archive playback: same player and headers as the live channel, but the URL
+        // the provider's catch-up format asks for, and metadata describing the
+        // programme rather than the channel, so history reads sensibly.
+        val onLiveTvCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { channel, programme, catchupUrl ->
+            coroutineScope.launch {
+                val launchId = PlayerLaunchStore.put(
+                    PlayerLaunch(
+                        profileId = activePlaybackProfileId,
+                        title = programme.title,
+                        sourceUrl = catchupUrl,
+                        sourceHeaders = channel.headers,
+                        streamType = channel.streamType,
+                        logo = channel.logoUrl,
+                        streamTitle = programme.title,
+                        streamSubtitle = channel.name,
+                        providerName = "Live TV",
+                        providerAddonId = "live-tv",
+                        contentType = "live",
+                        videoId = "${channel.id}:${programme.startMillis}",
+                        parentMetaId = channel.id,
+                        parentMetaType = "live",
+                    ),
+                )
+                navController.navigate(PlayerRoute(launchId = launchId))
+            }
+        }
+
         val onLiveTvVodClick: (LiveTvVodPlayback) -> Unit = { vod ->
             val launchId = PlayerLaunchStore.put(
                 PlayerLaunch(
@@ -1769,6 +1797,7 @@ internal fun MainAppContent(
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onLiveTvChannelClick = onLiveTvChannelClick,
+                                onLiveTvCatchupClick = onLiveTvCatchupClick,
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,

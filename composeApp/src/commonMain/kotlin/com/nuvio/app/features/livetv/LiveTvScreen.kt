@@ -148,6 +148,12 @@ fun LiveTvScreen(
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onChannelClick: (LiveTvChannel) -> Unit,
     onVodClick: (LiveTvVodPlayback) -> Unit = {},
+    /**
+     * Opens an archived (catch-up) programme. Receives the channel, the programme
+     * and the already-built archive URL, so the caller only has to launch the
+     * player. Defaulted so existing call sites keep compiling.
+     */
+    onCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
@@ -593,7 +599,22 @@ fun LiveTvScreen(
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
                         onProgramClick = { channel, program ->
-                            if (program.isAiringAt(epgNowMillis)) playChannel(channel) else guideChannelId = channel.id
+                            // A finished programme replays from the provider's archive
+                            // when the playlist offers one; without an archive there
+                            // is nothing to play, so fall through to the channel
+                            // details as before.
+                            val catchupUrl = if (program.isAiringAt(epgNowMillis)) {
+                                null
+                            } else {
+                                runCatching {
+                                    buildLiveTvCatchupUrl(channel, program, epgNowMillis)
+                                }.getOrNull()
+                            }
+                            when {
+                                program.isAiringAt(epgNowMillis) -> playChannel(channel)
+                                catchupUrl != null -> onCatchupClick(channel, program, catchupUrl)
+                                else -> guideChannelId = channel.id
+                            }
                         },
                     )
 
