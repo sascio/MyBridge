@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Catch the cheap Kotlin mistakes before a full Gradle build does.
+
+A CI build takes roughly fifteen minutes and reports one batch of errors at a
+time. Three kinds of error account for most of those round trips and are cheap to
+detect from the source alone:
+
+  * a `Res.string.foo` reference with no `<string name="foo">` in `strings.xml`
+  * an import of a Compose scope extension (`Modifier.weight`,
+    `Modifier.matchParentSize`) as if it were a top-level function
+  * a defaulted parameter or constructor property with no trailing comma, which
+    only shows up once the next parameter follows it
+  * an import of one of our own symbols from the wrong package, which reads as a
+    missing import until the compiler says "unresolved reference"
+
+Only files changed against a base ref are checked, so the scan stays fast and
+does not drown in pre-existing patterns. The command in `MainAppContent.kt`
+that routes user-facing text through the localization helper is skipped for the
+resource check, because its strings are not literal `Res.string` references.
+
+Usage:
+    python3 scripts/kotlin-source-preflight.py [--base origin/main]
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STRINGS = ROOT / "composeApp/src/commonMain/composeResources/values/strings.xml"
+KT_SUFFIX = ".kt"
+
+# Imports that look plausible but are not top-level functions.
+BAD_IMPORTS = {
+    "androidx.compose.foundation.layout.weight",
+    "androidx.compose.foundation.layout.matchParentSize",
+}
+
+DECLARATION = re.compile(r"\b(fun|class|constructor\()")
+DEFAULTED_PROPERTY = re.compile(r"^    (val|var) \w+: .*=(?!=).*[^,\s]$")
+
+
+def changed_kotlin_files(base: str) -> list[str]:
+    result = subprocess.run(
+        ["git", "diff", "--name-only", f"{base}...HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"git diff failed: {result.stderr.strip()}")
+    return [line for line in result.stdout.split() if line.endswith(KT_SUFFIX)]
+
+
+def defined_strings() -> set[str]:
+    if not STRINGS.exists():
+        return set()
+    return set(re.findall(r'<string name="([^"]+)"', STRINGS.read_text()))
+
+
+def symbol_index() -> dict[str, set[str]]:
+    """Top-level declarations of our own code, by name -> declaring package."""
+    index: dict[str, set[str]] = {}
+    declared = re.compile(
+        r"^(?:internal |private |public )?(?:expect )?"
+        r"(?:fun|class|object|val|data class|sealed interface|interface|enum class) (\w+)",
+        re.M,
+    )
+    for path in (ROOT / "composeApp/src").rglob(KT_SUFFIX):
+        text = path.read_text()
+        package = re.search(r"^package ([\w.]+)", text, re.M)
+        if package is None:
+            continue
+        for name in declared.findall(text):
+            index.setdefault(name, set()).add(package.group(1))
+    return index
+
+
+def check_wrong_package(relative: str, text: str, index: dict[str, set[str]]) -> list[str]:
+    package = re.search(r"^package ([\w.]+)", text, re.M)
+    if package is None:
+        return []
+    here = package.group(1)
+    problems: list[str] = []
+    for imported_package, name in re.findall(r"^import ([a-z][\w.]*)\.([A-Za-z]\w*)$", text, re.M):
+        if not imported_package.startswith("com.nuvio"):
+            continue
+        declaring = index.get(name)
+        # Only flag names we can place; anything else may be a genuine external symbol.
+        if declaring is None or imported_package in declaring or here in declaring:
+            continue
+        problems.append(
+            f"{relative}: {name} is declared in {sorted(declaring)}, not {imported_package}"
+        )
+    return problems
+
+
+def check_file(
+    relative: str,
+    strings: set[str],
+    index: dict[str, set[str]] | None = None,
+) -> list[str]:
+    path = ROOT / relative
+    if not path.exists():
+        return []
+    text = path.read_text()
+    problems: list[str] = []
+
+    # Resource references: only the files that use Res.string directly.
+    uses_resource_api = "Res.string." in text
+    if uses_resource_api and not relative.endswith("MainAppContent.kt"):
+        used = set(re.findall(r"Res\.string\.([A-Za-z0-9_]+)", text))
+        problems.extend(
+            f"{relative}: Res.string.{name} has no <string> entry" for name in sorted(used - strings)
+        )
+
+    for imported in re.findall(r"^import ([\w.]+)$", text, re.M):
+        if imported in BAD_IMPORTS:
+            problems.append(f"{relative}: {imported} is a scope extension, not an import")
+
+    if index is not None:
+        problems.extend(check_wrong_package(relative, text, index))
+
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if not DEFAULTED_PROPERTY.match(line):
+            continue
+        following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if not following or following.startswith((")", "//", "/*", "}")):
+            continue
+        # Confirm the line really sits in a declaration's parameter list rather
+        # than a call's argument list, where a trailing comma is optional.
+        cursor = index - 1
+        in_declaration = False
+        while cursor >= 0 and index - cursor < 40:
+            previous = lines[cursor].rstrip()
+            if DECLARATION.search(previous):
+                in_declaration = True
+                break
+            if previous.endswith((")", "{")):
+                break
+            cursor -= 1
+        if in_declaration:
+            problems.append(f"{relative}:{index + 1}: missing comma after defaulted parameter")
+    return problems
+
+
+def check_route_registration() -> list[str]:
+    """Every declared AppRoute needs a NavDisplay entry and a saved-state subclass.
+
+    Both omissions compile. The entry one crashes the moment something navigates
+    to the route; the subclass one only crashes on process death, which is the
+    hardest kind to reproduce, so it is checked here rather than discovered.
+    """
+    routes_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/navigation/Routes.kt"
+    app_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt"
+    nav_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/AppNavigationSupport.kt"
+    for path in (routes_path, app_path, nav_path):
+        if not path.exists():
+            return []
+    declared = set(
+        re.findall(
+            r"^(?:data\s+)?(?:class|object)\s+([A-Za-z0-9_]+Route)\b",
+            routes_path.read_text(),
+            re.M,
+        )
+    )
+    entries = set(re.findall(r"entry<([A-Za-z0-9_]+Route)>", app_path.read_text()))
+    subclasses = set(
+        re.findall(r"subclass\(([A-Za-z0-9_]+Route)::class", nav_path.read_text())
+    )
+    problems = [
+        f"navigation/Routes.kt: {name} is declared but has no entry<...> in MainAppContent.kt"
+        for name in sorted(declared - entries)
+    ]
+    problems += [
+        f"navigation/Routes.kt: {name} is declared but not registered in "
+        "AppNavigationSupport.kt, so restoring it after process death crashes"
+        for name in sorted(declared - subclasses)
+    ]
+    problems += [
+        f"MainAppContent.kt: entry<{name}> references a route that is not declared in Routes.kt"
+        for name in sorted(entries - declared)
+    ]
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="origin/main", help="ref to diff against")
+    args = parser.parse_args()
+
+    files = changed_kotlin_files(args.base)
+    strings = defined_strings()
+    index = symbol_index()
+    problems: list[str] = []
+    for relative in files:
+        problems.extend(check_file(relative, strings, index))
+    problems.extend(check_route_registration())
+
+    if problems:
+        print("\n".join(problems))
+        print(f"\n{len(problems)} problem(s) in {len(files)} changed Kotlin file(s)")
+        return 1
+    print(f"Kotlin source preflight clean across {len(files)} changed file(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

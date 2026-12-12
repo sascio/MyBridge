@@ -1,6 +1,24 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.addon.AddonChannelResolution
+import com.nuvio.app.features.livetv.addon.AddonChannelSource
+import com.nuvio.app.features.livetv.addon.AddonChannelSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelStreamResolver
+import com.nuvio.app.features.livetv.addon.LIVE_TV_TYPE
+import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
+import com.nuvio.app.features.livetv.addon.addonChannelsToLiveTv
+import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import com.nuvio.app.features.livetv.addon.isAddonChannel
+import com.nuvio.app.features.livetv.addon.loadAddonChannels
+import com.nuvio.app.features.livetv.addon.mergeAddonChannels
+import com.nuvio.app.features.livetv.addon.vanishedAddonChannels
+import com.nuvio.app.features.livetv.m3u.M3uParser
+import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
+import com.nuvio.app.features.livetv.recovery.restoreChannelIds
+import com.nuvio.app.features.livetv.recovery.LostChannels
+
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.httpGetText
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
@@ -34,6 +52,21 @@ object LiveTvRepository {
     private var refreshJob: Job? = null
     private var restoredEpg: LiveTvCachedEpg? = null
     private var epgJob: Job? = null
+    /**
+     * The addon channel load. Separate from [refreshJob] so a slow or hanging addon
+     * cannot delay the playlists appearing, and so a second refresh cancels the
+     * previous addon load rather than racing it.
+     */
+    private var addonRefreshJob: Job? = null
+
+    /**
+     * The addon sources the current channel list was built from.
+     *
+     * Tuning in needs an addon channel's manifest URL and upstream id. Those are recorded
+     * here when the list is built rather than parsed back out of the channel id: an
+     * upstream id can itself contain the separator, so the id is not reliably invertible.
+     */
+    private val addonChannelSources = MutableStateFlow<List<AddonChannelSource>>(emptyList())
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
@@ -55,6 +88,12 @@ object LiveTvRepository {
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
         )
         publishNavigationVisibility()
+        // Scheduled recordings look their channel up when they start; installing
+        // the resolver here keeps the recorder free of a dependency on this class.
+        com.nuvio.app.features.livetv.recording.LiveTvRecordingChannels.install { channelId ->
+            _uiState.value.channels.firstOrNull { it.id == channelId }
+        }
+        com.nuvio.app.features.livetv.recording.LiveTvRecorder.ensureLoaded()
     }
 
     fun ensureChannelsLoaded() {
@@ -290,9 +329,60 @@ object LiveTvRepository {
         refreshEpg(force = true)
     }
 
-    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel =
-        if (channel.stalkerCommand.isNullOrBlank()) channel
-        else preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel = when {
+        channel.isAddonChannel() -> prepareAddonChannelForPlayback(channel)
+        channel.stalkerCommand.isNullOrBlank() -> channel
+        else -> preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+    }
+
+    /**
+     * Fetches a fresh link for an addon channel at the moment it is tuned in.
+     *
+     * Addon channels carry no stream URL when loaded, because an addon's live links expire
+     * within seconds and one stored at load time would be dead by the time anybody watched.
+     *
+     * A channel that cannot be resolved is returned unchanged, with the reason published
+     * on the state, so the viewer is told *why* it will not play instead of getting a
+     * player and an unexplained failure.
+     */
+    private suspend fun prepareAddonChannelForPlayback(channel: LiveTvChannel): LiveTvChannel {
+        val source = addonChannelSources.value.firstOrNull { source ->
+            channel.id.startsWith(addonLiveTvChannelId(source.id, ""))
+        }
+        if (source == null) {
+            // The addon was disabled or uninstalled since the channel list was built.
+            _uiState.value = _uiState.value.copy(
+                addonChannelErrors = listOf(
+                    "The addon that provides this channel is no longer available.",
+                ),
+            )
+            return channel
+        }
+        val prefix = addonLiveTvChannelId(source.id, "")
+        val upstreamId = channel.id.removePrefix(prefix)
+        return when (
+            val resolved = AddonChannelStreamResolver.resolve(
+                channelId = channel.id,
+                manifestUrl = source.manifestUrl,
+                upstreamId = upstreamId,
+                type = LIVE_TV_TYPE,
+            )
+        ) {
+            is AddonChannelResolution.Playable -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = emptyList())
+                val best = resolved.streams.first()
+                channel.copy(streamUrl = best.url, headers = best.headers)
+            }
+            is AddonChannelResolution.Unavailable -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
+                channel
+            }
+            is AddonChannelResolution.Failed -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
+                channel
+            }
+        }
+    }
 
     fun refresh() {
         ensureLoaded()
@@ -341,7 +431,8 @@ object LiveTvRepository {
                             LiveTvPlaylistType.LocalFile -> playlist.source
                         }
                         withContext(Dispatchers.Default) {
-                            parseM3uEpgUrls(payload) to parseM3uPlaylist(payload, playlist)
+                            val parsed = M3uParser.parse(payload)
+                            parsed.epgUrls to parsed.toChannels(playlist)
                         }
                     }
                 }
@@ -394,6 +485,41 @@ object LiveTvRepository {
                 failedPlaylistNames.isNotEmpty() &&
                 previousChannels.isNotEmpty() &&
                 channelsSignature == signature
+            // A channel a provider has moved comes back with a new id, which would
+            // orphan the viewer's favourite. Recover those before publishing the list,
+            // and rewrite the stored ids so the recovery is not merely cosmetic.
+            val recovered = if (keepPrevious) {
+                emptyList()
+            } else {
+                withContext(Dispatchers.Default) {
+                    LostChannels.recover(
+                        lostIds = previousChannels.map { it.id }.toSet() - fetchedChannels.map { it.id }.toSet(),
+                        previous = previousChannels,
+                        available = fetchedChannels,
+                    )
+                }
+            }
+            if (recovered.isNotEmpty()) {
+                val restored = restoreChannelIds(
+                    favoriteChannelIds = _uiState.value.favoriteChannelIds,
+                    recentChannelIds = _uiState.value.recentChannelIds,
+                    lastWatchedChannelId = LiveTvStorage.loadLastWatchedChannelId(),
+                    recovered = recovered,
+                    available = fetchedChannels,
+                )
+                persistFavoriteChannelIds(restored.favoriteChannelIds)
+                LiveTvStorage.saveRecentChannelIdsBlob(
+                    restored.recentChannelIds.joinToString("\n"),
+                )
+                // Only overwrite when there is still a channel to point at: otherwise the
+                // stored value would name an id that no longer exists.
+                restored.lastWatchedChannelId?.let { LiveTvStorage.saveLastWatchedChannelId(it) }
+                _uiState.value = _uiState.value.copy(
+                    favoriteChannelIds = restored.favoriteChannelIds,
+                    recentChannelIds = restored.recentChannelIds,
+                )
+            }
+
             val channels = if (keepPrevious) previousChannels else fetchedChannels
             _uiState.value = _uiState.value.copy(
                 playlistUrl = playlists.firstEnabledUrlSource(),
@@ -422,6 +548,101 @@ object LiveTvRepository {
                 }
             }
             refreshEpg(force = false)
+            refreshAddonChannels(signature)
+        }
+    }
+
+    /**
+     * Switches one addon Live TV source on or off.
+     *
+     * The choice is stored and the grid reloaded, so switching a source off removes its
+     * channels from view *and* from the next launch - rather than only hiding them until
+     * something refreshes.
+     */
+    fun setAddonChannelSourceEnabled(sourceId: String, enabled: Boolean) {
+        ensureLoaded()
+        if (sourceId.isBlank()) return
+        val disabled = AddonChannelSettings.parseDisabledSourceIds(
+            LiveTvStorage.loadAddonChannelSourceStatesBlob(),
+        )
+        val updated = if (enabled) disabled - sourceId else disabled + sourceId
+        LiveTvStorage.saveAddonChannelSourceStatesBlob(
+            AddonChannelSettings.serializeDisabledSourceIds(updated),
+        )
+        refreshAddonChannels(_uiState.value.playlistUrl)
+    }
+
+    /**
+     * Merges the Live TV channels offered by installed addons into the grid.
+     *
+     * Addon channels are not a separate list the viewer has to visit: they join the same
+     * channels, marked by their id, so groups, search, parental group locks, favourites
+     * and history apply to them without any of that being taught about addons.
+     *
+     * Failures are per addon and never remove anything. One addon being unreachable must
+     * not empty a grid that the playlists filled, and a channel that vanished is reported
+     * rather than deleted - the viewer's favourite is stored against it.
+     */
+    private fun refreshAddonChannels(playlistSignature: String) {
+        addonRefreshJob?.cancel()
+        addonRefreshJob = scope.launch {
+            val manifests = AddonRepository.uiState.value.addons
+                .filter { it.isActive }
+                .mapNotNull { it.manifest }
+            val sources = AddonChannelSettings.applyStoredStates(
+                sources = discoverAddonChannelSources(manifests),
+                disabledSourceIds = AddonChannelSettings.parseDisabledSourceIds(
+                    LiveTvStorage.loadAddonChannelSourceStatesBlob(),
+                ),
+            )
+            if (sources.isEmpty()) {
+                // No addon offers Live TV any more: drop the ones we were showing, but
+                // leave the playlist channels untouched.
+                val current = _uiState.value
+                addonChannelSources.value = emptyList()
+                if (current.channels.any { it.isAddonChannel() }) {
+                    _uiState.value = current.copy(
+                        channels = current.channels.filterNot { it.isAddonChannel() },
+                        addonChannelErrors = emptyList(),
+                    )
+                }
+                return@launch
+            }
+            addonChannelSources.value = sources
+            val load = loadAddonChannels(sources)
+            val current = _uiState.value
+            // An addon that failed says nothing about whether its channels still exist, and
+            // a total outage must not empty the grid: the viewer would watch their channels
+            // disappear for a reason that has nothing to do with the channels. Keep what is
+            // already showing and report the failure instead.
+            val keptOnFailure = load.channels.isEmpty() && load.errors.isNotEmpty()
+            val refreshed = if (keptOnFailure) {
+                current.channels
+            } else {
+                mergeAddonChannels(
+                    existing = current.channels,
+                    addonChannels = addonChannelsToLiveTv(load.channels),
+                )
+            }
+            // A channel that went away is worth saying out loud, but it is not a reason to
+            // delete the id a favourite or history entry points at.
+            val vanished = if (keptOnFailure) {
+                // Nothing was removed, so nothing has vanished.
+                emptyList()
+            } else {
+                vanishedAddonChannels(current.channels, refreshed)
+            }
+            _uiState.value = current.copy(
+                channels = refreshed,
+                addonChannelErrors = load.errors.values.toList(),
+                vanishedAddonChannelNames = vanished.map { it.name },
+            )
+            if (playlistSignature.isNotBlank() && refreshed.isNotEmpty()) {
+                val savedAt = Clock.System.now().toEpochMilliseconds()
+                withContext(Dispatchers.Default) {
+                    LiveTvCacheStore.saveChannels(playlistSignature, savedAt, detectedEpgUrls, refreshed)
+                }
+            }
         }
     }
 
@@ -459,8 +680,18 @@ object LiveTvRepository {
         refreshEpg(force = false)
     }
 
+    /**
+     * @param force an explicit refresh (the viewer asked). An automatic one is deferred
+     *   while the player is on screen, because a guide download competing with the video
+     *   shows up as a stutter in what they are watching.
+     */
     fun refreshEpg(force: Boolean = true) {
         ensureLoaded()
+        if (!force && LiveTvBackgroundWork.isPlayerOpen) {
+            // Nothing is lost: the refresh runs the next time it is asked for, and the
+            // guide already on screen stays usable.
+            return
+        }
         val state = _uiState.value
         val requests = buildEpgRequests(state)
         epgJob?.cancel()
@@ -675,246 +906,43 @@ internal class LiveTvEpgRequest(
     val load: suspend (Long) -> LiveTvEpgGuide,
 )
 
-internal fun parseM3uEpgUrls(payload: String): List<String> {
-    val header = payload.lineSequence()
-        .map(String::trim)
-        .firstOrNull(String::isNotBlank)
-        ?: return emptyList()
-    if (!header.startsWith("#EXTM3U", ignoreCase = true)) return emptyList()
-    return listOf("url-tvg", "x-tvg-url", "tvg-url")
-        .mapNotNull { key -> readM3uAttribute(header, key) }
-        .flatMap { value -> value.split(',') }
-        .map(String::trim)
-        .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
-        .distinct()
-}
+internal fun parseM3uEpgUrls(payload: String): List<String> = M3uParser.parse(payload).epgUrls
 
+/**
+ * Reads [payload] into channels, through the shared parser in [M3uParser].
+ *
+ * The parser itself knows the format; this only maps its entries onto this module's
+ * channel model - identity, playlist attribution and the default request headers a
+ * stream expects when the playlist says nothing.
+ */
 internal fun parseM3uPlaylist(
     payload: String,
     playlist: LiveTvPlaylist? = null,
-): List<LiveTvChannel> {
-    val channels = mutableListOf<LiveTvChannel>()
-    var pendingInfo: M3uInfo? = null
-    val pendingHeaders = LinkedHashMap<String, String>()
-    var pendingStreamType: String? = null
+): List<LiveTvChannel> = M3uParser.parse(payload).toChannels(playlist)
 
-    payload.lineSequence()
-        .map(String::trim)
-        .filter(String::isNotBlank)
-        .forEach { line ->
-            when {
-                line.startsWith("#EXTINF", ignoreCase = true) -> {
-                    val info = parseExtInf(line)
-                    pendingInfo = info
-                    info.headers.forEach { (key, value) -> pendingHeaders.putM3uHeader(key, value) }
-                }
-                line.startsWith("#EXTVLCOPT", ignoreCase = true) -> {
-                    parseVlcOption(line.substringAfter(':', missingDelimiterValue = ""))
-                        ?.let { (key, value) -> pendingHeaders.putM3uHeader(key, value) }
-                }
-                line.startsWith("#EXTHTTP", ignoreCase = true) -> {
-                    parseExtHttp(line.substringAfter(':', missingDelimiterValue = ""))
-                        .forEach { (key, value) -> pendingHeaders.putM3uHeader(key, value) }
-                }
-                line.startsWith("#KODIPROP", ignoreCase = true) -> {
-                    parseKodiProp(line.substringAfter(':', missingDelimiterValue = ""), pendingHeaders)
-                        ?.let { pendingStreamType = it }
-                }
-                line.startsWith("#") -> Unit
-                else -> {
-                    val (streamUrl, urlHeaders) = splitM3uStreamUrl(line)
-                    if (streamUrl.isBlank()) return@forEach
-                    urlHeaders.forEach { (key, value) -> pendingHeaders.putM3uHeader(key, value) }
-                    val info = pendingInfo
-                    val name = info?.name?.takeIf(String::isNotBlank)
-                        ?: streamUrl.substringAfterLast('/').substringBefore('?').ifBlank { "Channel" }
-                    channels += LiveTvChannel(
-                        id = stableChannelId(streamUrl, channels.size),
-                        name = name,
-                        streamUrl = streamUrl,
-                        logoUrl = info?.logoUrl?.takeIf(String::isNotBlank),
-                        group = info?.group?.takeIf(String::isNotBlank),
-                        playlistId = playlist?.id,
-                        playlistName = playlist?.name,
-                        // The playlist's own headers win; otherwise the channel opens as VLC does.
-                        headers = defaultLiveTvStreamHeaders(streamUrl) + pendingHeaders,
-                        streamType = pendingStreamType,
-                        epgId = info?.epgId?.takeIf(String::isNotBlank),
-                        catchup = info?.catchup,
-                    )
-                    pendingInfo = null
-                    pendingHeaders.clear()
-                    pendingStreamType = null
-                }
-            }
-        }
-
-    return channels.distinctBy { it.streamUrl }
-}
-
-private data class M3uInfo(
-    val name: String,
-    val logoUrl: String?,
-    val group: String?,
-    val epgId: String? = null,
-    val headers: Map<String, String> = emptyMap(),
-    val catchup: LiveTvCatchup? = null,
-)
-
-private fun parseExtInf(line: String): M3uInfo {
-    val name = line.substring(extInfNameDelimiterIndex(line) + 1)
-        .trim()
-        .ifBlank {
-            readM3uAttribute(line, "tvg-name").orEmpty()
-        }
-    val headers = buildMap {
-        (readM3uAttribute(line, "http-user-agent") ?: readM3uAttribute(line, "user-agent"))
-            ?.let { put("User-Agent", it) }
-        (
-            readM3uAttribute(line, "http-referrer")
-                ?: readM3uAttribute(line, "http-referer")
-                ?: readM3uAttribute(line, "referrer")
-                ?: readM3uAttribute(line, "referer")
-            )?.let { put("Referer", it) }
+private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?): List<LiveTvChannel> {
+    val seen = HashSet<String>(channels.size)
+    val mapped = ArrayList<LiveTvChannel>(channels.size)
+    channels.forEach { entry ->
+        // A playlist commonly lists the same stream once per quality tier or region.
+        // Keeping the first is what the grid wants, and it keeps identity stable.
+        if (entry.streamUrl.isBlank() || !seen.add(entry.streamUrl)) return@forEach
+        mapped += LiveTvChannel(
+            id = stableChannelId(entry.streamUrl, mapped.size),
+            name = entry.name,
+            streamUrl = entry.streamUrl,
+            logoUrl = entry.logoUrl,
+            group = entry.group,
+            playlistId = playlist?.id,
+            playlistName = playlist?.name,
+            // The playlist's own headers win; otherwise the channel opens as VLC does.
+            headers = defaultLiveTvStreamHeaders(entry.streamUrl) + entry.headers,
+            streamType = entry.drm?.manifestType,
+            epgId = entry.epgId,
+            catchup = entry.catchup,
+        )
     }
-    return M3uInfo(
-        name = name,
-        logoUrl = readM3uAttribute(line, "tvg-logo"),
-        group = readM3uAttribute(line, "group-title"),
-        epgId = readM3uAttribute(line, "tvg-id"),
-        headers = headers,
-        catchup = parseCatchupAttributes(line),
-    )
-}
-
-/**
- * Reads the archive attributes a playlist may carry.
- *
- * `catchup`/`catchup-type` names the format, `catchup-source` the template,
- * `catchup-days` (or `tvg-rec`/`timeshift`) the window. Some playlists only give a
- * window, which still means "default format"; others only give a type.
- */
-private fun parseCatchupAttributes(line: String): LiveTvCatchup? {
-    val type = readM3uAttribute(line, "catchup") ?: readM3uAttribute(line, "catchup-type")
-    val days = (
-        readM3uAttribute(line, "catchup-days")
-            ?: readM3uAttribute(line, "tvg-rec")
-            ?: readM3uAttribute(line, "timeshift")
-        )?.toIntOrNull()
-    val source = readM3uAttribute(line, "catchup-source")
-    if (type == null && (days ?: 0) <= 0 && source.isNullOrBlank()) return null
-    return LiveTvCatchup(
-        type = (type ?: "default").lowercase(),
-        source = source,
-        days = days ?: 1,
-        // Playlists outside the US write a decimal comma.
-        correctionHours = readM3uAttribute(line, "catchup-correction")
-            ?.replace(',', '.')
-            ?.toDoubleOrNull()
-            ?: 0.0,
-    )
-}
-
-private fun extInfNameDelimiterIndex(line: String): Int {
-    var inQuotes = false
-    line.forEachIndexed { index, char ->
-        when {
-            char == '"' -> inQuotes = !inQuotes
-            char == ',' && !inQuotes -> return index
-        }
-    }
-    return line.lastIndex
-}
-
-private fun parseVlcOption(option: String): Pair<String, String>? {
-    val key = option.substringBefore('=', missingDelimiterValue = "").trim().lowercase()
-    val value = option.substringAfter('=', missingDelimiterValue = "").trim().trim('"')
-    if (value.isBlank()) return null
-    return when (key) {
-        "http-user-agent" -> "User-Agent" to value
-        "http-referrer", "http-referer" -> "Referer" to value
-        "http-origin" -> "Origin" to value
-        "http-cookie" -> "Cookie" to value
-        else -> null
-    }
-}
-
-private fun parseExtHttp(json: String): Map<String, String> = runCatching {
-    val element = m3uJson.parseToJsonElement(json.trim()) as? JsonObject ?: return emptyMap()
-    element.mapNotNull { (key, value) ->
-        val content = (value as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
-        content?.let { key.trim() to it }
-    }.toMap()
-}.getOrDefault(emptyMap())
-
-private fun parseKodiProp(property: String, headers: MutableMap<String, String>): String? {
-    val key = property.substringBefore('=', missingDelimiterValue = "").trim().lowercase()
-    val value = property.substringAfter('=', missingDelimiterValue = "").trim()
-    if (value.isBlank()) return null
-    return when (key) {
-        "inputstream.adaptive.manifest_type" -> when (value.lowercase()) {
-            "mpd", "dash" -> "dash"
-            "hls", "m3u8" -> "hls"
-            "ism", "isml", "smoothstreaming" -> "ss"
-            else -> null
-        }
-        "mimetype" -> when {
-            value.contains("mpegurl", ignoreCase = true) -> "hls"
-            value.contains("dash", ignoreCase = true) -> "dash"
-            else -> null
-        }
-        "inputstream.adaptive.stream_headers",
-        "inputstream.adaptive.common_headers",
-        "inputstream.adaptive.manifest_headers" -> {
-            parseM3uHeaderQuery(value).forEach { (headerKey, headerValue) -> headers.putM3uHeader(headerKey, headerValue) }
-            null
-        }
-        else -> null
-    }
-}
-
-private fun splitM3uStreamUrl(line: String): Pair<String, Map<String, String>> {
-    val separator = line.indexOf('|')
-    if (separator < 0) return line.trim() to emptyMap()
-    return line.substring(0, separator).trim() to parseM3uHeaderQuery(line.substring(separator + 1))
-}
-
-private fun parseM3uHeaderQuery(query: String): Map<String, String> =
-    query.split('&')
-        .mapNotNull { parameter ->
-            val key = parameter.substringBefore('=', missingDelimiterValue = "").trim().decodeM3uComponent()
-            val value = parameter.substringAfter('=', missingDelimiterValue = "").trim().trim('"').decodeM3uComponent()
-            if (key.isBlank() || value.isBlank()) null else key to value
-        }
-        .toMap()
-
-private fun String.decodeM3uComponent(): String =
-    if ('%' in this) runCatching { decodeURLQueryComponent() }.getOrDefault(this) else this
-
-private fun MutableMap<String, String>.putM3uHeader(rawKey: String, value: String) {
-    val trimmedValue = value.trim()
-    if (trimmedValue.isBlank()) return
-    val key = when (rawKey.trim().lowercase()) {
-        "user-agent", "useragent", "http-user-agent" -> "User-Agent"
-        "referer", "referrer", "http-referer", "http-referrer" -> "Referer"
-        "origin", "http-origin" -> "Origin"
-        "cookie", "http-cookie" -> "Cookie"
-        else -> rawKey.trim()
-    }
-    if (key.isBlank() || key.any { it.isWhitespace() || it == ':' }) return
-    keys.firstOrNull { it.equals(key, ignoreCase = true) }?.let(::remove)
-    put(key, trimmedValue)
-}
-
-private val m3uJson = Json { ignoreUnknownKeys = true; isLenient = true }
-
-private fun readM3uAttribute(line: String, key: String): String? {
-    val marker = "$key=\""
-    val start = line.indexOf(marker, ignoreCase = true)
-    if (start < 0) return null
-    val valueStart = start + marker.length
-    val valueEnd = line.indexOf('"', startIndex = valueStart).takeIf { it >= 0 } ?: return null
-    return line.substring(valueStart, valueEnd).trim()
+    return mapped
 }
 
 private fun createUrlPlaylist(url: String, customName: String? = null): LiveTvPlaylist =

@@ -70,6 +70,17 @@ internal class PlayerScreenRuntime(
     val episodeThumbnail: String? get() = args.episodeThumbnail
     val contentType: String? get() = args.contentType
     val videoId: String? get() = args.videoId
+
+    /** Other URLs to try when the opened one fails; see [PlayerLaunch.fallbackSourceUrls]. */
+    val fallbackSourceUrls: List<String> get() = args.fallbackSourceUrls
+
+    /**
+     * Alternatives already tried this session.
+     *
+     * Held here rather than in the launch because a launch is immutable and reused when
+     * the player is recreated; this has to survive that so a retry does not loop.
+     */
+    var attemptedFallbackUrls: Set<String> = emptySet()
     val parentMetaId: String get() = args.parentMetaId
     val parentMetaType: String get() = args.parentMetaType
     val providerAddonId: String? get() = args.providerAddonId

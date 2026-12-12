@@ -330,12 +330,142 @@ what remains is recorded in
 [`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md), which is an
 internal engineering document rather than release-note text.
 
+## Live TV — multiview
+
+Up to four channels play at once, each on its own player engine instance built
+from the same `PlatformPlayerSurface` the full player uses, with `liveStream =
+true` so every tile gets live buffering and recovery. Exactly one tile is audible;
+the others are muted at the engine rather than by hiding video, so the grid costs
+decode time but only one audio path. Tapping a silent tile moves audio to it,
+tapping the audible tile opens that channel full screen.
+
+The selection rules are a pure model because the failure modes are not visual:
+the same channel cannot be added twice (two decodes of one stream), removing the
+audible tile moves audio rather than leaving a silent grid, and removing a middle
+tile does not re-flow the others out from under the user. A new channel reuses the
+lowest free slot. 16 tests.
+
+Reached from the grid action on a channel card; the second channel opens the grid
+and later additions stay on the Live TV screen so the user keeps their place.
+
+**Platform note.** Each tile is a real decode on both platforms because both
+implement `PlatformPlayerSurface`. Four simultaneous 1080p streams is a device
+capability, not a code path: on a host that cannot sustain four decodes, tiles will
+drop frames or fail individually and the grid reports the failure per tile rather
+than failing as a whole.
+
+## Live TV — parental controls
+
+A PIN of four digits or more locks chosen channel groups, and optionally any group
+whose name looks adult. The gate is enforced at the single place a channel can
+start playing, so grid, guide, recents, favourites and the reminder dialog all obey
+it without each carrying its own check. An unlock lasts for the session only, so
+closing the app re-locks and no extra secret is written to disk. The PIN itself
+lives in the profile-scoped Live TV store alongside the rest of the module's
+settings.
+
+Adult-name matching is word-bounded on purpose. A substring test locks
+"Sex Education" because it contains "sexy", so a test pins that false positive
+alongside the true positives. A channel with no group is never locked by name,
+because there is nothing the user could have locked.
+
+Managed in Live TV settings: set or remove the PIN, toggle automatic adult
+grouping, and lock individual groups taken from the loaded playlist. 11 tests.
+
+## Live TV — programme reminders
+
+From a channel's guide sheet, any programme that has not started yet can be
+reminded about. A reminder is offered a minute before the start and for ten
+minutes after, earliest first, never twice in a session, and is dropped once its
+programme has long finished. The due-reminder dialog offers Watch, which tunes the
+channel through the same path a tap on the channel would, including the parental
+gate.
+
+The rule is a pure function over (reminders, now, already-shown) so it is tested
+without a clock. The host lives with the Live TV screen rather than at app level,
+so it costs nothing when the user is elsewhere. Reminders persist per profile.
+12 tests.
+
+## Live TV — recording
+
+Record from a channel (manual, no planned end) or from a guide listing (scheduled
+with two minutes of padding at each end). Capture reuses the app's existing
+download transfer rather than opening a second HTTP path, so headers, redirects,
+resume, partial-file cleanup and both platforms' storage come with it.
+
+**The limitation, stated plainly:** capture runs until the provider ends the
+response or the user stops it. An endless live stream cannot complete on its own,
+so a scheduled recording stops by cancelling at its planned end and keeps what was
+written. That is why there is a PARTIAL status rather than treating an early stop
+as a failure: a capture that produced a usable file stays playable and is shown
+with the reason it stopped. Only a capture with nothing usable is FAILED. A
+process death settles an in-flight capture as partial on next load.
+
+The recordings list shows newest first with plain-language status and size, plays
+finished files through the ordinary player so seeking and tracks behave normally,
+and can stop or delete. Scheduled captures are driven by an app-level tick, so
+they start while the user is elsewhere. 15 tests.
+
+**Platform note.** Both platforms record, because both implement the download
+transfer the recorder drives. A recording that finishes while the app is not
+running cannot be started by the app, because neither platform schedules a
+background wake-up for it; a schedule that comes due is started the next time the
+app runs, and one whose programme has entirely passed is dropped after a day
+rather than started late.
+
+## Player — outro timestamps past the end of the file
+
+A provider can report an outro for a longer cut than the file we have. The
+next-episode card is only shown at the outro start, so an outro past the end of
+the file pins the card to a position the viewer can never reach and it silently
+stops appearing, only on the affected titles. Outros that start beyond the
+duration are now dropped, letting the configured percentage/minutes threshold take
+over exactly as it would for a title with no outro data. An outro that starts
+inside the file and ends past it is kept, because only the start matters. 5 tests.
+
+## Player — preloading before the post-credits skip
+
+When the credits are followed by a scene, the skip button jumps to that scene and
+the next-episode card only appears after it. Preloading from the card's threshold
+therefore began the source fetch while the scene was already playing — too late to
+hide the wait. The preload now also triggers when the lead time reaches the point
+where that jump starts, using the same interval logic the skip button itself
+consults. A provider that reports the credits twice resolves to the earliest jump,
+and an outro past the end of the file is not treated as one. 6 tests.
+
+## Subtitles — an installed font's own line height
+
+Wrapped subtitle lines were spaced by the text engine's default leading, which for
+a custom font is often tighter than the font intends: a two-line subtitle looked
+cramped on the second line. The font's own metrics are now used — the OS/2 Windows
+ascent plus descent when present, otherwise hhea ascent minus descent, ignoring the
+line gap — which is the same rule libass uses, so a converted font looks the way it
+did in the reference player. The default family is unchanged because it is already
+laid out correctly. 8 tests, including truncated, empty and zero-metric files.
+
+## Profiles — a remembered profile that is not the first one
+
+Startup biometric unlock was hardcoded to profile index 1, so every other
+PIN-protected profile was dropped to the profile grid on relaunch even though the
+app had remembered it: the viewer asked to be remembered and was not. Any locked
+profile now gets the biometric offer, and still falls back to the PIN screen when
+biometrics are unavailable or declined. The decision is a pure function with three
+explicit outcomes (enter, unlock, none) instead of a nullable profile that
+conflated "locked" with "nothing remembered". 9 tests.
+
+## Navigation — Live TV sub-screens and process death
+
+The recordings and multiview screens were declared and reachable, but neither was
+registered for saved-state restore. That compiles and navigates correctly, then
+crashes when the system reclaims the process while one of them is open — the kind
+of failure a UI test never reaches. Both are registered now. The source preflight
+checks every declared route against both its navigation entry and its saved-state
+registration, so the gap cannot reopen silently; 5 tests.
+
 ## Not done
 
 - No version bump, no tag beyond the existing convention, no published artifact,
   no announcement.
-- Multiview, recording, reminders and parental controls are recorded as blocked
-  in `LIVE-TV-PARITY.md`, with the reason for each.
 
 ## Release readiness
 

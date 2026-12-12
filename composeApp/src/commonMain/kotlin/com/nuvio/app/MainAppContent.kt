@@ -56,6 +56,9 @@ import com.nuvio.app.core.ui.LocalPosterClickAnchor
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
+import com.nuvio.app.navigation.LiveTvMultiviewRoute
+import com.nuvio.app.navigation.LiveTvRecordingsRoute
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
@@ -137,6 +140,8 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
+import com.nuvio.app.features.livetv.catchupUrlAlternatives
+import com.nuvio.app.features.livetv.LiveTvBackgroundWork
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -430,6 +435,16 @@ internal fun MainAppContent(
         ServerRepository.ensureLoaded()
         ServerRepository.uiState
     }.collectMappedAsState { it.revision }
+
+    // Scheduled recordings start and stop from here rather than from the
+    // recordings screen, so a schedule runs while the user is elsewhere in the app.
+    LaunchedEffect(ownsAppRuntime) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        while (true) {
+            tickLiveTvRecordings()
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
 
     LaunchedEffect(appContentGeneration, serversRevision) {
         if (!ownsAppRuntime) return@LaunchedEffect
@@ -1585,6 +1600,27 @@ internal fun MainAppContent(
             }
         }
 
+        // Multiview: the grid is session state; starting it needs two channels,
+        // which `LiveTvScreen` enforces before calling onOpenMultiview.
+        val onLiveTvAddToMultiview: (LiveTvChannel) -> Unit = { channel ->
+            coroutineScope.launch {
+                val playable = runCatching {
+                    LiveTvRepository.prepareForPlayback(channel)
+                }.getOrDefault(channel)
+                if (LiveTvMultiviewRepository.state.value.tiles.isEmpty()) {
+                    LiveTvMultiviewRepository.start(playable)
+                } else {
+                    LiveTvMultiviewRepository.add(playable)
+                }
+            }
+        }
+        val onLiveTvOpenMultiview: () -> Unit = {
+            navController.navigate(LiveTvMultiviewRoute)
+        }
+        val onLiveTvOpenRecordings: () -> Unit = {
+            navController.navigate(LiveTvRecordingsRoute)
+        }
+
         // Archive playback: same player and headers as the live channel, but the URL
         // the provider's catch-up format asks for, and metadata describing the
         // programme rather than the channel, so history reads sensibly.
@@ -1606,6 +1642,16 @@ internal fun MainAppContent(
                         videoId = "${channel.id}:${programme.startMillis}",
                         parentMetaId = channel.id,
                         parentMetaType = "live",
+                        // Panels differ in which archive request they answer, so the other
+                        // forms travel with the launch and are tried if this one fails.
+                        fallbackSourceUrls = runCatching {
+                            catchupUrlAlternatives(
+                                url = catchupUrl,
+                                serverTimeZone = null,
+                                showMinutes = ((programme.endMillis - programme.startMillis) / 60_000L)
+                                    .takeIf { it > 0 },
+                            )
+                        }.getOrDefault(emptyList()),
                     ),
                 )
                 navController.navigate(PlayerRoute(launchId = launchId))
@@ -1798,6 +1844,9 @@ internal fun MainAppContent(
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onLiveTvChannelClick = onLiveTvChannelClick,
                                 onLiveTvCatchupClick = onLiveTvCatchupClick,
+                                onLiveTvAddToMultiview = onLiveTvAddToMultiview,
+                                onLiveTvOpenMultiview = onLiveTvOpenMultiview,
+                                onLiveTvOpenRecordings = onLiveTvOpenRecordings,
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,
@@ -1929,6 +1978,41 @@ internal fun MainAppContent(
                         )
                     }
                 }
+                entry<LiveTvRecordingsRoute> { _ ->
+                    LiveTvRecordingsDestination(
+                        onOpenRecording = { recording ->
+                            // A finished recording is a local file; the provider name
+                            // stays "Live TV" so history reads sensibly.
+                            val fileUri = recording.fileId
+                            if (fileUri != null) {
+                                val launchId = PlayerLaunchStore.put(
+                                    PlayerLaunch(
+                                        profileId = activePlaybackProfileId,
+                                        title = recording.title,
+                                        sourceUrl = fileUri,
+                                        logo = recording.channelLogoUrl,
+                                        streamTitle = recording.title,
+                                        streamSubtitle = recording.channelName,
+                                        providerName = "Live TV",
+                                        providerAddonId = "live-tv",
+                                        contentType = "live",
+                                        videoId = recording.id,
+                                        parentMetaId = recording.channelId,
+                                        parentMetaType = "live",
+                                    ),
+                                )
+                                navController.navigate(PlayerRoute(launchId = launchId))
+                            }
+                        },
+                    )
+                }
+                entry<LiveTvMultiviewRoute> { _ ->
+                    LiveTvMultiviewDestination(
+                        navController = navController,
+                        onOpenChannel = onLiveTvChannelClick,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 entry<PlayerRoute>(
                     metadata = if (isIos) {
                         NavDisplay.transitionSpec {
@@ -1959,7 +2043,14 @@ internal fun MainAppContent(
                     } else {
                     DisposableEffect(Unit) {
                         AppBackgroundRepository.suspend()
-                        onDispose { AppBackgroundRepository.resume() }
+                        // Defer optional Live TV downloads while the player is on screen:
+                        // they compete with the video for the processor and the network,
+                        // and the stutter lands on the thing the viewer actually chose.
+                        LiveTvBackgroundWork.setPlayerOpen(true)
+                        onDispose {
+                            AppBackgroundRepository.resume()
+                            LiveTvBackgroundWork.setPlayerOpen(false)
+                        }
                     }
                     OpaqueAppSurfaces {
                         PlayerDestination(

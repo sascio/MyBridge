@@ -92,6 +92,16 @@ data class LiveTvUiState(
     val epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
+    /**
+     * Per-addon reasons Live TV contributed nothing, already written for a viewer.
+     *
+     * Kept separate from [errorMessage] because the two call for different fixes: a
+     * playlist failure means the playlists are wrong, an addon failure means one addon
+     * is, and the rest of the grid is still perfectly usable.
+     */
+    val addonChannelErrors: List<String> = emptyList(),
+    /** Addon channels that were showing and are no longer offered, by name. */
+    val vanishedAddonChannelNames: List<String> = emptyList(),
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||

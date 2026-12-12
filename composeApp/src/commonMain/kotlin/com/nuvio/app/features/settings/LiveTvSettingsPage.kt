@@ -16,6 +16,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,16 +30,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.livetv.addon.AddonChannelSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelSource
+import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
+import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
 import com.nuvio.app.features.livetv.LiveTvPlaylistType
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvStalkerSettings
+import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_parental_cancel
+import nuvio.composeapp.generated.resources.live_tv_parental_clear_pin
+import nuvio.composeapp.generated.resources.live_tv_parental_pin_label
+import nuvio.composeapp.generated.resources.live_tv_parental_set_pin
+import nuvio.composeapp.generated.resources.live_tv_parental_settings_description
+import nuvio.composeapp.generated.resources.live_tv_parental_settings_title
+import nuvio.composeapp.generated.resources.live_tv_parental_lock_adult
 import nuvio.composeapp.generated.resources.action_remove
+import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_sources
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_source_channel_count
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_channels_unavailable
 import nuvio.composeapp.generated.resources.live_tv_settings_add_local_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_add_url_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_cancel_edit
@@ -161,6 +179,31 @@ internal fun LazyListScope.liveTvSettingsContent(
         }
     }
 
+    // Only addons that actually offer Live TV appear here: a section listing every
+    // installed addon would suggest they all provide channels.
+    item {
+        val installedAddons by AddonRepository.uiState.collectAsStateWithLifecycle()
+        val addonSources = discoverAddonChannelSources(
+            installedAddons.addons.filter { it.isActive }.mapNotNull { it.manifest },
+        )
+        // Only addons that actually offer Live TV appear: a list of every installed
+        // addon would imply they all provide channels.
+        if (addonSources.isNotEmpty()) {
+            SettingsSection(
+                title = stringResource(Res.string.live_tv_settings_section_addon_sources),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    LiveTvAddonSourcesRow(
+                        isTablet = isTablet,
+                        sources = addonSources,
+                        uiState = uiState,
+                    )
+                }
+            }
+        }
+    }
+
     item {
         SettingsSection(
             title = stringResource(Res.string.live_tv_settings_section_epg),
@@ -171,6 +214,150 @@ internal fun LazyListScope.liveTvSettingsContent(
                     isTablet = isTablet,
                     uiState = uiState,
                 )
+            }
+        }
+    }
+
+    item {
+        SettingsSection(
+            title = stringResource(Res.string.live_tv_parental_settings_title),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                LiveTvParentalSettingsRow(
+                    isTablet = isTablet,
+                    channels = uiState.channels,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Parental controls.
+ *
+ * The PIN is entered and shown masked; groups come from the loaded playlist so the
+ * user locks groups that actually exist rather than typing names. Nothing here is
+ * destructive: removing the PIN unlocks everything rather than hiding controls.
+ */
+@Composable
+private fun LiveTvParentalSettingsRow(
+    isTablet: Boolean,
+    channels: List<com.nuvio.app.features.livetv.LiveTvChannel>,
+) {
+    val settings by com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+        .parentalSettings.collectAsStateWithLifecycle()
+    var pinDraft by remember { mutableStateOf("") }
+    var isEditingPin by remember { mutableStateOf(false) }
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+
+    val groups = remember(channels) {
+        channels.mapNotNull { it.group?.trim()?.takeIf(String::isNotEmpty) }.distinct().sorted()
+    }
+
+    LaunchedEffect(Unit) {
+        com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.ensureLoaded()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.live_tv_parental_settings_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (isEditingPin) {
+            OutlinedTextField(
+                value = pinDraft,
+                onValueChange = { pinDraft = it.filter(Char::isDigit).take(12) },
+                label = { Text(stringResource(Res.string.live_tv_parental_pin_label)) },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = {
+                        com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.saveParentalSettings(
+                            settings.copy(pin = pinDraft),
+                        )
+                        pinDraft = ""
+                        isEditingPin = false
+                    },
+                    enabled = pinDraft.length >= com.nuvio.app.features.livetv.LiveTvParentalSettings.MinPinLength,
+                ) {
+                    Text(stringResource(Res.string.live_tv_parental_set_pin))
+                }
+                TextButton(onClick = { isEditingPin = false; pinDraft = "" }) {
+                    Text(stringResource(Res.string.live_tv_parental_cancel))
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { isEditingPin = true }) {
+                    Text(stringResource(Res.string.live_tv_parental_set_pin))
+                }
+                if (settings.isEnabled) {
+                    TextButton(
+                        onClick = {
+                            com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+                                .saveParentalSettings(settings.copy(pin = ""))
+                        },
+                    ) {
+                        Text(stringResource(Res.string.live_tv_parental_clear_pin))
+                    }
+                }
+            }
+        }
+
+        if (settings.isEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.live_tv_parental_lock_adult),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = settings.lockAdultContent,
+                    onCheckedChange = {
+                        com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+                            .saveParentalSettings(settings.copy(lockAdultContent = it))
+                    },
+                )
+            }
+
+            groups.forEach { group ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = group,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = group in settings.lockedGroups,
+                        onCheckedChange = { locked ->
+                            com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+                                .setGroupLocked(group, locked)
+                        },
+                    )
+                }
             }
         }
     }
@@ -236,6 +423,30 @@ private fun LiveTvManualReloadRow(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        // What the installed addons contributed. Shown next to the playlist status
+        // because from the viewer's side these are all just "channels", and an addon
+        // that stopped supplying its share is the same kind of problem as a playlist
+        // that did - but each has its own fix, so each gets its own line.
+        uiState.addonChannelErrors.forEach { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (uiState.vanishedAddonChannelNames.isNotEmpty()) {
+            // Reported, never deleted: the viewer's favourite is still stored against it,
+            // and the channel may well be back after the addon's next refresh.
+            Text(
+                text = stringResource(
+                    Res.string.live_tv_settings_addon_channels_unavailable,
+                    uiState.vanishedAddonChannelNames.size,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -838,3 +1049,59 @@ private fun liveTvOutlinedTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = MaterialTheme.colorScheme.surface,
     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
 )
+
+/**
+ * The addon channels available to Live TV, each switchable.
+ *
+ * Switching one off removes its channels from the grid and remembers the choice; it does
+ * not uninstall the addon, which would also remove its films and series.
+ */
+@Composable
+private fun LiveTvAddonSourcesRow(
+    isTablet: Boolean,
+    sources: List<AddonChannelSource>,
+    uiState: LiveTvUiState,
+) {
+    val disabledIds = remember(uiState.channels) {
+        AddonChannelSettings.parseDisabledSourceIds(LiveTvStorage.loadAddonChannelSourceStatesBlob())
+    }
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    Column(modifier = Modifier.fillMaxWidth()) {
+        sources.forEach { source ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = source.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    // Counted with the same id builder the merge uses, so the number
+                    // shown cannot drift from how the channels were created.
+                    val channelCount = uiState.channels.count {
+                        it.id.startsWith(addonLiveTvChannelId(source.id, ""))
+                    }
+                    if (channelCount > 0) {
+                        Text(
+                            text = stringResource(Res.string.live_tv_settings_addon_source_channel_count, channelCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = source.id !in disabledIds,
+                    onCheckedChange = { enabled ->
+                        LiveTvRepository.setAddonChannelSourceEnabled(source.id, enabled)
+                    },
+                )
+            }
+        }
+    }
+}

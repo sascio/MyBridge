@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +56,7 @@ import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.livetv.recording.liveTvRecordingId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -58,6 +65,10 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_epg_guide_title
 import nuvio.composeapp.generated.resources.live_tv_epg_minutes_left
+import nuvio.composeapp.generated.resources.live_tv_recording_schedule
+import nuvio.composeapp.generated.resources.live_tv_recording_status_scheduled
+import nuvio.composeapp.generated.resources.live_tv_reminder_add
+import nuvio.composeapp.generated.resources.live_tv_reminder_remove
 import nuvio.composeapp.generated.resources.live_tv_epg_next
 import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
 import nuvio.composeapp.generated.resources.live_tv_epg_now
@@ -183,6 +194,12 @@ fun LiveTvEpgGuideSheet(
     nowMillis: Long,
     onPlayClick: () -> Unit,
     onDismiss: () -> Unit,
+    /** Programme keys ("<channelId>|<startMillis>") that already have a reminder. */
+    reminderKeys: Set<String> = emptySet(),
+    onToggleReminder: (LiveTvEpgProgram) -> Unit = {},
+    /** Programme keys that already have a recording scheduled or finished. */
+    recordedKeys: Set<String> = emptySet(),
+    onRecord: ((LiveTvEpgProgram) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -299,6 +316,17 @@ fun LiveTvEpgGuideSheet(
                     LiveTvEpgProgramRow(
                         program = program,
                         nowMillis = nowMillis,
+                        // Only a programme that has not started yet can be reminded about.
+                        hasReminder = "${channel.id}|${program.startMillis}" in reminderKeys,
+                        onToggleReminder = if (program.startMillis > nowMillis) {
+                            { onToggleReminder(program) }
+                        } else {
+                            null
+                        },
+                        hasRecording = liveTvRecordingId(channel.id, program.startMillis) in recordedKeys,
+                        onRecord = onRecord?.let { record ->
+                            { record(program) }
+                        },
                     )
                 }
             }
@@ -310,6 +338,10 @@ fun LiveTvEpgGuideSheet(
 private fun LiveTvEpgProgramRow(
     program: LiveTvEpgProgram,
     nowMillis: Long,
+    hasReminder: Boolean = false,
+    onToggleReminder: (() -> Unit)? = null,
+    hasRecording: Boolean = false,
+    onRecord: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val isLive = program.isAiringAt(nowMillis)
@@ -375,6 +407,55 @@ private fun LiveTvEpgProgramRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onRecord != null) {
+                // A programme that is already being recorded cannot be scheduled
+                // twice; showing the state rather than a dead button is the point.
+                TextButton(
+                    onClick = onRecord,
+                    enabled = !hasRecording,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FiberManualRecord,
+                        contentDescription = null,
+                        tint = if (hasRecording) tokens.colors.accent else tokens.colors.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasRecording) {
+                                Res.string.live_tv_recording_status_scheduled
+                            } else {
+                                Res.string.live_tv_recording_schedule
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (hasRecording) tokens.colors.accent else tokens.colors.textMuted,
+                    )
+                }
+            }
+            if (onToggleReminder != null) {
+                TextButton(
+                    onClick = onToggleReminder,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                ) {
+                    Icon(
+                        imageVector = if (hasReminder) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                        contentDescription = null,
+                        tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasReminder) Res.string.live_tv_reminder_remove else Res.string.live_tv_reminder_add,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                    )
+                }
+            }
             if (isLive) {
                 val minutesLeft = ((program.endMillis - nowMillis) / 60_000L).coerceAtLeast(1L).toInt()
                 LiveTvEpgProgressBar(

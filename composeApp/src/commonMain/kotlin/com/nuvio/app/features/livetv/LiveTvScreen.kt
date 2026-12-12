@@ -79,6 +79,8 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -108,6 +110,7 @@ import nuvio.composeapp.generated.resources.live_tv_action_list_view
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -137,6 +140,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
+import nuvio.composeapp.generated.resources.live_tv_multiview_open
+import nuvio.composeapp.generated.resources.live_tv_recordings_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -154,9 +159,19 @@ fun LiveTvScreen(
      * player. Defaulted so existing call sites keep compiling.
      */
     onCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
+    /**
+     * Adds a channel to the multiview grid, or starts one with it. Null hides the
+     * affordance on hosts that cannot decode several streams at once.
+     */
+    onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
+    /** Opens the grid once it has at least two channels. */
+    onOpenMultiview: (() -> Unit)? = null,
+    /** Opens recordings management. Null hides the action on hosts without it. */
+    onOpenRecordings: (() -> Unit)? = null,
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
+        LiveTvParentalAndRemindersRepository.ensureLoaded()
         LiveTvRepository.uiState
     }.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -286,9 +301,52 @@ fun LiveTvScreen(
         }
     }
 
+    // Parental controls -----------------------------------------------------------------------
+    val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+    val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
+    val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
+    // A channel whose group is locked cannot start until the PIN dialog succeeds.
+    var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+
     val playChannel: (LiveTvChannel) -> Unit = { channel ->
-        LiveTvRepository.markChannelWatched(channel)
-        onChannelClick(channel)
+        if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
+            pendingLockedChannel = channel
+        } else {
+            LiveTvRepository.markChannelWatched(channel)
+            onChannelClick(channel)
+        }
+    }
+
+    // Starting multiview needs two channels: adding the second opens the grid, and
+    // later additions stay on the Live TV screen so the user keeps their place.
+    val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
+        { channel ->
+            add(channel)
+            if (LiveTvMultiviewRepository.canOpen) onOpenMultiview?.invoke()
+        }
+    }
+
+    // Reminders due while watching live TV are offered here; Watch tunes the channel.
+    LiveTvReminderHost(
+        onWatch = { reminder ->
+            uiState.channels.firstOrNull { it.id == reminder.channelId }?.let { channel ->
+                playChannel(channel)
+            }
+        },
+    )
+
+    pendingLockedChannel?.let { locked ->
+        LiveTvPinDialog(
+            groupName = locked.group.orEmpty(),
+            settings = parentalSettings,
+            onUnlocked = {
+                pendingLockedChannel = null
+                LiveTvRepository.markChannelWatched(locked)
+                onChannelClick(locked)
+            },
+            onDismiss = { pendingLockedChannel = null },
+        )
     }
 
     // Guide ------------------------------------------------------------------------------------
@@ -478,6 +536,13 @@ fun LiveTvScreen(
                                     onClick = {
                                         LiveTvRepository.setChannelGridEnabled(!uiState.isChannelGridEnabled)
                                     },
+                                )
+                            }
+                            if (onOpenRecordings != null && recordings.isNotEmpty()) {
+                                NuvioIconActionButton(
+                                    icon = Icons.Rounded.FiberManualRecord,
+                                    contentDescription = stringResource(Res.string.live_tv_recordings_title),
+                                    onClick = onOpenRecordings,
                                 )
                             }
                             if (uiState.hasPlaylist) {
@@ -787,6 +852,7 @@ fun LiveTvScreen(
                             epgPrograms = uiState.epgPrograms,
                             nowMillis = epgNowMillis,
                             onGuideClick = { channel -> guideChannelId = channel.id },
+                            onMultiviewClick = addToMultiview,
                         )
                     }
                 }
@@ -804,6 +870,14 @@ fun LiveTvScreen(
                     playChannel(guideChannel)
                 },
                 onDismiss = { guideChannelId = null },
+                reminderKeys = reminders.map { it.key }.toSet(),
+                onToggleReminder = { program ->
+                    LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
+                },
+                recordedKeys = recordings.map { it.id }.toSet(),
+                onRecord = { program ->
+                    LiveTvRecorder.schedule(guideChannel, program)
+                },
             )
         }
 
@@ -1445,6 +1519,7 @@ private fun LazyListScope.liveTvChannelList(
     epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     nowMillis: Long = 0L,
     onGuideClick: (LiveTvChannel) -> Unit = {},
+    onMultiviewClick: ((LiveTvChannel) -> Unit)? = null,
 ) {
     items(
         items = channels,
@@ -1459,6 +1534,7 @@ private fun LazyListScope.liveTvChannelList(
             programs = epgPrograms[channel.id].orEmpty(),
             nowMillis = nowMillis,
             onGuideClick = { onGuideClick(channel) },
+            onMultiviewClick = onMultiviewClick?.let { action -> { action(channel) } },
         )
     }
 }
@@ -1474,6 +1550,7 @@ private fun LiveTvChannelCard(
     programs: List<LiveTvEpgProgram> = emptyList(),
     nowMillis: Long = 0L,
     onGuideClick: () -> Unit = {},
+    onMultiviewClick: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
@@ -1515,6 +1592,23 @@ private fun LiveTvChannelCard(
                     contentDescription = null,
                     tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
                 )
+            }
+            if (onMultiviewClick != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(tokens.shapes.avatar)
+                        .background(tokens.colors.overlaySelected)
+                        .clickable(onClick = onMultiviewClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = stringResource(Res.string.live_tv_multiview_open),
+                        tint = tokens.colors.textMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier

@@ -366,6 +366,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                        // Cheapest first: an alternative archive request the launch
+                        // already carries needs no network re-resolution at all.
+                        if (message != null && tryFallbackUrlAfterError()) {
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                             return@PlatformPlayerSurface
                         }

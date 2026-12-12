@@ -64,6 +64,61 @@ internal fun isSupportedSubtitleFont(name: String, bytes: ByteArray): Boolean {
     }
 }
 
+/**
+ * The font's own line height, in ems, for laying out wrapped subtitle lines.
+ *
+ * libass uses the font's OS/2 Windows metrics when they are present, and hhea
+ * otherwise. Using the same rule here keeps a two-line subtitle looking the same
+ * as it does in the reference player instead of tightening up on the second line.
+ * Returns null when the font carries no usable metrics, and the caller leaves the
+ * text engine's default in place.
+ */
+internal fun subtitleFontLineHeightEm(bytes: ByteArray): Float? {
+    if (bytes.size < 12) return null
+    fun uint16(offset: Int) = ((bytes[offset].toInt() and 255) shl 8) or (bytes[offset + 1].toInt() and 255)
+    fun int16(offset: Int) = uint16(offset).toShort().toInt()
+    fun uint32(offset: Int): Long =
+        (0..3).fold(0L) { value, i -> (value shl 8) or (bytes[offset + i].toLong() and 255) }
+    fun table(tag: String, minLength: Int): Int? {
+        val count = uint16(4)
+        if (12L + count * 16L > bytes.size) return null
+        return (0 until count).firstNotNullOfOrNull { index ->
+            val record = 12 + index * 16
+            val start = uint32(record + 8)
+            if (bytes.decodeToString(record, record + 4) == tag && start + minLength <= bytes.size) {
+                start.toInt()
+            } else {
+                null
+            }
+        }
+    }
+    val head = table("head", 20) ?: return null
+    val unitsPerEm = uint16(head + 18).takeIf { it > 0 } ?: return null
+    val os2 = table("OS/2", 78)
+    val winHeight = os2?.let { int16(it + 74) + int16(it + 76) } ?: 0
+    val height = if (winHeight != 0) {
+        winHeight
+    } else {
+        val hhea = table("hhea", 8) ?: return null
+        int16(hhea + 4) - int16(hhea + 6)
+    }
+    return (height.toFloat() / unitsPerEm).takeIf { it > 0f }
+}
+
+/**
+ * Reads the installed font's line height off the device, or null for the default
+ * family (which needs no adjustment because it is already laid out correctly).
+ */
+@Composable
+internal fun rememberSubtitleLineHeightEm(id: String): Float? =
+    produceState<Float?>(null, id) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                SubtitleFontStorage.read(id)?.let(::subtitleFontLineHeightEm)
+            }.getOrNull()
+        }
+    }.value
+
 @Composable
 internal fun rememberSubtitleFontFamily(id: String): FontFamily {
     val family = produceState<FontFamily>(FontFamily.SansSerif, id) {
