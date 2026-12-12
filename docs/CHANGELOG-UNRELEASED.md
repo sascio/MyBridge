@@ -337,3 +337,13 @@ internal engineering document rather than release-note text.
 - Multiview, recording, reminders and parental controls are recorded as blocked
   in `LIVE-TV-PARITY.md`, with the reason for each.
 
+## Release readiness
+
+Not released, and not drafted. `v0.1.22` is published and its assets were built
+from a tree without these changes, while `streambridge.version.properties` still
+declares `0.1.22`; a release built today would carry the same version label as
+different code. The next version has to be chosen and bumped first, which the
+scope of this pass excludes. The full reasoning is in
+[`RELEASE-STATUS-0.1.23.md`](RELEASE-STATUS-0.1.23.md), and the open-issue triage
+is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
+
