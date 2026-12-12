@@ -8,8 +8,9 @@ check stop reporting them is a regression rather than a simplification.
 from __future__ import annotations
 
 import importlib.util
-import sys
+import shutil
 import tempfile
+import traceback
 import unittest
 from pathlib import Path
 
@@ -27,13 +28,24 @@ def load_module():
 class KotlinSourcePreflightTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.module = load_module()
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls.root = Path(cls._tmp.name)
-        # Point the module at a scratch tree so cases do not touch the real repo.
-        cls.module.ROOT = cls.root
+        import sys as _sys
+        print(f"# preflight test: python={_sys.version.split()[0]} cwd={Path.cwd()}", flush=True)
+        try:
+            cls.module = load_module()
+            # mkdtemp with an explicit cleanup keeps the directory alive for the
+            # whole class; TemporaryDirectory's finalizer can run before the last
+            # test on some Python builds, which fails setup rather than a test.
+            cls._tmpdir = tempfile.mkdtemp(prefix="kotlin-preflight-")
+            cls.root = Path(cls._tmpdir)
+            # Point the module at a scratch tree so cases do not touch the real repo.
+            cls.module.ROOT = cls.root
+        except Exception:
+            # Print the real cause: CI surfaces only short annotations, so a bare
+            # "ERROR: setUpClass" would hide the reason for another round trip.
+            traceback.print_exc()
+            raise
         resources = cls.root / "composeApp/src/commonMain/composeResources/values"
-        resources.mkdir(parents=True)
+        resources.mkdir(parents=True, exist_ok=True)
         (resources / "strings.xml").write_text(
             '<resources>\n<string name="known">Known</string>\n</resources>\n'
         )
@@ -41,7 +53,7 @@ class KotlinSourcePreflightTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._tmp.cleanup()
+        shutil.rmtree(cls._tmpdir, ignore_errors=True)
 
     def write(self, name: str, body: str) -> str:
         path = self.root / name
