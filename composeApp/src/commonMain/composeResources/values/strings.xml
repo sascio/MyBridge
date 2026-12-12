@@ -3313,4 +3313,25 @@
     <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
     <string name="player_error_stream_ended_early">Playback stopped and could not continue from where you left off. Your progress was kept. Try again or pick a different source.</string>
+    <string name="live_tv_parental_unlock_title">Locked group</string>
+    <string name="live_tv_parental_unlock_description">Enter your PIN to watch channels in “%1$s”.</string>
+    <string name="live_tv_parental_pin_label">PIN</string>
+    <string name="live_tv_parental_incorrect">That PIN is not correct.</string>
+    <string name="live_tv_parental_unlock">Unlock</string>
+    <string name="live_tv_parental_cancel">Cancel</string>
+    <string name="live_tv_parental_settings_title">Parental controls</string>
+    <string name="live_tv_parental_settings_description">Lock channel groups behind a PIN.</string>
+    <string name="live_tv_parental_lock_adult">Lock adult groups automatically</string>
+    <string name="live_tv_parental_group_locked">Locked</string>
+    <string name="live_tv_parental_set_pin">Set PIN</string>
+    <string name="live_tv_parental_clear_pin">Remove PIN</string>
+    <string name="live_tv_parental_pin_saved">PIN saved. Locked groups stay locked until you close the app.</string>
+    <string name="live_tv_reminder_add">Remind me</string>
+    <string name="live_tv_reminder_remove">Cancel reminder</string>
+    <string name="live_tv_reminder_added">Reminder set for “%1$s”.</string>
+    <string name="live_tv_reminder_starting_soon">Starting in a minute</string>
+    <string name="live_tv_reminder_starting_now">Starting now</string>
+    <string name="live_tv_reminder_watch">Watch</string>
+    <string name="live_tv_reminder_dismiss">Dismiss</string>
+    <string name="live_tv_reminder_when">%1$s · %2$s</string>
 </resources>

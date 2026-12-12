@@ -8,6 +8,8 @@ actual object LiveTvStorage {
     private const val playlistUrlKey = "playlist_url"
     private const val playlistsBlobKey = "playlists_blob"
     private const val favoriteChannelIdsBlobKey = "favorite_channel_ids_blob"
+    private const val parentalSettingsBlobKey = "parental_settings_blob"
+    private const val remindersBlobKey = "reminders_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -119,6 +121,26 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setBool(
             enabled,
             forKey = ProfileScopedKey.of(epgAutoDetectEnabledKey),
+        )
+    }
+
+    actual fun loadParentalSettingsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(parentalSettingsBlobKey))
+
+    actual fun saveParentalSettingsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(parentalSettingsBlobKey),
+        )
+    }
+
+    actual fun loadRemindersBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(remindersBlobKey))
+
+    actual fun saveRemindersBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(remindersBlobKey),
         )
     }
 }

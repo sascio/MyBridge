@@ -157,6 +157,7 @@ fun LiveTvScreen(
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
+        LiveTvParentalAndRemindersRepository.ensureLoaded()
         LiveTvRepository.uiState
     }.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -286,9 +287,41 @@ fun LiveTvScreen(
         }
     }
 
+    // Parental controls -----------------------------------------------------------------------
+    val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+    val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    // A channel whose group is locked cannot start until the PIN dialog succeeds.
+    var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+
     val playChannel: (LiveTvChannel) -> Unit = { channel ->
-        LiveTvRepository.markChannelWatched(channel)
-        onChannelClick(channel)
+        if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
+            pendingLockedChannel = channel
+        } else {
+            LiveTvRepository.markChannelWatched(channel)
+            onChannelClick(channel)
+        }
+    }
+
+    // Reminders due while watching live TV are offered here; Watch tunes the channel.
+    LiveTvReminderHost(
+        onWatch = { reminder ->
+            uiState.channels.firstOrNull { it.id == reminder.channelId }?.let { channel ->
+                playChannel(channel)
+            }
+        },
+    )
+
+    pendingLockedChannel?.let { locked ->
+        LiveTvPinDialog(
+            groupName = locked.group.orEmpty(),
+            settings = parentalSettings,
+            onUnlocked = {
+                pendingLockedChannel = null
+                LiveTvRepository.markChannelWatched(locked)
+                onChannelClick(locked)
+            },
+            onDismiss = { pendingLockedChannel = null },
+        )
     }
 
     // Guide ------------------------------------------------------------------------------------
@@ -793,6 +826,7 @@ fun LiveTvScreen(
             }
         }
 
+        val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
@@ -804,6 +838,10 @@ fun LiveTvScreen(
                     playChannel(guideChannel)
                 },
                 onDismiss = { guideChannelId = null },
+                reminderKeys = reminders.map { it.key }.toSet(),
+                onToggleReminder = { program ->
+                    LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
+                },
             )
         }
 

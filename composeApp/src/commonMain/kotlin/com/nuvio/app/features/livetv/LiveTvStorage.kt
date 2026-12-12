@@ -24,4 +24,8 @@ internal expect object LiveTvStorage {
     fun saveEpgSourcesBlob(blob: String)
     fun loadEpgAutoDetectEnabled(): Boolean?
     fun saveEpgAutoDetectEnabled(enabled: Boolean)
+    fun loadParentalSettingsBlob(): String?
+    fun saveParentalSettingsBlob(blob: String)
+    fun loadRemindersBlob(): String?
+    fun saveRemindersBlob(blob: String)
 }
