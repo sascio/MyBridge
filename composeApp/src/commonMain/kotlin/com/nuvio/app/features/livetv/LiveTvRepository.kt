@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.addon.AddonChannelSettings
 import com.nuvio.app.features.livetv.addon.addonChannelsToLiveTv
 import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
 import com.nuvio.app.features.livetv.addon.isAddonChannel
@@ -487,6 +488,26 @@ object LiveTvRepository {
     }
 
     /**
+     * Switches one addon Live TV source on or off.
+     *
+     * The choice is stored and the grid reloaded, so switching a source off removes its
+     * channels from view *and* from the next launch - rather than only hiding them until
+     * something refreshes.
+     */
+    fun setAddonChannelSourceEnabled(sourceId: String, enabled: Boolean) {
+        ensureLoaded()
+        if (sourceId.isBlank()) return
+        val disabled = AddonChannelSettings.parseDisabledSourceIds(
+            LiveTvStorage.loadAddonChannelSourceStatesBlob(),
+        )
+        val updated = if (enabled) disabled - sourceId else disabled + sourceId
+        LiveTvStorage.saveAddonChannelSourceStatesBlob(
+            AddonChannelSettings.serializeDisabledSourceIds(updated),
+        )
+        refreshAddonChannels(_uiState.value.playlistUrl)
+    }
+
+    /**
      * Merges the Live TV channels offered by installed addons into the grid.
      *
      * Addon channels are not a separate list the viewer has to visit: they join the same
@@ -503,7 +524,12 @@ object LiveTvRepository {
             val manifests = AddonRepository.uiState.value.addons
                 .filter { it.isActive }
                 .mapNotNull { it.manifest }
-            val sources = discoverAddonChannelSources(manifests)
+            val sources = AddonChannelSettings.applyStoredStates(
+                sources = discoverAddonChannelSources(manifests),
+                disabledSourceIds = AddonChannelSettings.parseDisabledSourceIds(
+                    LiveTvStorage.loadAddonChannelSourceStatesBlob(),
+                ),
+            )
             if (sources.isEmpty()) {
                 // No addon offers Live TV any more: drop the ones we were showing, but
                 // leave the playlist channels untouched.
