@@ -2,6 +2,8 @@ package com.nuvio.app.features.livetv
 
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
+import com.nuvio.app.features.livetv.recovery.restoreChannelIds
+import com.nuvio.app.features.livetv.recovery.LostChannels
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetText
@@ -404,6 +406,41 @@ object LiveTvRepository {
                 failedPlaylistNames.isNotEmpty() &&
                 previousChannels.isNotEmpty() &&
                 channelsSignature == signature
+            // A channel a provider has moved comes back with a new id, which would
+            // orphan the viewer's favourite. Recover those before publishing the list,
+            // and rewrite the stored ids so the recovery is not merely cosmetic.
+            val recovered = if (keepPrevious) {
+                emptyList()
+            } else {
+                withContext(Dispatchers.Default) {
+                    LostChannels.recover(
+                        lostIds = previousChannels.map { it.id }.toSet() - fetchedChannels.map { it.id }.toSet(),
+                        previous = previousChannels,
+                        available = fetchedChannels,
+                    )
+                }
+            }
+            if (recovered.isNotEmpty()) {
+                val restored = restoreChannelIds(
+                    favoriteChannelIds = _uiState.value.favoriteChannelIds,
+                    recentChannelIds = _uiState.value.recentChannelIds,
+                    lastWatchedChannelId = LiveTvStorage.loadLastWatchedChannelId(),
+                    recovered = recovered,
+                    available = fetchedChannels,
+                )
+                persistFavoriteChannelIds(restored.favoriteChannelIds)
+                LiveTvStorage.saveRecentChannelIdsBlob(
+                    restored.recentChannelIds.joinToString("\n"),
+                )
+                // Only overwrite when there is still a channel to point at: otherwise the
+                // stored value would name an id that no longer exists.
+                restored.lastWatchedChannelId?.let { LiveTvStorage.saveLastWatchedChannelId(it) }
+                _uiState.value = _uiState.value.copy(
+                    favoriteChannelIds = restored.favoriteChannelIds,
+                    recentChannelIds = restored.recentChannelIds,
+                )
+            }
+
             val channels = if (keepPrevious) previousChannels else fetchedChannels
             _uiState.value = _uiState.value.copy(
                 playlistUrl = playlists.firstEnabledUrlSource(),
