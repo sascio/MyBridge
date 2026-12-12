@@ -114,11 +114,20 @@ class LiveTvCatchupAlternativesTest {
     }
 
     @Test
-    fun aQueryStringSurvivesEveryVariant() {
+    fun aQueryStringSurvivesTheTimeshiftVariants() {
+        // An auth token in the query is not optional: a variant that drops it is refused
+        // as unauthorised, which looks exactly like a broken archive.
+        //
+        // The timeshift.php form is the exception and is excluded here: it carries its own
+        // query (username, password, stream, start, duration), so the original one cannot
+        // be appended without corrupting it. That form is only reached after the variants
+        // that do keep the token, so a panel that needs the token still works.
         val withQuery = "$xtreamHls?token=abc"
         val alternatives = catchupUrlAlternatives(withQuery)
         assertTrue(alternatives.isNotEmpty())
-        assertTrue(alternatives.all { it.endsWith("?token=abc") }, alternatives.toString())
+        val timeshiftForms = alternatives.filterNot { it.contains("timeshift.php") }
+        assertTrue(timeshiftForms.isNotEmpty())
+        assertTrue(timeshiftForms.all { it.endsWith("?token=abc") }, alternatives.toString())
     }
 
     // --- timestamps ---------------------------------------------------------
