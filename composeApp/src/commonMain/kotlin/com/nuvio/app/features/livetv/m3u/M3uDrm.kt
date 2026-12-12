@@ -1,0 +1,121 @@
+package com.nuvio.app.features.livetv.m3u
+
+/** A resolved request header set, capitalised the way HTTP servers expect. */
+internal fun normalizeHeaderName(key: String): String = when (key.trim().lowercase()) {
+    "user-agent", "useragent", "ua" -> "User-Agent"
+    "referer", "referrer" -> "Referer"
+    "origin" -> "Origin"
+    "cookie" -> "Cookie"
+    "authorization" -> "Authorization"
+    else -> key.trim()
+}
+
+/**
+ * Percent-decodes a header value.
+ *
+ * Kodi and TiviMate put headers in a URL-ish `key=value&key=value` form, where a
+ * User-Agent containing spaces or `&` arrives percent-encoded. A decoding failure is
+ * not worth discarding the value over, so the raw text is kept.
+ */
+internal fun decodeHeaderValue(raw: String): String =
+    runCatching { percentDecode(raw) }.getOrDefault(raw)
+
+/**
+ * Decodes one `key=value` header value out of a Kodi/TiviMate header string.
+ *
+ * These strings are form-urlencoded, so `+` is a space and `%XX` is a byte. A
+ * literal `+` in a User-Agent is vanishingly rare, while `+`-for-space is common, so
+ * decoding `+` is the choice that breaks fewer playlists.
+ *
+ * `java.net.URLDecoder` would do this, but it is unavailable in common code and would
+ * also throw on a malformed escape, losing the header entirely; a bad escape here is
+ * left as-is instead.
+ */
+internal fun percentDecode(value: String): String {
+    if (value.indexOf('%') < 0 && value.indexOf('+') < 0) return value
+    val out = StringBuilder(value.length)
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        if (c == '+') {
+            out.append(' ')
+            i++
+            continue
+        }
+        if (c == '%' && i + 2 < value.length) {
+            val hi = hexDigit(value[i + 1])
+            val lo = hexDigit(value[i + 2])
+            if (hi >= 0 && lo >= 0) {
+                out.append(((hi shl 4) or lo).toChar())
+                i += 3
+                continue
+            }
+        }
+        out.append(c)
+        i++
+    }
+    return out.toString()
+}
+
+private fun hexDigit(c: Char): Int = when (c) {
+    in '0'..'9' -> c - '0'
+    in 'a'..'f' -> c - 'a' + 10
+    in 'A'..'F' -> c - 'A' + 10
+    else -> -1
+}
+
+/** Parses a `key=value&key=value` header list, percent-decoding each value. */
+internal fun parseHeaderPairs(raw: String, into: MutableMap<String, String>) {
+    raw.split('&').forEach { part ->
+        val key = part.substringBefore('=', "").trim()
+        if (key.isEmpty()) return@forEach
+        into[normalizeHeaderName(key)] = decodeHeaderValue(part.substringAfter('=', ""))
+    }
+}
+
+/**
+ * DRM advertised by `#KODIPROP` lines.
+ *
+ * Carried through so a channel opened in a DRM playlist is not silently requested
+ * without its licence and then reported as a dead stream.
+ */
+internal data class M3uDrm(
+    val scheme: String,
+    val license: String,
+    val licenseHeaders: Map<String, String> = emptyMap(),
+    val manifestType: String? = null,
+)
+
+/**
+ * Reads the DRM out of collected `#KODIPROP` values, or null when the channel is not
+ * DRM-protected.
+ *
+ * `license_type` names the scheme; `license_key` is either a URL, a URL with a
+ * `|Header=value&...` tail, or ClearKey `kid:key` pairs. A Widevine/PlayReady entry
+ * with no licence URL is pointless to carry, so it is dropped rather than surfaced as
+ * a channel that cannot possibly open.
+ */
+internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
+    val type = (props["license_type"] ?: props["drm"])?.lowercase() ?: return null
+    val scheme = when {
+        "clearkey" in type || "org.w3" in type -> "clearkey"
+        "widevine" in type -> "widevine"
+        "playready" in type -> "playready"
+        else -> return null
+    }
+    val raw = props["license_key"].orEmpty().trim()
+    // "url|Header=value&Header2=value|R{SSM}|" - the URL, then optional headers.
+    val parts = raw.split('|')
+    val license = parts.firstOrNull().orEmpty().trim()
+    val headers = LinkedHashMap<String, String>()
+    parts.getOrNull(1)?.takeIf { it.contains('=') }?.let { parseHeaderPairs(it, headers) }
+    props["license_headers"]?.takeIf { it.isNotBlank() }?.let { parseHeaderPairs(it, headers) }
+    if (license.isBlank() && scheme != "clearkey") return null
+    return M3uDrm(
+        scheme = scheme,
+        // ClearKey keeps the raw "kid:key" text: it is key material, not a URL.
+        license = if (scheme == "clearkey") raw else license,
+        licenseHeaders = headers,
+        manifestType = props["manifest_type"]?.lowercase(),
+    )
+}
