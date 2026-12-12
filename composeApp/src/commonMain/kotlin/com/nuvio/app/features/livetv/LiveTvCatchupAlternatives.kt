@@ -31,7 +31,8 @@ import kotlin.time.Instant
  */
 internal fun catchupUrlAlternatives(
     url: String,
-    serverTimeZone: String?,
+    /** The panel's own zone when known; null means "unknown", which allows the clock guess. */
+    serverTimeZone: String? = null,
     /** The programme's own length in minutes; some panels refuse a longer window. */
     showMinutes: Long? = null,
     /** Minutes of a still-airing programme that have aired; panels refuse a future window. */
