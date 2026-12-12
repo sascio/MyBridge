@@ -57,6 +57,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.LiveTvMultiviewRoute
+import com.nuvio.app.navigation.LiveTvRecordingsRoute
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -1604,6 +1605,9 @@ internal fun MainAppContent(
         val onLiveTvOpenMultiview: () -> Unit = {
             navController.navigate(LiveTvMultiviewRoute)
         }
+        val onLiveTvOpenRecordings: () -> Unit = {
+            navController.navigate(LiveTvRecordingsRoute)
+        }
 
         // Archive playback: same player and headers as the live channel, but the URL
         // the provider's catch-up format asks for, and metadata describing the
@@ -1820,6 +1824,7 @@ internal fun MainAppContent(
                                 onLiveTvCatchupClick = onLiveTvCatchupClick,
                                 onLiveTvAddToMultiview = onLiveTvAddToMultiview,
                                 onLiveTvOpenMultiview = onLiveTvOpenMultiview,
+                                onLiveTvOpenRecordings = onLiveTvOpenRecordings,
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,
@@ -1950,6 +1955,34 @@ internal fun MainAppContent(
                             openExternalStreamUrl = ::openExternalStreamUrl,
                         )
                     }
+                }
+                entry<LiveTvRecordingsRoute> { _ ->
+                    LiveTvRecordingsDestination(
+                        onOpenRecording = { recording ->
+                            // A finished recording is a local file; the provider name
+                            // stays "Live TV" so history reads sensibly.
+                            val fileUri = recording.fileId
+                            if (fileUri != null) {
+                                val launchId = PlayerLaunchStore.put(
+                                    PlayerLaunch(
+                                        profileId = activePlaybackProfileId,
+                                        title = recording.title,
+                                        sourceUrl = fileUri,
+                                        logo = recording.channelLogoUrl,
+                                        streamTitle = recording.title,
+                                        streamSubtitle = recording.channelName,
+                                        providerName = "Live TV",
+                                        providerAddonId = "live-tv",
+                                        contentType = "live",
+                                        videoId = recording.id,
+                                        parentMetaId = recording.channelId,
+                                        parentMetaType = "live",
+                                    ),
+                                )
+                                navController.navigate(PlayerRoute(launchId = launchId))
+                            }
+                        },
+                    )
                 }
                 entry<LiveTvMultiviewRoute> { _ ->
                     LiveTvMultiviewDestination(

@@ -55,6 +55,12 @@ object LiveTvRepository {
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
         )
         publishNavigationVisibility()
+        // Scheduled recordings look their channel up when they start; installing
+        // the resolver here keeps the recorder free of a dependency on this class.
+        com.nuvio.app.features.livetv.recording.LiveTvRecordingChannels.install { channelId ->
+            _uiState.value.channels.firstOrNull { it.id == channelId }
+        }
+        com.nuvio.app.features.livetv.recording.LiveTvRecorder.ensureLoaded()
     }
 
     fun ensureChannelsLoaded() {

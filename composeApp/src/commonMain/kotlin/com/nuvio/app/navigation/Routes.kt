@@ -166,6 +166,12 @@ data class CatalogRoute(
  * [com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository], so a
  * process restart cannot resurrect four half-started streams.
  */
+/** Recordings management: what has been captured, and what is still scheduled. */
+@Serializable
+data object LiveTvRecordingsRoute : AppRoute {
+    override val title: String = ""
+}
+
 @Serializable
 data object LiveTvMultiviewRoute : AppRoute {
     override val title: String = ""

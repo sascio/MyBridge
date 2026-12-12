@@ -11,6 +11,7 @@ actual object LiveTvStorage {
     private const val favoriteChannelIdsBlobKey = "favorite_channel_ids_blob"
     private const val parentalSettingsBlobKey = "parental_settings_blob"
     private const val remindersBlobKey = "reminders_blob"
+    private const val recordingsBlobKey = "recordings_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -161,6 +162,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(remindersBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadRecordingsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(recordingsBlobKey), null)
+
+    actual fun saveRecordingsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(recordingsBlobKey), blob)
             ?.apply()
     }
 }

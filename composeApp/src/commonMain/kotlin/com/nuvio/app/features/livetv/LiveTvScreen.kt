@@ -80,6 +80,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -109,6 +110,7 @@ import nuvio.composeapp.generated.resources.live_tv_action_list_view
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -163,6 +165,8 @@ fun LiveTvScreen(
     onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
     /** Opens the grid once it has at least two channels. */
     onOpenMultiview: (() -> Unit)? = null,
+    /** Opens recordings management. Null hides the action on hosts without it. */
+    onOpenRecordings: (() -> Unit)? = null,
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
@@ -531,6 +535,13 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
+                            if (onOpenRecordings != null && recordings.isNotEmpty()) {
+                                NuvioIconActionButton(
+                                    icon = Icons.Rounded.FiberManualRecord,
+                                    contentDescription = stringResource(Res.string.live_tv_recordings_title),
+                                    onClick = onOpenRecordings,
+                                )
+                            }
                             if (uiState.hasPlaylist) {
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.Refresh,
@@ -846,6 +857,7 @@ fun LiveTvScreen(
         }
 
         val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
+        val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
@@ -860,6 +872,10 @@ fun LiveTvScreen(
                 reminderKeys = reminders.map { it.key }.toSet(),
                 onToggleReminder = { program ->
                     LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
+                },
+                recordedKeys = recordings.map { it.id }.toSet(),
+                onRecord = { program ->
+                    LiveTvRecorder.schedule(guideChannel, program)
                 },
             )
         }

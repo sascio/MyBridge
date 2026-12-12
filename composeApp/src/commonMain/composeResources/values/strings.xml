@@ -3344,4 +3344,17 @@
     <string name="live_tv_multiview_empty_slot">Choose a channel to fill this slot.</string>
     <string name="live_tv_multiview_replaced">Channel replaced.</string>
     <string name="live_tv_multiview_hint">Tap a tile to hear it, tap again to open it full screen.</string>
+    <string name="live_tv_recordings_title">Recordings</string>
+    <string name="live_tv_recording_empty">No recordings yet. Record from a channel or a guide listing.</string>
+    <string name="live_tv_recording_start">Record</string>
+    <string name="live_tv_recording_stop">Stop recording</string>
+    <string name="live_tv_recording_schedule">Record this programme</string>
+    <string name="live_tv_recording_open">Play recording</string>
+    <string name="live_tv_recording_delete">Delete recording</string>
+    <string name="live_tv_recording_status_scheduled">Scheduled</string>
+    <string name="live_tv_recording_status_recording">Recording</string>
+    <string name="live_tv_recording_status_done">Recorded</string>
+    <string name="live_tv_recording_status_partial">Partly recorded</string>
+    <string name="live_tv_recording_status_failed">Failed</string>
+    <string name="live_tv_recording_size">%1$s</string>
 </resources>

@@ -28,4 +28,6 @@ internal expect object LiveTvStorage {
     fun saveParentalSettingsBlob(blob: String)
     fun loadRemindersBlob(): String?
     fun saveRemindersBlob(blob: String)
+    fun loadRecordingsBlob(): String?
+    fun saveRecordingsBlob(blob: String)
 }

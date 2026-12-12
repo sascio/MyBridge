@@ -7,9 +7,12 @@ import com.nuvio.app.features.downloads.DownloadPlatformRequest
 import com.nuvio.app.features.downloads.DownloadsTaskHandle
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
+import com.nuvio.app.features.livetv.LiveTvStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -29,13 +32,94 @@ import kotlin.time.ExperimentalTime
  * planned end and keeps what was written, which is why the model has a PARTIAL
  * status rather than treating an early stop as a failure.
  */
+@Serializable
+private data class LiveTvRecordingPayload(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val channelLogoUrl: String? = null,
+    val title: String,
+    val subtitle: String? = null,
+    val description: String? = null,
+    val source: String = LiveTvRecordingSource.MANUAL.name,
+    val status: String = LiveTvRecordingStatus.RECORDING.name,
+    val startedAtMillis: Long,
+    val stopAtMillis: Long = 0L,
+    val endedAtMillis: Long? = null,
+    val sizeBytes: Long = 0L,
+    val problem: String? = null,
+    val fileId: String? = null,
+    val programmeStartMillis: Long = 0L,
+    val programmeEndMillis: Long = 0L,
+)
+
+@Serializable
+private data class LiveTvRecordingsPayload(
+    val recordings: List<LiveTvRecordingPayload> = emptyList(),
+)
+
+private fun LiveTvRecording.toPayload() = LiveTvRecordingPayload(
+    id = id,
+    channelId = channelId,
+    channelName = channelName,
+    channelLogoUrl = channelLogoUrl,
+    title = title,
+    subtitle = subtitle,
+    description = description,
+    source = source.name,
+    status = status.name,
+    startedAtMillis = startedAtMillis,
+    stopAtMillis = stopAtMillis,
+    endedAtMillis = endedAtMillis,
+    sizeBytes = sizeBytes,
+    problem = problem,
+    fileId = fileId,
+    programmeStartMillis = programmeStartMillis,
+    programmeEndMillis = programmeEndMillis,
+)
+
+private fun LiveTvRecordingPayload.toRecording() = LiveTvRecording(
+    id = id,
+    channelId = channelId,
+    channelName = channelName,
+    channelLogoUrl = channelLogoUrl,
+    title = title,
+    subtitle = subtitle,
+    description = description,
+    // An unknown enum name from a newer build must not lose the recording.
+    source = LiveTvRecordingSource.entries.firstOrNull { it.name == source } ?: LiveTvRecordingSource.MANUAL,
+    status = LiveTvRecordingStatus.entries.firstOrNull { it.name == status } ?: LiveTvRecordingStatus.FAILED,
+    startedAtMillis = startedAtMillis,
+    stopAtMillis = stopAtMillis,
+    endedAtMillis = endedAtMillis,
+    sizeBytes = sizeBytes,
+    problem = problem,
+    fileId = fileId,
+    programmeStartMillis = programmeStartMillis,
+    programmeEndMillis = programmeEndMillis,
+)
+
 @OptIn(ExperimentalTime::class)
 object LiveTvRecorder {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     private val _recordings = MutableStateFlow<List<LiveTvRecording>>(emptyList())
     val recordings: StateFlow<List<LiveTvRecording>> = _recordings.asStateFlow()
 
     private val handles = mutableMapOf<String, DownloadsTaskHandle>()
     private var sequence = 0
+
+    private var hasLoaded = false
+
+    /** Loads saved recordings once, settling any capture the process interrupted. */
+    fun ensureLoaded() {
+        if (hasLoaded) return
+        hasLoaded = true
+        restore(decodeRecordings(LiveTvStorage.loadRecordingsBlob()))
+    }
 
     fun restore(saved: List<LiveTvRecording>) {
         // A capture cannot survive the process, so anything that was mid-record
@@ -60,6 +144,7 @@ object LiveTvRecorder {
         if (program.endMillis <= now) return null
         val planned = planLiveTvRecording(channel, program, now)
         _recordings.value = upsertLiveTvRecording(_recordings.value, planned)
+        persist()
         if (planned.status == LiveTvRecordingStatus.RECORDING) {
             beginCapture(planned, channel)
         }
@@ -71,6 +156,7 @@ object LiveTvRecorder {
         val now = Clock.System.now().toEpochMilliseconds()
         val recording = startManualLiveTvRecording(channel, now)
         _recordings.value = upsertLiveTvRecording(_recordings.value, recording)
+        persist()
         beginCapture(recording, channel)
         return recording
     }
@@ -96,6 +182,7 @@ object LiveTvRecorder {
     fun remove(recordingId: String) {
         handles.remove(recordingId)?.cancel()
         _recordings.value = _recordings.value.filterNot { it.id == recordingId }
+        persist()
     }
 
     /** Starts any scheduled recording that has come due. Call on a timer. */
@@ -194,7 +281,25 @@ object LiveTvRecorder {
         _recordings.value = _recordings.value.map {
             if (it.id == recordingId) transform(it) else it
         }
+        persist()
     }
+
+    private fun persist() {
+        runCatching {
+            LiveTvStorage.saveRecordingsBlob(
+                json.encodeToString(
+                    LiveTvRecordingsPayload(
+                        recordings = _recordings.value.map { it.toPayload() },
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun decodeRecordings(blob: String?): List<LiveTvRecording> =
+        runCatching {
+            json.decodeFromString<LiveTvRecordingsPayload>(blob.orEmpty()).recordings.map { it.toRecording() }
+        }.getOrDefault(emptyList())
 }
 
 /**
