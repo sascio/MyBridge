@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""The preflight is only worth running if it fails on the mistakes it claims to catch.
+
+Each case here is a real error that reached CI once, so a change that makes the
+check stop reporting them is a regression rather than a simplification.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "kotlin-source-preflight.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("kotlin_source_preflight", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class KotlinSourcePreflightTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.module = load_module()
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls._tmp.name)
+        # Point the module at a scratch tree so cases do not touch the real repo.
+        cls.module.ROOT = cls.root
+        resources = cls.root / "composeApp/src/commonMain/composeResources/values"
+        resources.mkdir(parents=True)
+        (resources / "strings.xml").write_text(
+            '<resources>\n<string name="known">Known</string>\n</resources>\n'
+        )
+        cls.module.STRINGS = resources / "strings.xml"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def write(self, name: str, body: str) -> str:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+        return name
+
+    def test_a_known_string_is_accepted(self):
+        relative = self.write("A.kt", "val x = Res.string.known\n")
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+    def test_a_string_with_no_resource_entry_is_reported(self):
+        relative = self.write("B.kt", "val x = Res.string.missing_one\n")
+        problems = self.module.check_file(relative, {"known"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("missing_one", problems[0])
+
+    def test_a_scope_extension_import_is_reported(self):
+        relative = self.write(
+            "C.kt", "import androidx.compose.foundation.layout.weight\n\nval y = 1\n"
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("scope extension", problems[0])
+
+    def test_a_missing_comma_in_a_parameter_list_is_reported(self):
+        relative = self.write(
+            "D.kt",
+            "data class Actions(\n"
+            "    val first: Int = 1\n"
+            "    val second: Int = 2,\n"
+            ")\n",
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn(":2:", problems[0])
+        self.assertIn("missing comma", problems[0])
+
+    def test_a_comma_in_a_call_argument_list_is_not_required(self):
+        # A call site may end with a newline where a declaration could not, and
+        # flagging that would make the check useless.
+        relative = self.write(
+            "E.kt",
+            "val value = build(\n"
+            "    val first: Int = 1\n"
+            "    val second: Int = 2,\n"
+            ")\n",
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+    def test_the_last_parameter_needs_no_comma(self):
+        relative = self.write(
+            "F.kt",
+            "fun things(\n"
+            "    val only: Int = 1\n"
+            ")\n",
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

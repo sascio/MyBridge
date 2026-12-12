@@ -434,6 +434,16 @@ internal fun MainAppContent(
         ServerRepository.uiState
     }.collectMappedAsState { it.revision }
 
+    // Scheduled recordings start and stop from here rather than from the
+    // recordings screen, so a schedule runs while the user is elsewhere in the app.
+    LaunchedEffect(ownsAppRuntime) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        while (true) {
+            tickLiveTvRecordings()
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
+
     LaunchedEffect(appContentGeneration, serversRevision) {
         if (!ownsAppRuntime) return@LaunchedEffect
         AddonRepository.uiState
