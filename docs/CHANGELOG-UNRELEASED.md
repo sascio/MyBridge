@@ -423,6 +423,45 @@ duration are now dropped, letting the configured percentage/minutes threshold ta
 over exactly as it would for a title with no outro data. An outro that starts
 inside the file and ends past it is kept, because only the start matters. 5 tests.
 
+## Player — preloading before the post-credits skip
+
+When the credits are followed by a scene, the skip button jumps to that scene and
+the next-episode card only appears after it. Preloading from the card's threshold
+therefore began the source fetch while the scene was already playing — too late to
+hide the wait. The preload now also triggers when the lead time reaches the point
+where that jump starts, using the same interval logic the skip button itself
+consults. A provider that reports the credits twice resolves to the earliest jump,
+and an outro past the end of the file is not treated as one. 6 tests.
+
+## Subtitles — an installed font's own line height
+
+Wrapped subtitle lines were spaced by the text engine's default leading, which for
+a custom font is often tighter than the font intends: a two-line subtitle looked
+cramped on the second line. The font's own metrics are now used — the OS/2 Windows
+ascent plus descent when present, otherwise hhea ascent minus descent, ignoring the
+line gap — which is the same rule libass uses, so a converted font looks the way it
+did in the reference player. The default family is unchanged because it is already
+laid out correctly. 8 tests, including truncated, empty and zero-metric files.
+
+## Profiles — a remembered profile that is not the first one
+
+Startup biometric unlock was hardcoded to profile index 1, so every other
+PIN-protected profile was dropped to the profile grid on relaunch even though the
+app had remembered it: the viewer asked to be remembered and was not. Any locked
+profile now gets the biometric offer, and still falls back to the PIN screen when
+biometrics are unavailable or declined. The decision is a pure function with three
+explicit outcomes (enter, unlock, none) instead of a nullable profile that
+conflated "locked" with "nothing remembered". 9 tests.
+
+## Navigation — Live TV sub-screens and process death
+
+The recordings and multiview screens were declared and reachable, but neither was
+registered for saved-state restore. That compiles and navigates correctly, then
+crashes when the system reclaims the process while one of them is open — the kind
+of failure a UI test never reaches. Both are registered now. The source preflight
+checks every declared route against both its navigation entry and its saved-state
+registration, so the gap cannot reopen silently; 5 tests.
+
 ## Not done
 
 - No version bump, no tag beyond the existing convention, no published artifact,
