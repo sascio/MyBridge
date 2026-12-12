@@ -37,7 +37,13 @@ internal object LiveTvBackgroundWork {
         playing.value = open
     }
 
-    /** Suspends until the player closes. Returns immediately when it is already closed. */
+    /**
+     * Suspends until the player closes. Returns immediately when it is already closed.
+     *
+     * `first { !it }` re-reads the current value before suspending, so there is no window in
+     * which the player closes between the check and the wait and the caller sleeps through
+     * it - a lost wakeup here would mean work that never resumes.
+     */
     suspend fun awaitPlayerIdle() {
         playing.first { !it }
     }

@@ -1,8 +1,10 @@
 package com.nuvio.app.features.livetv
 
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,6 +17,15 @@ import kotlin.test.assertTrue
  * download they did not ask for. The failure it must *not* cause is work that never runs.
  */
 class LiveTvBackgroundWorkTest {
+
+    // The gate is a singleton, so a test that leaves the player open would hang every
+    // later test that waits on it. Reset on both sides rather than trusting each test to
+    // clean up after itself.
+    @BeforeTest
+    fun closePlayer() = LiveTvBackgroundWork.setPlayerOpen(false)
+
+    @AfterTest
+    fun reopenPlayer() = LiveTvBackgroundWork.setPlayerOpen(false)
 
     @Test
     fun optionalWorkRunsImmediatelyWhenNothingIsPlaying() = runTest {
@@ -32,7 +43,9 @@ class LiveTvBackgroundWorkTest {
         LiveTvBackgroundWork.setPlayerOpen(true)
         var ran = false
         val job = async { LiveTvBackgroundWork.optional { ran = true } }
-        delay(50)
+        // runCurrent drains what is already runnable without advancing virtual time, so
+        // this observes "has not started" rather than racing a timer.
+        runCurrent()
         assertFalse(ran, "work ran while the player was open")
         LiveTvBackgroundWork.setPlayerOpen(false)
         job.await()
@@ -56,7 +69,7 @@ class LiveTvBackgroundWorkTest {
                 "result-$attempts"
             }
         }
-        delay(50)
+        runCurrent()
         LiveTvBackgroundWork.setPlayerOpen(false)
         val result = job.await()
         assertEquals(2, attempts, "the overlapping attempt was not retried")
