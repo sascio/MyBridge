@@ -138,6 +138,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
+import nuvio.composeapp.generated.resources.live_tv_multiview_open
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource

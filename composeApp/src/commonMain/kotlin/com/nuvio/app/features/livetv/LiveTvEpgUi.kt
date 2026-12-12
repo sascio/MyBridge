@@ -63,6 +63,8 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_epg_guide_title
 import nuvio.composeapp.generated.resources.live_tv_epg_minutes_left
+import nuvio.composeapp.generated.resources.live_tv_reminder_add
+import nuvio.composeapp.generated.resources.live_tv_reminder_remove
 import nuvio.composeapp.generated.resources.live_tv_epg_next
 import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
 import nuvio.composeapp.generated.resources.live_tv_epg_now
