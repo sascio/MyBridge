@@ -30,16 +30,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.livetv.addon.AddonChannelSettings
 import com.nuvio.app.features.livetv.addon.AddonChannelSource
 import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
 import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
 import com.nuvio.app.features.livetv.LiveTvPlaylistType
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvStalkerSettings
+import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
@@ -114,18 +115,6 @@ import org.jetbrains.compose.resources.stringResource
 internal fun LazyListScope.liveTvSettingsContent(
     isTablet: Boolean,
     uiState: LiveTvUiState,
-    /**
-     * The installed addons, collected by the caller.
-     *
-     * Passed in rather than read from the repository inside this function: this is a
-     * LazyListScope extension, so reading a repository directly would not recompose when
-     * an addon is installed or removed, leaving the section stale.
-     *
-     * The default keeps every existing call site working. A caller that does not pass
-     * addons simply shows no addon section, which is the honest outcome - better than
-     * showing a section whose contents cannot update.
-     */
-    installedAddons: List<ManagedAddon> = emptyList(),
 ) {
     if (uiState.hasPlaylist) {
         item {
@@ -192,11 +181,14 @@ internal fun LazyListScope.liveTvSettingsContent(
 
     // Only addons that actually offer Live TV appear here: a section listing every
     // installed addon would suggest they all provide channels.
-    val addonSources = discoverAddonChannelSources(
-        installedAddons.filter { it.isActive }.mapNotNull { it.manifest },
-    )
-    if (addonSources.isNotEmpty()) {
-        item {
+    item {
+        val installedAddons by AddonRepository.uiState.collectAsStateWithLifecycle()
+        val addonSources = discoverAddonChannelSources(
+            installedAddons.addons.filter { it.isActive }.mapNotNull { it.manifest },
+        )
+        // Only addons that actually offer Live TV appear: a list of every installed
+        // addon would imply they all provide channels.
+        if (addonSources.isNotEmpty()) {
             SettingsSection(
                 title = stringResource(Res.string.live_tv_settings_section_addon_sources),
                 isTablet = isTablet,

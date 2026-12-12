@@ -2,7 +2,9 @@
 
 package com.nuvio.app.features.livetv
 
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -137,8 +139,8 @@ private fun parseCatchupStamp(stamp: String, zone: TimeZone): Long? {
     // Reject impossible calendar values rather than letting a normalising constructor
     // roll 2026-02-30 over into March and produce a confident wrong answer.
     if (month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59) return null
-    return runCatching {
-        kotlinx.datetime.LocalDateTime(year, month, day, hour, minute)
+    return runCatching<Long?> {
+        LocalDateTime(year, month, day, hour, minute)
             .toInstant(zone)
             .toEpochMilliseconds()
     }.getOrNull()

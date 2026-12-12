@@ -80,7 +80,7 @@ internal object M3uAttributes {
                         i = j + 1
                         continue
                     }
-                    if (name != EXTINF) out.putIfAbsent(name, line.substring(j + 1, close))
+                    if (name != EXTINF && name !in out) out[name] = line.substring(j + 1, close)
                     i = close + 1
                 }
                 else -> {
@@ -92,7 +92,7 @@ internal object M3uAttributes {
                         i = j
                         continue
                     }
-                    if (name != EXTINF) out.putIfAbsent(name, line.substring(j, k))
+                    if (name != EXTINF && name !in out) out[name] = line.substring(j, k)
                     i = k
                 }
             }
