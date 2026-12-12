@@ -244,7 +244,8 @@ class M3uParserTest {
     fun aWidevineLicenceIsCarriedThrough() {
         val channel = one(
             "#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha\n" +
-                "#KODIPROP:inputstream.adaptive.license_key=https://lic.test/wv|Authorization=Bearer%20abc|R{SSM}|",
+                "#KODIPROP:inputstream.adaptive.license_key=https://lic.test/wv|Authorization=Bearer%20abc|R{SSM}|\n" +
+                "#EXTINF:-1,Protected Channel",
         )
         val drm = assertNotNull(channel.drm)
         assertEquals("widevine", drm.scheme)
@@ -256,7 +257,8 @@ class M3uParserTest {
     fun clearKeyKeepsItsKeyMaterial() {
         val channel = one(
             "#KODIPROP:inputstream.adaptive.license_type=clearkey\n" +
-                "#KODIPROP:inputstream.adaptive.license_key=abc123:def456",
+                "#KODIPROP:inputstream.adaptive.license_key=abc123:def456\n" +
+                "#EXTINF:-1,ClearKey Channel",
         )
         val drm = assertNotNull(channel.drm)
         assertEquals("clearkey", drm.scheme)
@@ -266,7 +268,10 @@ class M3uParserTest {
     @Test
     fun aLicencelessWidevineEntryIsDroppedRatherThanOffered() {
         // A channel that cannot possibly open must not reach the grid as playable.
-        val channel = one("#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha")
+        val channel = one(
+            "#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha\n" +
+                "#EXTINF:-1,Protected Channel",
+        )
         assertNull(channel.drm)
     }
 
