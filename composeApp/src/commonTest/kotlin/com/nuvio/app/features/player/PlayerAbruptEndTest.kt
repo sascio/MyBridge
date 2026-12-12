@@ -47,6 +47,15 @@ class PlayerAbruptEndTest {
     }
 
     @Test
+    fun aTitleThatNeverStartedHasNoPositionToKeep() {
+        // Reached by the existing completion path: an item is opened and ends with
+        // no position ever recorded. There is nothing to preserve, so this must not
+        // be treated as a failure or it would block a genuine completion.
+        assertFalse(endedBeforeTheEnd(durationMs = 121_000L, lastPositionMs = 0L))
+        assertFalse(endedBeforeTheEnd(durationMs = tenMinutes, lastPositionMs = 0L))
+    }
+
+    @Test
     fun aPositionPastTheEndIsNotAFailure() {
         // Some engines overshoot slightly; that is an ending.
         assertFalse(endedBeforeTheEnd(durationMs = tenMinutes, lastPositionMs = tenMinutes + 5_000L))

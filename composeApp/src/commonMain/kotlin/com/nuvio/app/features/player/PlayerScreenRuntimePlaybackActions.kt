@@ -116,6 +116,10 @@ private const val AbruptEndMinRemainingMs = 60_000L
  */
 internal fun endedBeforeTheEnd(durationMs: Long, lastPositionMs: Long): Boolean =
     durationMs > 0L &&
+        // Only a position the user actually reached is worth preserving. At 0
+        // there is nothing to keep, and treating it as a failure would block a
+        // genuine completion for someone who started and finished in one go.
+        lastPositionMs > 0L &&
         !isShortPlaceholderDuration(durationMs) &&
         durationMs - lastPositionMs > AbruptEndMinRemainingMs
 
