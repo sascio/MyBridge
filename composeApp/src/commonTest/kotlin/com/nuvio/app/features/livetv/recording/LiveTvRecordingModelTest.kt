@@ -104,8 +104,10 @@ class LiveTvRecordingModelTest {
         val finished = finishLiveTvRecording(running, now + 60_000L, sizeBytes = 50_000_000L)
 
         assertEquals(LiveTvRecordingStatus.DONE, finished.status)
-        assertTrue(finished.isPlayable)
         assertEquals(50_000_000L, finished.sizeBytes)
+        // Settling is about the outcome, not the file: the recorder attaches the
+        // download item separately, so isPlayable is covered by its own test.
+        assertFalse(finished.isPlayable)
     }
 
     @Test
@@ -121,7 +123,8 @@ class LiveTvRecordingModelTest {
         )
 
         assertEquals(LiveTvRecordingStatus.PARTIAL, finished.status)
-        assertTrue(finished.isPlayable)
+        // Kept rather than failed: there are usable minutes on disk.
+        assertEquals(12_000_000L, finished.sizeBytes)
     }
 
     @Test
@@ -140,7 +143,7 @@ class LiveTvRecordingModelTest {
         val partial = finishLiveTvRecording(running, now + 60_000L, 5_000_000L, problem = "Connection lost")
 
         assertEquals(LiveTvRecordingStatus.PARTIAL, partial.status)
-        assertTrue(partial.isPlayable)
+        assertEquals("Connection lost", partial.problem)
     }
 
     @Test
