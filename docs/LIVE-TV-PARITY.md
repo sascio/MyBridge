@@ -87,10 +87,10 @@ project scope forbids.
 | Catch-up template placeholders | **ported** | `fillCatchupTemplate` |
 | Catch-up clock correction (`catchup-correction`) | **ported** | `correctionHours` |
 | Alternative catch-up link forms on retry | blocked | Needs per-provider retry memory in the player; follow-up |
-| Multiview (2–4 simultaneous channels) | blocked | 3,820 lines, Android surface composition; needs a player rewrite |
-| DVR / recording and scheduling | blocked | 4,721 lines on Android `MediaRecorder`/foreground services |
-| Reminders and notifications for upcoming programmes | blocked | Needs platform notification scheduling on both targets |
-| Parental controls / PIN for channel groups | blocked | Needs a settings surface and gating across guide, grid and player |
+| Multiview (2–4 simultaneous channels) | ported | `features/livetv/multiview/` — up to four tiles, each its own `PlatformPlayerSurface` engine instance with `liveStream`, one audible tile, tap to hear / tap again to open. Selection rules are a pure model (16 tests). Bounded by device decode capability, not by platform |
+| DVR / recording and scheduling | ported | `features/livetv/recording/` — manual and guide-scheduled capture through the app's existing download transfer, with padding, statuses, persistence and a recordings screen (15 tests). Capture runs until the provider ends the response or the user stops it; a schedule whose app is not running starts on next launch |
+| Reminders and notifications for upcoming programmes | ported | `features/livetv/LiveTvReminders.kt` — offer from the guide sheet, due a minute before and for ten after, Watch tunes the channel through the parental gate (11 tests). Surfaces while Live TV is open rather than as an OS notification, so no background wake-up is claimed |
+| Parental controls / PIN for channel groups | ported | `features/livetv/LiveTvParental.kt` — PIN locks named groups and optionally adult-looking ones, enforced at the single place a channel can start, session-scoped unlock, managed in Live TV settings (11 tests) |
 | Crash reporting / report server | inapplicable | StreamBridge has Sentry-based reporting |
 | Add-from-phone / restore servers | inapplicable | TV-only companion device pairing |
 | Profile handling inside Live TV | inapplicable | StreamBridge handles profiles globally |
@@ -132,16 +132,42 @@ Attribution is recorded in `NOTICE`.
 
 ## Tests
 
-`composeApp/src/commonTest/.../livetv/LiveTvCatchupTest.kt` — 20 cases covering
-attribute parsing, availability windows, every URL format, template
-substitution and the server-time-zone path. These run on JVM and Kotlin/Native
-(the iOS simulator job executes them, which is what caught the `shift` routing
-bug described in the changelog).
+All in `composeApp/src/commonTest/.../livetv`, so they run on the JVM and on
+Kotlin/Native (the iOS simulator job executes the same suite):
+
+| File | Cases | Covers |
+|---|---|---|
+| `LiveTvCatchupTest.kt` | 20 | attribute parsing, availability windows, every URL format, template substitution, the server-time-zone path |
+| `LiveTvParentalTest.kt` | 11 | PIN gating, per-group locks, adult-name matching and its false positives, session unlock |
+| `LiveTvRemindersTest.kt` | 12 | due window, ordering, no repeats, pruning, toggle semantics |
+| `recording/LiveTvRecordingModelTest.kt` | 15 | padding, scheduling, start/stop selection, partial vs failed, staleness |
+| `multiview/LiveTvMultiviewModelTest.kt` | 16 | no duplicates, audio never lost, layout stability, cycle, swapping |
+
+The catch-up suite is the one that caught the `shift` routing bug described in
+the changelog.
 
 ## Remaining limitations
 
-Blocked items above are real product gaps, not oversights. The largest are
-multiview, recording, reminders and parental controls; each needs Android and
-iOS implementations behind a common interface, and none can be satisfied by
-copying the reference's TV-only code. They are recorded so a later pass can
-scope them honestly instead of assuming parity has been reached.
+The four large gaps this document used to record as blocked — multiview,
+recording, reminders and parental controls — are now implemented behind the
+module's existing common interfaces and work on Android and iOS. Each is described
+under its own heading, and each carries the limitation that is genuine rather than
+the one that was merely inconvenient to write down:
+
+- **Multiview** is bounded by how many streams a device can decode, not by
+  platform. A host that cannot sustain four tiles fails individual tiles rather
+  than the grid.
+- **Recording** captures until the provider ends the response or the user stops it.
+  An endless live stream cannot complete on its own, so a scheduled recording stops
+  by cancelling at its planned end and keeps what was written (hence a distinct
+  *partly recorded* status). A schedule that comes due while the app is not running
+  starts on next launch; one whose programme has entirely passed is dropped after a
+  day rather than started late.
+- **Reminders** surface inside Live TV rather than as OS notifications, so nothing
+  claims a background wake-up that is not performed.
+- **Parental controls** unlock for the session only. Closing the app re-locks, and
+  no PIN derivative is stored anywhere beyond the profile-scoped settings blob.
+
+Still recorded as blocked or inapplicable, unchanged: the per-channel logo corpus
+and its resolver, alternative catch-up retry forms, launcher channel rows, crash
+reporting server, add-from-phone pairing, and cross-device settings sync.

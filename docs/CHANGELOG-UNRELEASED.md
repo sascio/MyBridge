@@ -384,7 +384,7 @@ gate.
 The rule is a pure function over (reminders, now, already-shown) so it is tested
 without a clock. The host lives with the Live TV screen rather than at app level,
 so it costs nothing when the user is elsewhere. Reminders persist per profile.
-11 tests.
+12 tests.
 
 ## Live TV — recording
 
