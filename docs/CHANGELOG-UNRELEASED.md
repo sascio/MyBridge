@@ -269,3 +269,71 @@ AppVersionConfig.kt:7:97 Syntax error: Property getter or setter expected.
   `com.streambridge.app*`, its version matches `STREAMBRIDGE_VERSION_NAME`, and it
   is unsigned — so a green IPA job is itself evidence of those properties.
 - Required iOS release gate: green.
+
+## Live TV — archive (catch-up) playback
+
+An EPG is mostly useful for what already aired. StreamBridge could show a finished
+programme but not play it, even when the provider keeps an archive.
+
+- New `features/livetv/LiveTvCatchup.kt`: the archive model, parsing of the
+  playlist's `catchup`, `catchup-type`, `catchup-source`, `catchup-days`
+  (and `tvg-rec`/`timeshift`) and `catchup-correction` attributes, and URL
+  construction for the `append`, `default`, `shift`/`timeshift`, `xtream` and
+  `flussonic` forms.
+- Templates fill `{utc}`, `{start}`, `{end}`, `{lutc}`/`{now}`, `{duration}`
+  (and `{duration:N}`), `{offset}`, `{utc:YmdHMS}`-style patterns and the bare
+  `{Y}{m}{d}{H}{M}{S}` fields. A decimal comma in `catchup-correction` is accepted.
+- A programme is offered for replay only once it has finished and only while it
+  is still inside the playlist's archive window.
+- The archive metadata is stored in the existing channel cache as a new optional
+  field, so a cache written before this change still decodes.
+- In the guide, a finished programme now opens the archive through the shared
+  player (same headers, same launch path); a live one still opens the channel, and
+  a channel without an archive still falls through to details.
+- Written against `kotlinx-datetime` and `kotlin.time.Instant`, not
+  `java.util.Calendar`/`SimpleDateFormat`, because `commonMain` also compiles for
+  Kotlin/Native; date formatting is explicit so both targets produce identical
+  bytes.
+- 20 regression tests run on JVM and Kotlin/Native. Attribution is recorded in
+  `NOTICE`; the full feature-by-feature comparison is in
+  [`LIVE-TV-PARITY.md`](LIVE-TV-PARITY.md).
+
+Two bugs in the first version were caught by the iOS simulator job, which
+compiles and runs `commonTest`:
+
+- `assertEquals(2.5, Double)` is ambiguous in this module and broke host-test
+  compilation; it now uses the explicit-tolerance overload.
+- A `shift` channel whose URL ended in `/1.ts` also matched the Xtream pattern, so
+  the builder produced a `/timeshift/` path the server would not answer. `shift`
+  now uses `?utc=&lutc=` whenever the URL can carry a query.
+
+## Streams that end long before their duration
+
+A source that cannot be reopened at the paused position — a host without
+byte-range support, or an expired link after the app was backgrounded — reports
+end-of-file immediately. That was saved as a finished watch, so the position was
+lost and the title was marked watched.
+
+An end reported more than a minute before the duration, right after a position
+further back, now keeps the last position, does not mark the title watched, and
+shows an error offering a retry or another source. The rule is a plain function
+(`endedBeforeTheEnd`) with six tests pinning both sides of the threshold, so a
+genuine ending is never mistaken for a failure.
+
+## Source-sync status
+
+The code base StreamBridge derives from remains at `1.1.0-beta.4`. The
+`1.1.0-beta.7` delta is 1,258 commits; the security-relevant ones were verified
+as **already present** (stale PIN verifier cleanup on Android and iOS, and
+profile-lock cleanup reporting). The review, the classification of the delta and
+what remains is recorded in
+[`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md), which is an
+internal engineering document rather than release-note text.
+
+## Not done
+
+- No version bump, no tag beyond the existing convention, no published artifact,
+  no announcement.
+- Multiview, recording, reminders and parental controls are recorded as blocked
+  in `LIVE-TV-PARITY.md`, with the reason for each.
+
