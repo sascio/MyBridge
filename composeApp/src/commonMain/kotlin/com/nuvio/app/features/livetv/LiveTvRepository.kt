@@ -666,8 +666,18 @@ object LiveTvRepository {
         refreshEpg(force = false)
     }
 
+    /**
+     * @param force an explicit refresh (the viewer asked). An automatic one is deferred
+     *   while the player is on screen, because a guide download competing with the video
+     *   shows up as a stutter in what they are watching.
+     */
     fun refreshEpg(force: Boolean = true) {
         ensureLoaded()
+        if (!force && LiveTvBackgroundWork.isPlayerOpen) {
+            // Nothing is lost: the refresh runs the next time it is asked for, and the
+            // guide already on screen stays usable.
+            return
+        }
         val state = _uiState.value
         val requests = buildEpgRequests(state)
         epgJob?.cancel()

@@ -141,6 +141,7 @@ import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.livetv.catchupUrlAlternatives
+import com.nuvio.app.features.livetv.LiveTvBackgroundWork
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -2042,7 +2043,14 @@ internal fun MainAppContent(
                     } else {
                     DisposableEffect(Unit) {
                         AppBackgroundRepository.suspend()
-                        onDispose { AppBackgroundRepository.resume() }
+                        // Defer optional Live TV downloads while the player is on screen:
+                        // they compete with the video for the processor and the network,
+                        // and the stutter lands on the thing the viewer actually chose.
+                        LiveTvBackgroundWork.setPlayerOpen(true)
+                        onDispose {
+                            AppBackgroundRepository.resume()
+                            LiveTvBackgroundWork.setPlayerOpen(false)
+                        }
                     }
                     OpaqueAppSurfaces {
                         PlayerDestination(
