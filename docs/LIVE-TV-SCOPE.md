@@ -43,10 +43,23 @@ entire section faithfully" cannot be satisfied by moving files.
 
 ## What this pass added
 
+Everything below is committed on `feat/livetv-full-parity`. None of it has been through a
+green CI run yet: the first two builds failed on compile errors that only a real compiler
+finds, and the fixes are in a build still running. Treat the list as "written and wired",
+not "verified".
+
 ### 1. Playlist compatibility — `features/livetv/m3u/`
 
 A rewritten M3U/M3U8 reader covering the shapes providers actually emit. Each item
 below was a silent failure in the previous reader, not a missing nicety:
+
+| Addon Live TV wired | module existed, nothing called it | refresh loads it into the grid |
+| Addon source on/off | not possible | stored per source, applied at discovery |
+| Addon tune-in | `streamUrl = ""` forever | resolved at play, ranked by label |
+| Archive retry | one request only | every form the panel accepts, in order |
+| Lost channels | orphaned favourites | recovered by stream / guide id / name |
+| Background gate | absent | optional work deferred during playback |
+| Frame-rate estimate | absent | measured from timestamps and stabilised |
 
 | Shape | Previous behaviour | Now |
 |---|---|---|
@@ -92,6 +105,7 @@ These are real, and none of them is closed by the three items above.
 
 | Gap | Why it is not done | What it would take |
 |---|---|---|
+| Frame-rate display switching | The estimator and stabiliser are ported, but nothing applies the rate to the display: that needs `preferredDisplayModeId` on Android and `preferredFrameRateRange` on iOS | Platform `actual`s fed by the stabiliser |
 | **EPG stored in SQLite** | Reference uses Room (`EpgDatabase.kt`, 1,166 lines). StreamBridge parses XMLTV into memory. | A multiplatform database (SQLDelight) plus migration; the parsing itself already exists |
 | **Guide UI at 5,341 lines** | `LiveTvGuideScreen.kt` is Leanback/XML. StreamBridge's guide is ~2,000 lines of Compose and has no timeline scroll, no per-programme action sheet, no overlay mode | A Compose rewrite of the timeline, not a copy |
 | **Player at 2,436 lines** | `LiveTvPlaybackController` is ExoPlayer + Android surfaces | Uses StreamBridge's own player; channel zapping and timeshift exist, the reference's decoder/surface tuning does not |
