@@ -92,6 +92,30 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         )
         self.assertEqual(self.module.check_file(relative, {"known"}), [])
 
+    def test_a_symbol_imported_from_the_wrong_package_is_reported(self):
+        # The mistake that reached CI: the helper lives in ...livetv.recording but
+        # was referenced from ...livetv without an import.
+        index = {"liveTvRecordingId": {"com.nuvio.app.features.livetv.recording"}}
+        it = self.write(
+            "G.kt",
+            "package com.nuvio.app.features.livetv\n"
+            "import com.nuvio.app.features.livetv.wrong.liveTvRecordingId\n",
+        )
+        problems = self.module.check_wrong_package(it, (self.root / it).read_text(), index)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("is declared in", problems[0])
+
+    def test_the_same_symbol_from_its_own_package_is_accepted(self):
+        index = {"liveTvRecordingId": {"com.nuvio.app.features.livetv.recording"}}
+        it = self.write(
+            "H.kt",
+            "package com.nuvio.app.features.livetv.recording\n"
+            "import com.nuvio.app.features.livetv.recording.liveTvRecordingId\n",
+        )
+        self.assertEqual(
+            self.module.check_wrong_package(it, (self.root / it).read_text(), index), []
+        )
+
     def test_the_last_parameter_needs_no_comma(self):
         relative = self.write(
             "F.kt",

@@ -141,6 +141,7 @@ import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import nuvio.composeapp.generated.resources.live_tv_multiview_open
+import nuvio.composeapp.generated.resources.live_tv_recordings_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -303,6 +304,8 @@ fun LiveTvScreen(
     // Parental controls -----------------------------------------------------------------------
     val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
     val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
+    val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     // A channel whose group is locked cannot start until the PIN dialog succeeds.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
 
@@ -856,8 +859,6 @@ fun LiveTvScreen(
             }
         }
 
-        val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
-        val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
