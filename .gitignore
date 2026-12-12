@@ -47,6 +47,7 @@ scripts/*
 # Release tooling that the workflows invoke directly.
 !scripts/release-api.sh
 !scripts/audit-preflight-assets.sh
+!scripts/kotlin-source-preflight.py
 !scripts/ios-signing.py
 # Android SDK provisioning: validates/repairs the runner's platform, build-tools,
 # CMake and NDK before Gradle runs (the f41ea7a CXX1101 failure).
