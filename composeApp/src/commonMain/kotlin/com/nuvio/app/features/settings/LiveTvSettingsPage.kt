@@ -39,6 +39,13 @@ import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_parental_cancel
+import nuvio.composeapp.generated.resources.live_tv_parental_clear_pin
+import nuvio.composeapp.generated.resources.live_tv_parental_pin_label
+import nuvio.composeapp.generated.resources.live_tv_parental_set_pin
+import nuvio.composeapp.generated.resources.live_tv_parental_settings_description
+import nuvio.composeapp.generated.resources.live_tv_parental_settings_title
+import nuvio.composeapp.generated.resources.live_tv_parental_lock_adult
 import nuvio.composeapp.generated.resources.action_remove
 import nuvio.composeapp.generated.resources.live_tv_settings_add_local_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_add_url_playlist

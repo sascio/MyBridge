@@ -160,9 +160,9 @@ internal data class AppTabActions(
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     val onLiveTvChannelClick: (LiveTvChannel) -> Unit = {},
-    val onLiveTvCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> }
-    val onLiveTvAddToMultiview: ((LiveTvChannel) -> Unit)? = null
-    val onLiveTvOpenMultiview: (() -> Unit)? = null
+    val onLiveTvCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
+    val onLiveTvAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
+    val onLiveTvOpenMultiview: (() -> Unit)? = null,
     val onLiveTvOpenRecordings: (() -> Unit)? = null,
     val onLiveTvVodClick: (LiveTvVodPlayback) -> Unit = {},
     val onSwitchProfile: (() -> Unit)? = null,
