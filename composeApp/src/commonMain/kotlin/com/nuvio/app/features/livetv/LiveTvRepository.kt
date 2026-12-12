@@ -1,6 +1,11 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.addon.AddonChannelResolution
+import com.nuvio.app.features.livetv.addon.AddonChannelSource
 import com.nuvio.app.features.livetv.addon.AddonChannelSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelStreamResolver
+import com.nuvio.app.features.livetv.addon.LIVE_TV_TYPE
+import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
 import com.nuvio.app.features.livetv.addon.addonChannelsToLiveTv
 import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
 import com.nuvio.app.features.livetv.addon.isAddonChannel
@@ -53,6 +58,15 @@ object LiveTvRepository {
      * previous addon load rather than racing it.
      */
     private var addonRefreshJob: Job? = null
+
+    /**
+     * The addon sources the current channel list was built from.
+     *
+     * Tuning in needs an addon channel's manifest URL and upstream id. Those are recorded
+     * here when the list is built rather than parsed back out of the channel id: an
+     * upstream id can itself contain the separator, so the id is not reliably invertible.
+     */
+    private val addonChannelSources = MutableStateFlow<List<AddonChannelSource>>(emptyList())
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
@@ -315,9 +329,60 @@ object LiveTvRepository {
         refreshEpg(force = true)
     }
 
-    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel =
-        if (channel.stalkerCommand.isNullOrBlank()) channel
-        else preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel = when {
+        channel.isAddonChannel() -> prepareAddonChannelForPlayback(channel)
+        channel.stalkerCommand.isNullOrBlank() -> channel
+        else -> preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+    }
+
+    /**
+     * Fetches a fresh link for an addon channel at the moment it is tuned in.
+     *
+     * Addon channels carry no stream URL when loaded, because an addon's live links expire
+     * within seconds and one stored at load time would be dead by the time anybody watched.
+     *
+     * A channel that cannot be resolved is returned unchanged, with the reason published
+     * on the state, so the viewer is told *why* it will not play instead of getting a
+     * player and an unexplained failure.
+     */
+    private suspend fun prepareAddonChannelForPlayback(channel: LiveTvChannel): LiveTvChannel {
+        val source = addonChannelSources.value.firstOrNull { source ->
+            channel.id.startsWith(addonLiveTvChannelId(source.id, ""))
+        }
+        if (source == null) {
+            // The addon was disabled or uninstalled since the channel list was built.
+            _uiState.value = _uiState.value.copy(
+                addonChannelErrors = listOf(
+                    "The addon that provides this channel is no longer available.",
+                ),
+            )
+            return channel
+        }
+        val prefix = addonLiveTvChannelId(source.id, "")
+        val upstreamId = channel.id.removePrefix(prefix)
+        return when (
+            val resolved = AddonChannelStreamResolver.resolve(
+                channelId = channel.id,
+                manifestUrl = source.manifestUrl,
+                upstreamId = upstreamId,
+                type = LIVE_TV_TYPE,
+            )
+        ) {
+            is AddonChannelResolution.Playable -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = emptyList())
+                val best = resolved.streams.first()
+                channel.copy(streamUrl = best.url, headers = best.headers)
+            }
+            is AddonChannelResolution.Unavailable -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
+                channel
+            }
+            is AddonChannelResolution.Failed -> {
+                _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
+                channel
+            }
+        }
+    }
 
     fun refresh() {
         ensureLoaded()
@@ -534,6 +599,7 @@ object LiveTvRepository {
                 // No addon offers Live TV any more: drop the ones we were showing, but
                 // leave the playlist channels untouched.
                 val current = _uiState.value
+                addonChannelSources.value = emptyList()
                 if (current.channels.any { it.isAddonChannel() }) {
                     _uiState.value = current.copy(
                         channels = current.channels.filterNot { it.isAddonChannel() },
@@ -542,6 +608,7 @@ object LiveTvRepository {
                 }
                 return@launch
             }
+            addonChannelSources.value = sources
             val load = loadAddonChannels(sources)
             val current = _uiState.value
             val refreshed = mergeAddonChannels(

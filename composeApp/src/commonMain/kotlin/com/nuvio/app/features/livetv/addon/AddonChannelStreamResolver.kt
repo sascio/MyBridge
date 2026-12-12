@@ -5,7 +5,7 @@ import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamParser
-import kotlin.time.TimeSource
+import kotlin.time.Clock
 
 /**
  * Finds a playable link for an addon Live TV channel, at the moment it is tuned in.
@@ -60,7 +60,6 @@ internal object AddonChannelStreamResolver {
     private const val CACHE_LIMIT = 32
 
     private val cache = mutableMapOf<String, CachedStreams>()
-    private var clock = TimeSource.Monotonic.markNow()
 
     private data class CachedStreams(val atMillis: Long, val streams: List<AddonChannelStream>)
 
@@ -134,7 +133,14 @@ internal object AddonChannelStreamResolver {
         cache.clear()
     }
 
-    private fun nowMillis(): Long = clock.elapsedNow().inWholeMilliseconds
+    /**
+     * Wall-clock time, not elapsed time.
+     *
+     * A single monotonic mark measures "since the mark was taken" and never advances
+     * between calls, so a cache keyed on it would never expire - live links would be
+     * reused indefinitely, which is exactly the failure this cache must not cause.
+     */
+    private fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
     /**
      * Keeps only the entries a Live TV player can actually open.
