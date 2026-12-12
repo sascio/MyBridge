@@ -1,0 +1,185 @@
+package com.nuvio.app.features.livetv.recording
+
+import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvEpgProgram
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Recording rules. The failures that matter: a broadcast that overruns and gets
+ * cut off, a capture that dies at minute three and is thrown away even though it
+ * recorded something, and a scheduled recording that never starts.
+ */
+class LiveTvRecordingModelTest {
+
+    private val now = 1_796_985_000_000L
+    private val channel = LiveTvChannel(
+        id = "bbc1",
+        name = "BBC One",
+        streamUrl = "https://example.test/bbc1.m3u8",
+        logoUrl = "https://example.test/bbc1.png",
+    )
+
+    private fun program(
+        startMillis: Long = now + 60 * 60_000L,
+        endMillis: Long = now + 2 * 60 * 60_000L,
+        title: String = "Evening Drama",
+    ) = LiveTvEpgProgram(
+        title = title,
+        startMillis = startMillis,
+        endMillis = endMillis,
+    )
+
+    @Test
+    fun aScheduledRecordingStartsEarlyAndRunsLong() {
+        val planned = planLiveTvRecording(channel, program(), now)
+        // Two minutes of padding at each end: broadcasts overrun.
+        assertEquals(now + 60 * 60_000L - LiveTvRecordingPaddingMillis, planned.startedAtMillis)
+        assertEquals(now + 2 * 60 * 60_000L + LiveTvRecordingPaddingMillis, planned.stopAtMillis)
+        assertEquals(LiveTvRecordingStatus.SCHEDULED, planned.status)
+    }
+
+    @Test
+    fun aProgrammeAlreadyUnderwayRecordsFromNow() {
+        // Starting a minute in must not schedule a start in the past, and must not
+        // pretend the user will get the part they missed.
+        val started = planLiveTvRecording(channel, program(startMillis = now - 60_000L), now)
+        assertEquals(now, started.startedAtMillis)
+        assertEquals(LiveTvRecordingStatus.RECORDING, started.status)
+    }
+
+    @Test
+    fun theSameProgrammeOnTheSameChannelHasOneRecording() {
+        val a = planLiveTvRecording(channel, program(), now)
+        val b = planLiveTvRecording(channel, program(title = "Renamed"), now)
+        assertEquals(a.id, b.id)
+
+        val once = upsertLiveTvRecording(emptyList(), a)
+        val twice = upsertLiveTvRecording(once, b)
+        assertEquals(1, twice.size)
+        assertEquals("Renamed", twice.single().title)
+    }
+
+    @Test
+    fun twoChannelsCanRecordTheSameSlot() {
+        val other = channel.copy(id = "itv", name = "ITV")
+        assertEquals(
+            2,
+            upsertLiveTvRecording(
+                upsertLiveTvRecording(emptyList(), planLiveTvRecording(channel, program(), now)),
+                planLiveTvRecording(other, program(), now),
+            ).size,
+        )
+    }
+
+    @Test
+    fun aRecordingThatHasNotReachedItsStartIsNotStarted() {
+        val planned = planLiveTvRecording(channel, program(), now)
+        assertTrue(liveTvRecordingsToStart(listOf(planned), now).isEmpty())
+        assertEquals(1, liveTvRecordingsToStart(listOf(planned), planned.startedAtMillis).size)
+    }
+
+    @Test
+    fun aManualRecordingHasNoEndAndNeverAutoStops() {
+        val manual = startManualLiveTvRecording(channel, now)
+        assertEquals(LiveTvRecordingStatus.RECORDING, manual.status)
+        assertEquals(0L, manual.stopAtMillis)
+        // Open-ended: it stops when the user says so, not on a timer.
+        assertTrue(liveTvRecordingsToStop(listOf(manual), now + 30 * 60 * 60_000L).isEmpty())
+    }
+
+    @Test
+    fun aRecordingStopsAtItsScheduledEnd() {
+        val planned = planLiveTvRecording(channel, program(), now)
+            .copy(status = LiveTvRecordingStatus.RECORDING)
+        assertTrue(liveTvRecordingsToStop(listOf(planned), planned.stopAtMillis - 1).isEmpty())
+        assertEquals(1, liveTvRecordingsToStop(listOf(planned), planned.stopAtMillis).size)
+    }
+
+    @Test
+    fun aFullCaptureIsDone() {
+        val running = startManualLiveTvRecording(channel, now)
+        val finished = finishLiveTvRecording(running, now + 60_000L, sizeBytes = 50_000_000L)
+
+        assertEquals(LiveTvRecordingStatus.DONE, finished.status)
+        assertTrue(finished.isPlayable)
+        assertEquals(50_000_000L, finished.sizeBytes)
+    }
+
+    @Test
+    fun anEarlyStopStillKeepsWhatWasCaptured() {
+        val scheduled = planLiveTvRecording(channel, program(), now)
+            .copy(status = LiveTvRecordingStatus.RECORDING)
+        // Stopped well before the planned end: the viewer still wants the ninety
+        // minutes that did record, so this is partial rather than failed.
+        val finished = finishLiveTvRecording(
+            scheduled,
+            endedAtMillis = scheduled.stopAtMillis - 30 * 60_000L,
+            sizeBytes = 12_000_000L,
+        )
+
+        assertEquals(LiveTvRecordingStatus.PARTIAL, finished.status)
+        assertTrue(finished.isPlayable)
+    }
+
+    @Test
+    fun aCaptureThatRecordedNothingIsFailedAndNotPlayable() {
+        val running = startManualLiveTvRecording(channel, now)
+        val failed = finishLiveTvRecording(running, now + 10_000L, sizeBytes = 0L, problem = "Stream ended")
+
+        assertEquals(LiveTvRecordingStatus.FAILED, failed.status)
+        assertFalse(failed.isPlayable)
+        assertEquals("Stream ended", failed.problem)
+    }
+
+    @Test
+    fun anErrorMarksAUsableCaptureAsPartial() {
+        val running = startManualLiveTvRecording(channel, now)
+        val partial = finishLiveTvRecording(running, now + 60_000L, 5_000_000L, problem = "Connection lost")
+
+        assertEquals(LiveTvRecordingStatus.PARTIAL, partial.status)
+        assertTrue(partial.isPlayable)
+    }
+
+    @Test
+    fun aPlayableRecordingNeedsAFile() {
+        val running = startManualLiveTvRecording(channel, now)
+        val finished = finishLiveTvRecording(running, now + 60_000L, 5_000_000L)
+        // Bytes were captured but nothing points at them yet.
+        assertFalse(finished.isPlayable)
+
+        assertTrue(finished.copy(fileId = "download-1").isPlayable)
+    }
+
+    @Test
+    fun aLongForgottenScheduleIsDroppedButARecentOneIsKept() {
+        val planned = planLiveTvRecording(channel, program(), now)
+        val day = 24 * 60 * 60_000L
+
+        assertFalse(isStaleLiveTvRecording(planned, planned.stopAtMillis + day / 2))
+        // A schedule the app never got to run is not left in the list forever.
+        assertTrue(isStaleLiveTvRecording(planned, planned.stopAtMillis + 2 * day))
+    }
+
+    @Test
+    fun aFinishedRecordingIsNeverStale() {
+        val finished = finishLiveTvRecording(
+            startManualLiveTvRecording(channel, now),
+            now + 60_000L,
+            5_000_000L,
+        )
+        assertFalse(isStaleLiveTvRecording(finished, now + 100 * 24 * 60 * 60_000L))
+    }
+
+    @Test
+    fun askingTwiceAboutTheSameProgrammeIsAnsweredOnce() {
+        val planned = planLiveTvRecording(channel, program(), now)
+        val recordings = upsertLiveTvRecording(emptyList(), planned)
+
+        assertTrue(hasLiveTvRecording(recordings, channel.id, program()))
+        assertFalse(hasLiveTvRecording(recordings, channel.id, program(startMillis = now + 5 * 60 * 60_000L)))
+        assertFalse(hasLiveTvRecording(recordings, "other", program()))
+    }
+}
