@@ -150,6 +150,46 @@ def check_file(
     return problems
 
 
+def check_route_registration() -> list[str]:
+    """Every declared AppRoute needs a NavDisplay entry and a saved-state subclass.
+
+    Both omissions compile. The entry one crashes the moment something navigates
+    to the route; the subclass one only crashes on process death, which is the
+    hardest kind to reproduce, so it is checked here rather than discovered.
+    """
+    routes_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/navigation/Routes.kt"
+    app_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt"
+    nav_path = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/AppNavigationSupport.kt"
+    for path in (routes_path, app_path, nav_path):
+        if not path.exists():
+            return []
+    declared = set(
+        re.findall(
+            r"^(?:data\s+)?(?:class|object)\s+([A-Za-z0-9_]+Route)\b",
+            routes_path.read_text(),
+            re.M,
+        )
+    )
+    entries = set(re.findall(r"entry<([A-Za-z0-9_]+Route)>", app_path.read_text()))
+    subclasses = set(
+        re.findall(r"subclass\(([A-Za-z0-9_]+Route)::class", nav_path.read_text())
+    )
+    problems = [
+        f"navigation/Routes.kt: {name} is declared but has no entry<...> in MainAppContent.kt"
+        for name in sorted(declared - entries)
+    ]
+    problems += [
+        f"navigation/Routes.kt: {name} is declared but not registered in "
+        "AppNavigationSupport.kt, so restoring it after process death crashes"
+        for name in sorted(declared - subclasses)
+    ]
+    problems += [
+        f"MainAppContent.kt: entry<{name}> references a route that is not declared in Routes.kt"
+        for name in sorted(entries - declared)
+    ]
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="origin/main", help="ref to diff against")
@@ -161,6 +201,7 @@ def main() -> int:
     problems: list[str] = []
     for relative in files:
         problems.extend(check_file(relative, strings, index))
+    problems.extend(check_route_registration())
 
     if problems:
         print("\n".join(problems))

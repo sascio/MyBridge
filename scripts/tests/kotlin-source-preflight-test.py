@@ -138,5 +138,68 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         self.assertEqual(self.module.check_file(relative, {"known"}), [])
 
 
+    # --- route registration -------------------------------------------------
+    # Both halves compile, so these are the checks that catch an added screen
+    # before it crashes at navigation time or on process-death restore.
+
+    def write_navigation(self, routes: str, entries: str, subclasses: str) -> None:
+        self.write("composeApp/src/commonMain/kotlin/com/nuvio/app/navigation/Routes.kt", routes)
+        self.write("composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt", entries)
+        self.write(
+            "composeApp/src/commonMain/kotlin/com/nuvio/app/AppNavigationSupport.kt",
+            subclasses,
+        )
+
+    def test_a_fully_registered_route_is_accepted(self):
+        self.write_navigation(
+            "data object HomeRoute : AppRoute\n",
+            "entry<HomeRoute> { }\n",
+            "subclass(HomeRoute::class, HomeRoute.serializer())\n",
+        )
+        self.assertEqual(self.module.check_route_registration(), [])
+
+    def test_a_declared_route_with_no_nav_entry_is_reported(self):
+        self.write_navigation(
+            "data object HomeRoute : AppRoute\ndata object LostRoute : AppRoute\n",
+            "entry<HomeRoute> { }\n",
+            "subclass(HomeRoute::class, HomeRoute.serializer())\n",
+        )
+        problems = self.module.check_route_registration()
+        # Both omissions are real for this route, and both are worth naming.
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("LostRoute" in problem for problem in problems))
+        self.assertTrue(any("no entry" in problem for problem in problems))
+
+    def test_a_declared_route_missing_its_saved_state_subclass_is_reported(self):
+        # The failure this was written for: the route compiles, navigating works,
+        # and only a process-death restore crashes.
+        self.write_navigation(
+            "data object HomeRoute : AppRoute\ndata object LostRoute : AppRoute\n",
+            "entry<HomeRoute> { }\nentry<LostRoute> { }\n",
+            "subclass(HomeRoute::class, HomeRoute.serializer())\n",
+        )
+        problems = self.module.check_route_registration()
+        self.assertEqual(len(problems), 1)
+        self.assertIn("LostRoute", problems[0])
+        self.assertIn("process death", problems[0])
+
+    def test_an_entry_for_an_undeclared_route_is_reported(self):
+        self.write_navigation(
+            "data object HomeRoute : AppRoute\n",
+            "entry<HomeRoute> { }\nentry<GhostRoute> { }\n",
+            "subclass(HomeRoute::class, HomeRoute.serializer())\n",
+        )
+        problems = self.module.check_route_registration()
+        self.assertEqual(len(problems), 1)
+        self.assertIn("GhostRoute", problems[0])
+
+    def test_route_registration_is_skipped_when_the_files_are_absent(self):
+        # A partial checkout must not turn into a false failure.
+        self.module.ROOT = self.root / "definitely-not-a-repo"
+        try:
+            self.assertEqual(self.module.check_route_registration(), [])
+        finally:
+            self.module.ROOT = self.root
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
