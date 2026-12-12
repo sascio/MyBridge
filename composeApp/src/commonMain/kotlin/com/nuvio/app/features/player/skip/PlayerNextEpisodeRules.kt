@@ -34,7 +34,14 @@ object PlayerNextEpisodeRules {
         thresholdMinutesBeforeEnd: Float,
     ): Boolean {
         if (isShortPlaceholderDuration(durationMs)) return false
-        val outroSegments = skipIntervals.filter { it.type in OUTRO_SEGMENT_TYPES }
+        // An outro whose start lies past the end of the file is a provider error
+        // (or a timestamp for a longer cut). Treating it as a real outro pins the
+        // next-episode card to a position the viewer can never reach, so the
+        // threshold falls through to the percentage/minutes rule instead.
+        val outroSegments = skipIntervals.filter {
+            it.type in OUTRO_SEGMENT_TYPES &&
+                (durationMs <= 0L || it.startTime * 1_000.0 < durationMs)
+        }
 
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false
