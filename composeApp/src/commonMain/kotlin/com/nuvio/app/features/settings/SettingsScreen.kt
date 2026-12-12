@@ -894,6 +894,7 @@ private fun MobileSettingsScreen(
                 SettingsPage.LiveTv -> liveTvSettingsContent(
                     isTablet = false,
                     uiState = liveTvUiState,
+                    installedAddons = addonsUiState.addons,
                 )
                 SettingsPage.DiscordRpc -> discordRpcSettingsContent(
                     isTablet = false,

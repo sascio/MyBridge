@@ -30,6 +30,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.livetv.addon.AddonChannelSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelSource
+import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
+import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
 import com.nuvio.app.features.livetv.LiveTvPlaylistType
@@ -47,6 +52,9 @@ import nuvio.composeapp.generated.resources.live_tv_parental_settings_descriptio
 import nuvio.composeapp.generated.resources.live_tv_parental_settings_title
 import nuvio.composeapp.generated.resources.live_tv_parental_lock_adult
 import nuvio.composeapp.generated.resources.action_remove
+import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_sources
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_source_channel_count
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_channels_unavailable
 import nuvio.composeapp.generated.resources.live_tv_settings_add_local_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_add_url_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_cancel_edit
@@ -106,6 +114,18 @@ import org.jetbrains.compose.resources.stringResource
 internal fun LazyListScope.liveTvSettingsContent(
     isTablet: Boolean,
     uiState: LiveTvUiState,
+    /**
+     * The installed addons, collected by the caller.
+     *
+     * Passed in rather than read from the repository inside this function: this is a
+     * LazyListScope extension, so reading a repository directly would not recompose when
+     * an addon is installed or removed, leaving the section stale.
+     *
+     * The default keeps every existing call site working. A caller that does not pass
+     * addons simply shows no addon section, which is the honest outcome - better than
+     * showing a section whose contents cannot update.
+     */
+    installedAddons: List<ManagedAddon> = emptyList(),
 ) {
     if (uiState.hasPlaylist) {
         item {
@@ -166,6 +186,28 @@ internal fun LazyListScope.liveTvSettingsContent(
                     onPlaylistEnabledChanged = LiveTvRepository::setPlaylistEnabled,
                     onPlaylistRemoved = LiveTvRepository::removePlaylist,
                 )
+            }
+        }
+    }
+
+    // Only addons that actually offer Live TV appear here: a section listing every
+    // installed addon would suggest they all provide channels.
+    val addonSources = discoverAddonChannelSources(
+        installedAddons.filter { it.isActive }.mapNotNull { it.manifest },
+    )
+    if (addonSources.isNotEmpty()) {
+        item {
+            SettingsSection(
+                title = stringResource(Res.string.live_tv_settings_section_addon_sources),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    LiveTvAddonSourcesRow(
+                        isTablet = isTablet,
+                        sources = addonSources,
+                        uiState = uiState,
+                    )
+                }
             }
         }
     }
@@ -1015,3 +1057,59 @@ private fun liveTvOutlinedTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = MaterialTheme.colorScheme.surface,
     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
 )
+
+/**
+ * The addon channels available to Live TV, each switchable.
+ *
+ * Switching one off removes its channels from the grid and remembers the choice; it does
+ * not uninstall the addon, which would also remove its films and series.
+ */
+@Composable
+private fun LiveTvAddonSourcesRow(
+    isTablet: Boolean,
+    sources: List<AddonChannelSource>,
+    uiState: LiveTvUiState,
+) {
+    val disabledIds = remember(uiState.channels) {
+        AddonChannelSettings.parseDisabledSourceIds(LiveTvStorage.loadAddonChannelSourceStatesBlob())
+    }
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    Column(modifier = Modifier.fillMaxWidth()) {
+        sources.forEach { source ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = source.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    // Counted with the same id builder the merge uses, so the number
+                    // shown cannot drift from how the channels were created.
+                    val channelCount = uiState.channels.count {
+                        it.id.startsWith(addonLiveTvChannelId(source.id, ""))
+                    }
+                    if (channelCount > 0) {
+                        Text(
+                            text = stringResource(Res.string.live_tv_settings_addon_source_channel_count, channelCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = source.id !in disabledIds,
+                    onCheckedChange = { enabled ->
+                        LiveTvRepository.setAddonChannelSourceEnabled(source.id, enabled)
+                    },
+                )
+            }
+        }
+    }
+}

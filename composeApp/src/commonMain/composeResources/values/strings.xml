@@ -1155,6 +1155,8 @@
     <string name="live_tv_settings_epg_none">No guides added yet.</string>
     <string name="live_tv_settings_epg_loading">Loading guide…</string>
     <string name="live_tv_settings_epg_status">Guide available for %1$d of %2$d channels.</string>
+    <string name="live_tv_settings_section_addon_sources">Addon channels</string>
+    <string name="live_tv_settings_addon_source_channel_count">%1$d channel(s)</string>
     <string name="live_tv_settings_addon_channels_unavailable">%1$d addon channel(s) are not being offered right now. They will return when the addon does.</string>
     <string name="live_tv_settings_section_reload">MANUAL RELOAD</string>
     <string name="live_tv_settings_reload_description">Channels and the TV guide are saved on your device and reused when you open the app. Reload them here to fetch the latest from your providers.</string>
