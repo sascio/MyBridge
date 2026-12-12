@@ -140,6 +140,7 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
+import com.nuvio.app.features.livetv.catchupUrlAlternatives
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -1640,6 +1641,16 @@ internal fun MainAppContent(
                         videoId = "${channel.id}:${programme.startMillis}",
                         parentMetaId = channel.id,
                         parentMetaType = "live",
+                        // Panels differ in which archive request they answer, so the other
+                        // forms travel with the launch and are tried if this one fails.
+                        fallbackSourceUrls = runCatching {
+                            catchupUrlAlternatives(
+                                url = catchupUrl,
+                                serverTimeZone = null,
+                                showMinutes = ((programme.endMillis - programme.startMillis) / 60_000L)
+                                    .takeIf { it > 0 },
+                            )
+                        }.getOrDefault(emptyList()),
                     ),
                 )
                 navController.navigate(PlayerRoute(launchId = launchId))
