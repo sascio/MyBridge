@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +61,10 @@ import com.nuvio.app.features.livetv.visibilityRules
 import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_section_sports
+import nuvio.composeapp.generated.resources.live_tv_sports_settings
+import nuvio.composeapp.generated.resources.live_tv_sports_hide_scores
+import nuvio.composeapp.generated.resources.live_tv_sports_only_my_channels
+import nuvio.composeapp.generated.resources.live_tv_sports_best_channel_first
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -107,6 +115,7 @@ fun LiveTvSportsScreen(
     var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var tableLeagueId by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     val events = sportsState.detailedEvents
     val channels = remember(liveState.channels, liveState.visibilityRules()) {
@@ -118,8 +127,9 @@ fun LiveTvSportsScreen(
             kotlinx.coroutines.delay(30_000L)
         }
     }
-    PlatformBackHandler(enabled = pickerOpen || tableLeagueId != null || openEventId != null) {
+    PlatformBackHandler(enabled = settingsOpen || pickerOpen || tableLeagueId != null || openEventId != null) {
         when {
+            settingsOpen -> settingsOpen = false
             pickerOpen -> { pickerOpen = false; LiveTvSportsRepository.markSetUp(); LiveTvSportsRepository.refresh() }
             tableLeagueId != null -> tableLeagueId = null
             else -> openEventId = null
@@ -134,6 +144,15 @@ fun LiveTvSportsScreen(
             guide = guidePrograms,
             now = now,
         )
+    }
+
+    if (settingsOpen) {
+        SportsSettingsPage(
+            settings = settings,
+            onUpdate = LiveTvSportsRepository::updateSettings,
+            onBack = { settingsOpen = false },
+        )
+        return
     }
 
     if (pickerOpen) {
@@ -198,6 +217,7 @@ fun LiveTvSportsScreen(
         onOpenEvent = { openEventId = it.id },
         onOpenTable = { tableLeagueId = it },
         onOpenPicker = { pickerOpen = true },
+        onOpenSettings = { settingsOpen = true },
         onOpenMultiview = onOpenMultiview,
         onWatch = { onWatchChannel(it.channel) },
     )
@@ -223,6 +243,7 @@ private fun SportsHub(
     onOpenEvent: (SportsEvent) -> Unit,
     onOpenTable: (String) -> Unit,
     onOpenPicker: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenMultiview: (() -> Unit)?,
     onWatch: (LiveTvSportsMatcher.Match) -> Unit,
 ) {
@@ -283,6 +304,9 @@ private fun SportsHub(
             val leagueView = effectiveChip.takeIf { it.startsWith(CHIP_LEAGUE) }?.removePrefix(CHIP_LEAGUE)
             if (leagueView != null) SportsPillButton("Table") { onOpenTable(leagueView) }
             SportsPillButton("Follow teams", onOpenPicker)
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Rounded.Settings, contentDescription = stringResource(Res.string.live_tv_sports_settings), tint = tokens.colors.textPrimary)
+            }
         }
 
         Row(
@@ -498,7 +522,7 @@ private fun SportsEventPage(
             if (matches.isEmpty()) {
                 item {
                     Text(
-                        text = "None of your channels is showing it. Open the Live TV guide and pick a channel, or follow the team to be told about the next game.",
+                        text = "None of your channels is currently matched to this game. Check the Live TV guide for other channels.",
                         color = tokens.colors.textSecondary,
                         fontSize = 13.sp,
                     )
@@ -638,6 +662,42 @@ private fun SportsTablePage(
                 }
             }
         }
+    }
+}
+
+/** Preferences exposed here are connected to the event display and matcher. */
+@Composable
+private fun SportsSettingsPage(
+    settings: LiveTvSportsSettings,
+    onUpdate: ((LiveTvSportsSettings) -> LiveTvSportsSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = tokens.colors.textPrimary)
+            }
+            Text(stringResource(Res.string.live_tv_sports_settings), style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black, color = tokens.colors.textPrimary)
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_hide_scores), settings.hideScores) { value ->
+            onUpdate { it.copy(hideScores = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_only_my_channels), settings.onlyOnMyChannels) { value ->
+            onUpdate { it.copy(onlyOnMyChannels = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_best_channel_first), settings.bestChannelFirst) { value ->
+            onUpdate { it.copy(bestChannelFirst = value) }
+        }
+    }
+}
+
+@Composable
+private fun SportsSettingRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.nuvio.colors.textPrimary)
+        Switch(checked = checked, onCheckedChange = onChecked, modifier = Modifier.semantics { contentDescription = label })
     }
 }
 

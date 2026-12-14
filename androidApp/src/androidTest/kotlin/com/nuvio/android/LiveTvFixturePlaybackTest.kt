@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,6 +19,8 @@ import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvScreen
+import com.nuvio.app.features.livetv.LiveTvSportsRepository
+import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
@@ -97,6 +100,24 @@ class LiveTvFixturePlaybackTest {
                         ?.let { LiveTvRepository.removePlaylist(it.id) }
                 }
             }
+        }
+    }
+
+    @Test
+    fun sportsSettingsUpdateTheRealSportsRepository() {
+        compose.runOnUiThread { LiveTvSportsRepository.refreshIfStale() }
+        val original = LiveTvSportsRepository.settings.value
+        try {
+            compose.runOnUiThread {
+                compose.activity.setContent { NuvioTheme { LiveTvSportsScreen(onWatchChannel = {}, onBack = {}) } }
+            }
+            compose.onNodeWithContentDescription("Sports settings").performClick()
+            compose.onNodeWithText("Sports settings").assertIsDisplayed()
+            screenshot("sports-settings.png")
+            compose.onNodeWithContentDescription("Hide scores on event cards").performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(!original.hideScores, LiveTvSportsRepository.settings.value.hideScores) }
+        } finally {
+            compose.runOnUiThread { LiveTvSportsRepository.updateSettings { original } }
         }
     }
 

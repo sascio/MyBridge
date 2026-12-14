@@ -29,6 +29,8 @@ release for these entries.
   rows during playlist refresh; keep distinct entries sharing a stream URL.
 - Cancel and reload Live TV playlist and guide state when switching profiles; recording
   state isolation is not yet complete.
+- Add Sports settings for event scores, channel filtering and match ordering; remove
+  notification copy for a reminder function that is not yet available.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
 - Add a dispatch-only Android emulator fixture for playlist import, channel browsing,
