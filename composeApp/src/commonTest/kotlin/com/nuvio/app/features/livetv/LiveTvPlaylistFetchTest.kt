@@ -101,6 +101,7 @@ class LiveTvPlaylistFetchTest {
         // A BOM in front of #EXTM3U hides the line and loses the guide address on it.
         val decoded = decodeLiveTvPlaylistBytes("\uFEFF#EXTM3U\n".encodeToByteArray())
         assertTrue(decoded.startsWith("#EXTM3U"), "expected the BOM stripped, got: ${decoded.take(8)}")
+        assertEquals("#EXTM3U\nCafé", decodeLiveTvPlaylistBytes("\uFEFF#EXTM3U\nCafé".encodeToByteArray(), "text/plain; charset=iso-8859-1"))
     }
 
     @Test

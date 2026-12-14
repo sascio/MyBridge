@@ -45,6 +45,8 @@ internal fun decodeLiveTvPlaylistBytes(bytes: ByteArray, contentType: String? = 
     fun startsWith(a: Int, b: Int) = decoded.size >= 2 &&
         decoded[0].toInt() and 0xff == a && decoded[1].toInt() and 0xff == b
     val text = when {
+        decoded.size >= 3 && decoded[0] == 0xef.toByte() && decoded[1] == 0xbb.toByte() && decoded[2] == 0xbf.toByte() ->
+            decoded.decodeToString()
         startsWith(0xff, 0xfe) -> decodeLiveTvUtf16(decoded, littleEndian = true, start = 2)
         startsWith(0xfe, 0xff) -> decodeLiveTvUtf16(decoded, littleEndian = false, start = 2)
         charset == "utf-16le" -> decodeLiveTvUtf16(decoded, littleEndian = true, start = 0)
