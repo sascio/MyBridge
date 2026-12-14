@@ -37,7 +37,7 @@ release for these entries.
 - Resolve device subtitle languages before filtering the subtitle picker, and show
   available languages when no preference is configured.
 - Mark expired scheduled recordings as missed rather than capturing a later programme;
-  recording remains incomplete and is not verified for production use.
+  recording remains incomplete and should not be used for production captures.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
 - Add a dispatch-only Android emulator fixture for playlist import, channel browsing,
