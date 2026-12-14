@@ -445,6 +445,35 @@ val leagues: List<League> = listOf(
     fun ofSport(sport: Sport): List<League> = leagues.filter { it.sport == sport }
 
     /**
+     * Every league in the order the viewer's region cares about it, ported from the reference
+     * `ordered`.
+     *
+     * The Sports page's sections and the day's sport row are both in this order, so it decides
+     * what a viewer sees first: in the UK football comes before the NFL, in Australia the AFL
+     * does, in Canada hockey does. A sport the region's list does not name keeps its enum order
+     * after those that are named, which is stable rather than arbitrary.
+     */
+    fun ordered(settings: LiveTvSportsSettings, deviceRegionCode: String = ""): List<League> {
+        val region = regionOf(settings, deviceRegionCode)
+        val first: List<Sport> = when (region) {
+            "UK", "IE" -> listOf(
+                Sport.FOOTBALL, Sport.RUGBY, Sport.CRICKET, Sport.DARTS, Sport.SNOOKER,
+                Sport.RACING, Sport.FIGHTING, Sport.WRESTLING, Sport.GOLF, Sport.TENNIS,
+            )
+            "AU" -> listOf(Sport.AUSSIE_RULES, Sport.RUGBY, Sport.CRICKET, Sport.FOOTBALL, Sport.BASKETBALL)
+            "CA" -> listOf(Sport.HOCKEY, Sport.AMERICAN_FOOTBALL, Sport.BASKETBALL, Sport.BASEBALL)
+            else -> listOf(Sport.AMERICAN_FOOTBALL, Sport.BASKETBALL, Sport.BASEBALL, Sport.HOCKEY, Sport.FOOTBALL)
+        }
+        return leagues.sortedBy { league ->
+            first.indexOf(league.sport).let { if (it < 0) 100 + league.sport.ordinal else it }
+        }
+    }
+
+    /** The sports in the region's order, each once (the reference `sportsOrder`). */
+    fun sportsOrder(settings: LiveTvSportsSettings, deviceRegionCode: String = ""): List<Sport> =
+        ordered(settings, deviceRegionCode).map { it.sport }.distinct()
+
+    /**
      * Whether a league appears in All Events.
      *
      * [LiveTvSportsSettings.hiddenLeagues] holds a plain league id for one taken off that the

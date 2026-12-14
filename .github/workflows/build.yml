@@ -188,6 +188,19 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          # Where the results actually landed, and how many, so a run that reports
+          # "no failures" while the test task said otherwise can be told apart from
+          # a genuinely green suite. Without this the two look identical.
+          found=$(find composeApp/build/test-results -name 'TEST-*.xml' 2>/dev/null | wc -l || true)
+          {
+            echo "## Unit test result files"
+            echo ""
+            echo "TEST-*.xml files found: ${found}"
+            echo ""
+            echo "Directories under composeApp/build/test-results:"
+            echo ""
+            find composeApp/build/test-results -maxdepth 4 -type d 2>/dev/null | head -40 || true
+          } >> "$GITHUB_STEP_SUMMARY"
           python3 .github/report-failing-tests.py composeApp/build/test-results
 
       - name: Upload unit test report
