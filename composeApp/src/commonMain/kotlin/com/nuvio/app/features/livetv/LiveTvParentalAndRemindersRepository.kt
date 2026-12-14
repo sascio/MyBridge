@@ -55,6 +55,14 @@ object LiveTvParentalAndRemindersRepository {
         _reminders.value = decodeReminders(LiveTvStorage.loadRemindersBlob())
     }
 
+    /** Reload profile-scoped settings and discard session unlocks before showing another profile. */
+    fun onProfileChanged() {
+        LiveTvParentalGate.lockAll()
+        com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository.clear()
+        hasLoaded = false
+        ensureLoaded()
+    }
+
     // --- parental -----------------------------------------------------------------
 
     fun saveParentalSettings(settings: LiveTvParentalSettings) {
@@ -62,6 +70,8 @@ object LiveTvParentalAndRemindersRepository {
         _parentalSettings.value = settings
         // A changed PIN or lock list invalidates every session unlock.
         LiveTvParentalGate.lockAll()
+        // Previously unlocked channels must not remain playable in a suspended grid.
+        com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository.clear()
         runCatching {
             val payload = ParentalSettingsPayload(
                 pin = settings.pin,

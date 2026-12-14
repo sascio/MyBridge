@@ -180,7 +180,11 @@ object ProfileRepository {
     }
 
     fun selectProfile(profileIndex: Int) {
+        val profileChanged = activeProfileIndex != profileIndex
         activeProfileIndex = profileIndex
+        if (profileChanged) {
+            com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.onProfileChanged()
+        }
         CustomPosterUrlRepository.onProfileChanged()
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(

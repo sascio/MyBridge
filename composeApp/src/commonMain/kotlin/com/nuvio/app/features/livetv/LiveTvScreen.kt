@@ -328,6 +328,7 @@ fun LiveTvScreen(
     val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
     val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
+    val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
     // Every playback path, including multiview, uses the same parental gate.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
     var pendingLockedAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
@@ -566,6 +567,13 @@ fun LiveTvScreen(
                                     onClick = {
                                         LiveTvRepository.setChannelGridEnabled(!uiState.isChannelGridEnabled)
                                     },
+                                )
+                            }
+                            if (onOpenMultiview != null && multiview.tiles.size >= 2) {
+                                NuvioIconActionButton(
+                                    icon = Icons.Rounded.GridView,
+                                    contentDescription = stringResource(Res.string.live_tv_multiview_open),
+                                    onClick = onOpenMultiview,
                                 )
                             }
                             if (onOpenRecordings != null && recordings.isNotEmpty()) {
