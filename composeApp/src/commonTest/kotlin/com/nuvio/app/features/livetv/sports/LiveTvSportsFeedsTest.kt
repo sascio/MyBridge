@@ -495,7 +495,9 @@ class LiveTvSportsFeedsTest {
             {"events":[{"id":"14","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
               "competitions":[{"status":{"type":{"state":"pre"}}}]}]}
         """.trimIndent()
-        val event = LiveTvSportsFeeds.parseEvent(racing, Feeds.root(raw)!!, 1_000L)
+        // Racing leagues are events, so this goes through the event path: the race branch declines
+        // (no session has a time) and the weekend itself is shown instead of vanishing.
+        val event = LiveTvSportsFeeds.parseEvent(racing, Feeds.root(raw)!!, nowMs = 1_000L)
         assertNotNull(event, "a weekend without session times must still appear")
         assertEquals("Bahrain Grand Prix", event!!.title)
     }

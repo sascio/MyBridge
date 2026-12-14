@@ -165,6 +165,34 @@ class LiveTvSportsCatalogTest {
     }
 
     @Test
+    fun `toggling a league in your region takes it off by id and puts it back`() {
+        val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
+        val base = LiveTvSportsSettings(region = "US")
+
+        val off = LiveTvSportsCatalog.toggleShown(nfl, base, deviceRegionCode = "")
+        assertEquals(setOf("football/nfl"), off.hiddenLeagues)
+        assertFalse(LiveTvSportsCatalog.shown(nfl, off, deviceRegionCode = ""))
+
+        val on = LiveTvSportsCatalog.toggleShown(nfl, off, deviceRegionCode = "")
+        assertTrue(LiveTvSportsCatalog.shown(nfl, on, deviceRegionCode = ""))
+    }
+
+    @Test
+    fun `toggling a league outside your region opts in with a plus id and clears it again`() {
+        val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
+        val uk = LiveTvSportsSettings(region = "UK")
+
+        val on = LiveTvSportsCatalog.toggleShown(nfl, uk, deviceRegionCode = "")
+        assertEquals(setOf("+football/nfl"), on.hiddenLeagues)
+        assertTrue(LiveTvSportsCatalog.shown(nfl, on, deviceRegionCode = ""))
+
+        val off = LiveTvSportsCatalog.toggleShown(nfl, on, deviceRegionCode = "")
+        // The plus marker goes with it: left behind, the league would return when the region changed.
+        assertTrue(off.hiddenLeagues.isEmpty())
+        assertFalse(LiveTvSportsCatalog.shown(nfl, off, deviceRegionCode = ""))
+    }
+
+    @Test
     fun `the chosen region wins over the device region, and blank means the device`() {
         assertEquals("UK", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = "UK"), "US"))
         assertEquals("US", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = ""), "US"))

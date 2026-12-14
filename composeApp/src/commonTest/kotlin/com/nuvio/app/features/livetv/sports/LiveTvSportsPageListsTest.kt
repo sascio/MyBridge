@@ -186,7 +186,9 @@ class LiveTvSportsPageListsTest {
         assertEquals(listOf("a", "b"), football.dayEvents.map { it.id })
         assertEquals(listOf("a"), football.sections.upcoming.map { it.id })
 
-        val byChip = build(listOf(ball, basket), now, SportsPageQuery(0, Sport.FOOTBALL.label, null, null))
+        // The chip carries the sport's enum name, as the reference's page does - the label is
+        // display text and would break the moment it was translated.
+        val byChip = build(listOf(ball, basket), now, SportsPageQuery(0, Sport.FOOTBALL.name, null, null))
         assertEquals(listOf("a", "b"), byChip.dayEvents.map { it.id })
         assertEquals(listOf("a"), byChip.sections.upcoming.map { it.id })
     }

@@ -283,6 +283,20 @@ object LiveTvSportsFeeds {
         val headline = Feeds.str(Feeds.objAt(Feeds.arr(comp, "notes"), 0), "headline")
 
         if (league.kind == LeagueKind.EVENT) {
+            // A race weekend is judged by its sessions, each with its own time and state, not by
+            // the weekend as a whole. Racing leagues are events, so this has to come before the
+            // generic event return below or it never runs at all.
+            if (league.sport == Sport.RACING && state != GameState.OFF) {
+                LiveTvSportsFeedsEvents.raceWeekend(
+                    league = league,
+                    ev = ev,
+                    espnId = espnId,
+                    weekendState = state,
+                    broadcasts = broadcasts,
+                    subtitle = listOfNotNull(headline, venue).joinToString(" · ").ifBlank { null },
+                    nowMs = nowMs,
+                )?.let { return it }
+            }
             val multiDay = end != null && end - start > 20 * 3_600_000L
             // A tournament that runs for days: the feed says "final" once a day's play is done
             // (tennis does every evening). It is not over until its last day. Nor has it started
@@ -324,20 +338,6 @@ object LiveTvSportsFeeds {
                     }
                 }.getOrDefault(emptyList()),
             )
-        }
-
-        // A race weekend is judged by its sessions, each with its own time and state, not by the
-        // weekend as a whole.
-        if (league.kind == LeagueKind.EVENT && league.sport == Sport.RACING) {
-            LiveTvSportsFeedsEvents.raceWeekend(
-                league = league,
-                ev = ev,
-                espnId = espnId,
-                weekendState = state,
-                broadcasts = broadcasts,
-                subtitle = listOfNotNull(headline, venue).joinToString(" · ").ifBlank { null },
-                nowMs = nowMs,
-            )?.let { return it }
         }
 
         val competitors = Feeds.arr(comp, "competitors") ?: return null

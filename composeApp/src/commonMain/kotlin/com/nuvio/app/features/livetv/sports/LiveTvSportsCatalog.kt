@@ -524,6 +524,31 @@ val leagues: List<League> = listOf(
         }
     }
 
+    /**
+     * Turns a league on or off for All Events, returning the settings to store.
+     *
+     * In-region leagues are taken off by plain id and outside ones are added as "+id", which is
+     * [shown]'s two conventions read backwards. Toggling also clears the opposite marker: a league
+     * added from outside the region and then switched off must not leave its "+id" behind, or it
+     * would come back the next time the region changed.
+     */
+    fun toggleShown(
+        league: League,
+        settings: LiveTvSportsSettings,
+        deviceRegionCode: String = "",
+    ): LiveTvSportsSettings {
+        val inRegion = regionOf(settings, deviceRegionCode) in league.regions
+        val set = settings.hiddenLeagues.toMutableSet()
+        if (shown(league, settings, deviceRegionCode)) {
+            set.remove("+" + league.id)
+            if (inRegion) set.add(league.id)
+        } else {
+            set.remove(league.id)
+            if (!inRegion) set.add("+" + league.id)
+        }
+        return settings.copy(hiddenLeagues = set)
+    }
+
     /** The region in effect: the one chosen, or the device's own country. */
     fun regionOf(settings: LiveTvSportsSettings, deviceRegionCode: String): String =
         settings.region.ifBlank { deviceRegionCode }
@@ -636,7 +661,10 @@ val leagues: List<League> = listOf(
                 }
             }
         }
-        if (!space || out.length == 1) out.append(' ')
+        // Only pad the end when the text ended on a word. An empty title stays the single leading
+        // space rather than gaining a second one: a padded empty string is what hasWord compares
+        // against, and "  " would match nothing at all.
+        if (!space) out.append(' ')
         return out.toString()
     }
 

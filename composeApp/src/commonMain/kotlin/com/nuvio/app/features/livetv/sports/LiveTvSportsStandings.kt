@@ -374,7 +374,11 @@ data class Standings(
             if (value == kotlin.math.floor(value)) value.toLong().toString() else formatOneDecimal(value)
 
         private fun formatOneDecimal(value: Double): String {
-            val scaled = kotlin.math.round(value * 10).toLong()
+            // Half away from zero, not kotlin.math.round's half up: -12.25 is -12.3, where round
+            // would give -12.2 because -122.5 rounds toward positive infinity. Games behind are
+            // always negative, so the difference is visible on every half-game.
+            val tenths = value * 10
+            val scaled = (if (tenths < 0) kotlin.math.ceil(tenths - 0.5) else kotlin.math.floor(tenths + 0.5)).toLong()
             val negative = scaled < 0
             // Work in magnitudes: -0.5 has a whole part of zero, so building the sign from the
             // integer division alone would drop it and print "0.5" for a half game behind.
