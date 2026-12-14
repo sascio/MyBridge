@@ -99,10 +99,11 @@ class LiveTvM3uHeadersTest {
             source = "https://example.com/list.m3u",
         )
         val channel = parseM3uPlaylist(
-            "#EXTM3U
-#EXTINF:-1,First
-http://example.com/first.ts
-",
+            """
+            #EXTM3U
+            #EXTINF:-1,First
+            http://example.com/first.ts
+            """.trimIndent(),
             playlist,
         ).single()
 

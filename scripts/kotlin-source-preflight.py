@@ -189,6 +189,76 @@ def check_braces(relative: str, text: str) -> list[str]:
     return []
 
 
+def check_unterminated_strings(relative: str, text: str) -> list[str]:
+    """A single-line string that runs past its line's end.
+
+    Writing a multi-line playlist literal with single quotes instead of a raw string
+    compiles for nobody, but the compiler only says so after a full Gradle cycle. The
+    brace scanner skips strings, so it steps over this silently; catching it here costs
+    a millisecond and saves that cycle.
+    """
+    problems: list[str] = []
+    index = 0
+    length = len(text)
+    line = 1
+    while index < length:
+        char = text[index]
+        if char == "\n":
+            line += 1
+            index += 1
+        elif text.startswith("//", index):
+            end = text.find("\n", index)
+            index = length if end < 0 else end
+        elif text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            if end < 0:
+                break
+            line += text.count("\n", index, end)
+            index = end + 2
+        elif text.startswith('"""', index):
+            end = text.find('"""', index + 3)
+            if end < 0:
+                break
+            line += text.count("\n", index, end)
+            while end < length and text[end] == '"':
+                end += 1
+            index = end
+        elif char == '"':
+            start_line = line
+            index += 1
+            terminated = False
+            while index < length and text[index] != "\n":
+                if text[index] == "\\":
+                    index += 2
+                    continue
+                if text[index] == '"':
+                    terminated = True
+                    index += 1
+                    break
+                index += 1
+            if not terminated:
+                problems.append(
+                    f"{relative}:{start_line}: a string is opened and never closed on its line - "
+                    "a multi-line literal needs triple quotes"
+                )
+                # Skip the rest of the line so the same mistake is reported once.
+                end = text.find("\n", index)
+                index = length if end < 0 else end
+        elif char == "`":
+            end = text.find("`", index + 1)
+            index = length if end < 0 else end + 1
+        elif char == "'" and is_char_literal(text, index):
+            index += 1
+            while index < length and text[index] != "'":
+                if text[index] == "\\":
+                    index += 1
+                index += 1
+            index += 1
+        else:
+            index += 1
+    return problems
+
+
 def check_file(
     relative: str,
     strings: set[str],
@@ -199,6 +269,7 @@ def check_file(
         return []
     text = path.read_text()
     problems: list[str] = check_braces(relative, text)
+    problems.extend(check_unterminated_strings(relative, text))
 
     # Resource references: only the files that use Res.string directly.
     uses_resource_api = "Res.string." in text

@@ -100,6 +100,38 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         )
         self.assertEqual(self.module.check_file(relative, {"known", "other"}), [])
 
+    def test_a_multi_line_string_written_with_single_quotes_is_reported(self):
+        # Exactly what reached CI: a playlist written as "#EXTM3U\n..." in a single-quoted
+        # literal. It does not compile, and the failure only arrives after a Gradle cycle.
+        relative = self.write(
+            "composeApp/src/commonTest/kotlin/Broken.kt",
+            'val x = parse(\n    "#EXTM3U\n#EXTINF:-1,First\nhttp://x/1.ts\n",\n)\n',
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertTrue(
+            any("never closed" in p for p in problems),
+            f"expected an unterminated string report, got {problems}",
+        )
+
+    def test_a_raw_string_spanning_lines_is_accepted(self):
+        # The fix for the case above: a triple-quoted literal is how multi-line text is written.
+        relative = self.write(
+            "composeApp/src/commonTest/kotlin/Raw.kt",
+            'val x = parse(\n    """\n    #EXTM3U\n    #EXTINF:-1,First\n    """.trimIndent(),\n)\n',
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+    def test_an_escaped_quote_does_not_end_a_string(self):
+        relative = self.write(
+            "Quote.kt",
+            'val x = "a \\"quoted\\" word"\nval y = "another"\n',
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+    def test_a_quote_in_a_comment_is_not_a_string(self):
+        relative = self.write("Comment.kt", '// it said "hello\nval x = "ok"\n')
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
     def test_a_jvm_only_map_method_in_common_source_is_reported(self):
         # This exact call compiled for Android and failed Kotlin/Native, which cost a
         # full iOS cycle to discover.
