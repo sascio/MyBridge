@@ -347,6 +347,7 @@ private fun LiveTvEpgProgramRow(
     val isLive = program.isAiringAt(nowMillis)
     var expanded by rememberSaveable(program.startMillis, program.title) { mutableStateOf(false) }
     val hasDescription = !program.description.isNullOrBlank()
+    val marks = liveTvTitleMarks(program.title)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -388,6 +389,22 @@ private fun LiveTvEpgProgramRow(
                         )
                     }
                 }
+                if (marks.isNew) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(tokens.colors.success.copy(alpha = 0.18f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "NEW",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.colors.success,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 if (!program.category.isNullOrBlank()) {
                     Text(
                         text = program.category,
@@ -400,13 +417,28 @@ private fun LiveTvEpgProgramRow(
                 }
             }
             Text(
-                text = program.title,
+                // "LIVE:" / "(New)" are shown as tags above, not left in the title.
+                text = marks.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = tokens.colors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            // The episode's own name ("Texas at LSU") and its number ("S2 E14"), as the
+            // reference shows them under the show title.
+            if (!program.subTitle.isNullOrBlank() || !program.episode.isNullOrBlank()) {
+                Text(
+                    text = listOfNotNull(
+                        program.episode?.takeIf { it.isNotBlank() },
+                        program.subTitle?.takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (onRecord != null) {
                 // A programme that is already being recorded cannot be scheduled
                 // twice; showing the state rather than a dead button is the point.

@@ -965,9 +965,11 @@ private fun LazyListScope.liveTvChannelGrid(
                 LiveTvChannelGridCell(
                     channel = channel,
                     isFavorite = channel.id in favoriteChannelIds,
+                    // The full title the guide shows: the show plus its sub-title
+                    // ("College Football : Texas at LSU"), with LIVE/NEW stripped out.
                     currentProgramTitle = epgPrograms[channel.id]
                         ?.firstOrNull { it.isAiringAt(nowMillis) }
-                        ?.title,
+                        ?.let(::liveTvProgramDisplayTitle),
                     onFavoriteClick = { onFavoriteClick(channel) },
                     onPlayClick = { onPlayClick(channel) },
                     modifier = Modifier.weight(1f),
