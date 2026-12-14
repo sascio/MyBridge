@@ -491,4 +491,147 @@ val leagues: List<League> = listOf(
         "soccer/uefa.europa",
         "soccer/uefa.europa.conf",
     )
+
+    // ---------------------------------------------------------------- name matching
+
+    /**
+     * A title or description normalised for whole-word matching: lower case, "&" read as "and",
+     * everything that is not a letter or digit turned into a single space, and the result padded
+     * with a space at each end.
+     *
+     * The padding is what makes [hasWord] a plain `indexOf` rather than a regex: a term is a whole
+     * word when it is surrounded by spaces, and the padding gives the first and last word a space
+     * to sit against.
+     *
+     * Plain ASCII text (nearly every guide title) takes a single pass that produces the same
+     * result. The general path, which strips combining marks, is much slower, and this runs for
+     * every show in the guide.
+     */
+    fun norm(text: String): String {
+        if (text.all { it.code < 128 }) return asciiNorm(text)
+        val lowered = foldAccents(text).lowercase().replace("&", " and ")
+        val stripped = buildString(lowered.length) {
+            for (char in lowered) {
+                if (char.isLetterOrDigit()) append(char) else append(' ')
+            }
+        }
+        return " " + stripped.replace(spaces, " ").trim() + " "
+    }
+
+    private fun asciiNorm(text: String): String {
+        val out = StringBuilder(text.length + 8).append(' ')
+        var space = true
+        for (original in text) {
+            val char = if (original in 'A'..'Z') original + 32 else original
+            when {
+                char in 'a'..'z' || char in '0'..'9' -> {
+                    out.append(char)
+                    space = false
+                }
+                char == '&' -> {
+                    if (!space) out.append(' ')
+                    out.append("and ")
+                    space = true
+                }
+                !space -> {
+                    out.append(' ')
+                    space = true
+                }
+            }
+        }
+        if (!space || out.length == 1) out.append(' ')
+        return out.toString()
+    }
+
+    /**
+     * Accented letters folded to their plain form.
+     *
+     * commonMain has no java.text.Normalizer, so this covers the Latin ranges a guide actually
+     * uses rather than pretending to be a full Unicode decomposition. A guide title is matched
+     * against a team or league name; anything outside these ranges falls through unchanged, which
+     * at worst means that one show is not matched, never that the wrong show is.
+     */
+    private fun foldAccents(text: String): String = buildString(text.length) {
+        for (char in text) {
+            val code = char.code
+            when (code) {
+                // Latin-1 Supplement letters, the ones a guide actually uses.
+                in 0xC0..0xFF -> append(foldLatin1(code - 0xC0))
+                // Latin Extended-A: each block is one base letter with its accents.
+                in 0x100..0x17F -> append(foldExtendedA(code - 0x100))
+                else -> append(char)
+            }
+        }
+    }
+
+    /**
+     * The plain form of U+00C0..U+00FF, indexed by `code - 0xC0`.
+     *
+     * Grouped by result rather than written as one lookup string: a 64-character table is easy to
+     * get one character wrong, and the failure would be silent (a name quietly not matching).
+     */
+    private fun foldLatin1(index: Int): String = when (index) {
+        in 0..5, in 32..37 -> "a"
+        6, 38 -> "ae"
+        7, 39 -> "c"
+        in 8..11, in 40..43 -> "e"
+        in 12..15, in 44..47 -> "i"
+        16, 48 -> "d"
+        17, 49 -> "n"
+        in 18..22, 24, in 50..54, 56 -> "o"
+        23, 55 -> "x"
+        in 25..28, in 57..60 -> "u"
+        29, 61, 63 -> "y"
+        30, 62 -> "th"
+        31 -> "ss"
+        // U+00D7 (multiplication sign) and U+00F7 (division sign) are not letters; they reach
+        // here only if the caller passed them, and become a separator like any other symbol.
+        else -> " "
+    }
+
+    /** The plain form of U+0100..U+017F, indexed by `code - 0x100`. */
+    private fun foldExtendedA(index: Int): String = when (index) {
+        in 0..5, 32..37 -> "a"
+        in 6..13, 38..45 -> "c"
+        in 14..17, 46..49 -> "d"
+        in 18..27, 50..59 -> "e"
+        in 28..35, 60..67 -> "g"
+        in 36..39, 68..71 -> "h"
+        in 40..51, 72..83 -> "i"
+        in 52..53, 84..85 -> "j"
+        in 54..55, 86..87 -> "k"
+        in 56..65, 88..97 -> "l"
+        in 66..74, 98..106 -> "n"
+        in 75..82, 107..114 -> "o"
+        in 83..88, 115..120 -> "r"
+        in 89..96, 121..128 -> "s"
+        in 97..102, 129..134 -> "t"
+        in 103..112, 135..144 -> "u"
+        in 113..114, 145..146 -> "w"
+        in 115..118, 147..150 -> "y"
+        in 119..124, 151..156 -> "z"
+        else -> " "
+    }
+
+    /**
+     * Whether [term] appears in [normText] as a whole word.
+     *
+     * [normText] must already be normalised by [norm], which pads it with spaces; the search is
+     * then a literal `indexOf` with space boundaries, without allocating a padded term per lookup.
+     */
+    fun hasWord(normText: String, term: String): Boolean {
+        if (term.isBlank()) return false
+        var at = normText.indexOf(term)
+        while (at >= 0) {
+            val end = at + term.length
+            if (at > 0 && end < normText.length && normText[at - 1] == ' ' && normText[end] == ' ') return true
+            // A later whole-word match must begin after an ASCII space.
+            val boundary = normText.indexOf(' ', at)
+            if (boundary < 0) return false
+            at = normText.indexOf(term, boundary + 1)
+        }
+        return false
+    }
+
+    private val spaces = Regex(" +")
 }

@@ -1,0 +1,171 @@
+package com.nuvio.app.features.livetv.sports
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The Sports catalogue and its name matching, ported from `sports/SportsCatalog.kt`.
+ *
+ * Name matching is what decides whether a game is found in the guide at all: `hasWord` is a whole
+ * word test, so a channel showing "Liverpool v Man City" matches Liverpool but not a title
+ * containing "pool". Getting it wrong is silent — the game simply never appears.
+ */
+class LiveTvSportsCatalogTest {
+
+    // ---- the catalogue itself ----
+
+    @Test
+    fun `the full catalogue is present`() {
+        assertEquals(113, LiveTvSportsCatalog.leagues.size)
+    }
+
+    @Test
+    fun `every league id is unique`() {
+        val ids = LiveTvSportsCatalog.leagues.map { it.id }
+        assertEquals(ids.size, ids.toSet().size, "duplicate league ids")
+    }
+
+    @Test
+    fun `a league can be looked up and an unknown one is null`() {
+        val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
+        assertEquals("NFL", nfl.name)
+        assertEquals(Sport.AMERICAN_FOOTBALL, nfl.sport)
+        assertEquals(195, nfl.minutes)
+        assertNull(LiveTvSportsCatalog.league("not/a-league"))
+    }
+
+    @Test
+    fun `every sport in the enum is represented somewhere`() {
+        // A sport with no leagues would render an empty tab.
+        val used = LiveTvSportsCatalog.leagues.map { it.sport }.toSet()
+        val missing = Sport.entries.filter { it !in used }
+        assertTrue(missing.isEmpty(), "sports with no leagues: $missing")
+    }
+
+    @Test
+    fun `national leagues group by sport and gender`() {
+        val mens = LiveTvSportsCatalog.leagues.first { it.national && !it.women }
+        val womens = LiveTvSportsCatalog.leagues.firstOrNull { it.national && it.women }
+        assertEquals(mens.sport.name, mens.nationalGroup)
+        if (womens != null) assertEquals(womens.sport.name + "|w", womens.nationalGroup)
+    }
+
+    // ---- team families ----
+
+    @Test
+    fun `football competitions share a team family`() {
+        // A club's id is the same in its league and in Europe, so following it once is enough.
+        assertEquals("soccer", LiveTvSportsCatalog.teamFamily("soccer/eng.1"))
+        assertEquals("soccer", LiveTvSportsCatalog.teamFamily("soccer/uefa.champions"))
+        assertEquals(
+            LiveTvSportsCatalog.teamFamily("soccer/eng.1"),
+            LiveTvSportsCatalog.teamFamily("soccer/uefa.champions"),
+        )
+    }
+
+    @Test
+    fun `other sports stay in their own family`() {
+        assertEquals("football/nfl", LiveTvSportsCatalog.teamFamily("football/nfl"))
+        assertEquals("rugby", LiveTvSportsCatalog.teamFamily("rugby/270557"))
+        assertEquals("tsdb", LiveTvSportsCatalog.teamFamily("tsdb/darts"))
+    }
+
+    // ---- name normalisation ----
+
+    @Test
+    fun `normalisation lowercases, reads and, and pads with spaces`() {
+        assertEquals(" man utd and chelsea ", LiveTvSportsCatalog.norm("Man Utd & Chelsea"))
+    }
+
+    @Test
+    fun `punctuation collapses to single spaces`() {
+        assertEquals(" arsenal live ", LiveTvSportsCatalog.norm("Arsenal (Live)"))
+        assertEquals(" liverpool v man city ", LiveTvSportsCatalog.norm("Liverpool  v  Man City"))
+    }
+
+    @Test
+    fun `accents fold to their plain letters`() {
+        // A guide writing "Atlético" must still match a team named Atletico.
+        assertEquals(" atletico ", LiveTvSportsCatalog.norm("Atlético"))
+        assertEquals(" munchen ", LiveTvSportsCatalog.norm("München"))
+        assertEquals(" fc koln ", LiveTvSportsCatalog.norm("FC Köln"))
+        assertEquals(" brondby ", LiveTvSportsCatalog.norm("Brøndby"))
+    }
+
+    @Test
+    fun `an empty title normalises to a single space`() {
+        assertEquals(" ", LiveTvSportsCatalog.norm(""))
+        assertEquals(" ", LiveTvSportsCatalog.norm("   "))
+    }
+
+    // ---- whole word matching ----
+
+    @Test
+    fun `a whole word matches`() {
+        val text = LiveTvSportsCatalog.norm("Liverpool v Man City")
+        assertTrue(LiveTvSportsCatalog.hasWord(text, "liverpool"))
+        assertTrue(LiveTvSportsCatalog.hasWord(text, "man city"))
+    }
+
+    @Test
+    fun `a fragment does not match`() {
+        val text = LiveTvSportsCatalog.norm("Liverpool v Man City")
+        // "pool" is inside "Liverpool" but is not a word of the title.
+        assertFalse(LiveTvSportsCatalog.hasWord(text, "pool"))
+        assertFalse(LiveTvSportsCatalog.hasWord(text, "cit"))
+    }
+
+    @Test
+    fun `the first and last words match despite no surrounding text`() {
+        val text = LiveTvSportsCatalog.norm("Arsenal")
+        assertTrue(LiveTvSportsCatalog.hasWord(text, "arsenal"))
+    }
+
+    @Test
+    fun `a blank term never matches`() {
+        val text = LiveTvSportsCatalog.norm("Arsenal v Chelsea")
+        assertFalse(LiveTvSportsCatalog.hasWord(text, ""))
+        assertFalse(LiveTvSportsCatalog.hasWord(text, "   "))
+    }
+
+    // ---- region visibility ----
+
+    @Test
+    fun `a league in your region shows unless taken off`() {
+        val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
+        val base = LiveTvSportsSettings(region = "US")
+        assertTrue(LiveTvSportsCatalog.shown(nfl, base))
+        assertFalse(LiveTvSportsCatalog.shown(nfl, base.copy(hiddenLeagues = setOf("football/nfl"))))
+    }
+
+    @Test
+    fun `a league outside your region is off until opted into with a plus id`() {
+        val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
+        val uk = LiveTvSportsSettings(region = "UK")
+        assertFalse(LiveTvSportsCatalog.shown(nfl, uk))
+        assertTrue(LiveTvSportsCatalog.shown(nfl, uk.copy(hiddenLeagues = setOf("+football/nfl"))))
+    }
+
+    @Test
+    fun `the chosen region wins over the device region, and blank means the device`() {
+        assertEquals("UK", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = "UK"), "US"))
+        assertEquals("US", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = ""), "US"))
+    }
+
+    @Test
+    fun `related leagues for an English club include its cups`() {
+        val related = LiveTvSportsCatalog.relatedLeagues("soccer/eng.1")
+        assertTrue("soccer/eng.fa" in related, "expected the FA Cup in $related")
+        // A league is never its own relation.
+        assertFalse("soccer/eng.1" in related)
+    }
+
+    @Test
+    fun `related leagues for an unknown id is empty`() {
+        assertTrue(LiveTvSportsCatalog.relatedLeagues("nope/nope").isEmpty())
+    }
+}
