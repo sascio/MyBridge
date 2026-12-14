@@ -123,7 +123,11 @@ object LiveTvSportsTeamColors {
                     LiveTvSportsTime.hexColor(Feeds.str(team, "c2")),
                 )
                 if (pick.color == null && pick.alt == null) continue
-                Feeds.str(team, "id")?.takeIf { it.isNotBlank() }?.let { ids.putIfAbsent(it, pick) }
+                // Not putIfAbsent: that is a JVM-only Map extension, so it compiles for
+                // Android and fails Kotlin/Native. The first team seen wins the id.
+                Feeds.str(team, "id")?.takeIf { it.isNotBlank() }?.let { id ->
+                    if (id !in ids) ids[id] = pick
+                }
 
                 val alt = Feeds.arr(team, "alt")
                 val everyName = buildList {

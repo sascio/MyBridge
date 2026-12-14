@@ -63,11 +63,11 @@ internal object LiveTvPlaylistHttp {
                 // Only for addresses the viewer typed in: a certificate this device cannot
                 // verify is let through, with the device's own check still running first.
                 val forgivingTrust = LiveTvForgivingTls.trustManager
-                if (forgivingTrust != null) {
-                    trustManager(forgivingTrust)
-                    LiveTvForgivingTls.socketFactory?.let { factory ->
-                        sslSocketFactory(factory, forgivingTrust)
-                    }
+                val forgivingSocket = LiveTvForgivingTls.socketFactory
+                if (forgivingTrust != null && forgivingSocket != null) {
+                    // The pair is set together: OkHttp reads the trust manager to build its
+                    // certificate chain cleaner, and the hostname check is left as it is.
+                    sslSocketFactory(forgivingSocket, forgivingTrust)
                 }
             }
             .build()

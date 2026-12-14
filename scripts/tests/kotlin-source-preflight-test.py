@@ -62,14 +62,43 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         return name
 
     def test_a_known_string_is_accepted(self):
-        relative = self.write("A.kt", "val x = Res.string.known\n")
+        relative = self.write(
+            "A.kt",
+            "import nuvio.composeapp.generated.resources.known\n"
+            "val x = Res.string.known\n",
+        )
         self.assertEqual(self.module.check_file(relative, {"known"}), [])
 
     def test_a_string_with_no_resource_entry_is_reported(self):
-        relative = self.write("B.kt", "val x = Res.string.missing_one\n")
+        relative = self.write(
+            "B.kt",
+            "import nuvio.composeapp.generated.resources.missing_one\n"
+            "val x = Res.string.missing_one\n",
+        )
         problems = self.module.check_file(relative, {"known"})
         self.assertEqual(len(problems), 1)
         self.assertIn("missing_one", problems[0])
+
+    def test_a_string_used_without_its_generated_import_is_reported(self):
+        # The generated resource is an extension property, so a file that references
+        # Res.string.foo without importing foo compiles for neither target. It reads as
+        # "Unresolved reference 'foo'" only after a full Gradle run, so catch it here.
+        relative = self.write(
+            "composeApp/src/commonMain/kotlin/NoImport.kt",
+            "val x = Res.string.known\n",
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("imported", problems[0])
+
+    def test_the_wildcard_resource_import_covers_every_string(self):
+        relative = self.write(
+            "Wildcard.kt",
+            "import nuvio.composeapp.generated.resources.*\n"
+            "val x = Res.string.known\n"
+            "val y = Res.string.other\n",
+        )
+        self.assertEqual(self.module.check_file(relative, {"known", "other"}), [])
 
     def test_a_jvm_only_map_method_in_common_source_is_reported(self):
         # This exact call compiled for Android and failed Kotlin/Native, which cost a

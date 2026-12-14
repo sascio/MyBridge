@@ -207,6 +207,15 @@ def check_file(
         problems.extend(
             f"{relative}: Res.string.{name} has no <string> entry" for name in sorted(used - strings)
         )
+        # A generated resource is an extension property, so `Res.string.foo` needs
+        # either `import ...resources.foo` or the wildcard import. Android builds the
+        # common code and the missing import reads as "Unresolved reference 'foo'".
+        if "import nuvio.composeapp.generated.resources.*" not in text:
+            imports = set(re.findall(r"^import nuvio\.composeapp\.generated\.resources\.([A-Za-z0-9_]+)$", text, re.M))
+            problems.extend(
+                f"{relative}: Res.string.{name} is used but not imported"
+                for name in sorted(used - imports - {"Res"})
+            )
 
     for imported in re.findall(r"^import ([\w.]+)$", text, re.M):
         if imported in BAD_IMPORTS:
