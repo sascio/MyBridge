@@ -4,6 +4,9 @@ import com.nuvio.app.core.network.NuvioDns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -96,7 +99,10 @@ internal object LiveTvPlaylistHttp {
             .build()
 
         return withContext(Dispatchers.IO) {
-            client.newCall(request).execute().use { response ->
+            // A per-download jar allows a panel to set a session cookie on a redirect
+            // without carrying provider cookies into a different playlist or profile.
+            val requestClient = client.newBuilder().cookieJar(PlaylistRedirectCookieJar()).build()
+            requestClient.newCall(request).execute().use { response ->
                 val status = response.code
                 if (status == 304) {
                     return@withContext LiveTvPlaylistDownload(
@@ -112,7 +118,7 @@ internal object LiveTvPlaylistHttp {
                     throw LiveTvPlaylistHttpException(status)
                 }
                 val stream = response.body?.byteStream()
-                    ?: throw IOException("Empty response while downloading $url")
+                    ?: throw IOException("Empty response while downloading playlist")
                 // Read the whole stream: no cap, no truncation marker. A playlist that stops
                 // halfway is missing channels the viewer can see in other players.
                 val bytes = ByteArrayOutputStream(1 shl 16).use { buffer ->
@@ -133,6 +139,26 @@ internal object LiveTvPlaylistHttp {
                 )
             }
         }
+    }
+}
+
+/** Session cookies are isolated to one download and matched by domain/path by OkHttp. */
+private class PlaylistRedirectCookieJar : CookieJar {
+    private val cookies = mutableListOf<Cookie>()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(this.cookies) {
+        val now = System.currentTimeMillis()
+        this.cookies.removeAll { it.expiresAt <= now }
+        cookies.forEach { cookie ->
+            this.cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
+            if (cookie.expiresAt > now) this.cookies.add(cookie)
+        }
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(cookies) {
+        val now = System.currentTimeMillis()
+        cookies.removeAll { it.expiresAt <= now }
+        cookies.filter { it.matches(url) }
     }
 }
 
