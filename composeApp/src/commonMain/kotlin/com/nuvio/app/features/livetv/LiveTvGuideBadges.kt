@@ -81,7 +81,7 @@ internal fun LiveTvGuideBadges(
     isNew: Boolean,
     recording: Boolean,
 ) {
-    val tokens = nuvio()
+    val tokens = MaterialTheme.nuvio
     if (recording && width > 40.dp) {
         LiveTvGuideRecordingDot()
     }
@@ -95,9 +95,11 @@ internal fun LiveTvGuideBadges(
         }
     }
     if (width > 150.dp) {
-        episode?.let {
+        // `?.let` with a @Composable body leaves R uninferable; a plain branch is clearer anyway.
+        val episodeText = episode
+        if (episodeText != null) {
             Text(
-                text = it,
+                text = episodeText,
                 modifier = Modifier.padding(start = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.colors.textMuted,
