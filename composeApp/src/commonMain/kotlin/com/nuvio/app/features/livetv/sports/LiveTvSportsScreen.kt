@@ -98,6 +98,7 @@ fun LiveTvSportsScreen(
     val settings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
     val follows by LiveTvSportsRepository.follows.collectAsStateWithLifecycle()
     val standings by LiveTvSportsRepository.standings.collectAsStateWithLifecycle()
+    val standingsErrors by LiveTvSportsRepository.standingsErrors.collectAsStateWithLifecycle()
     val now = rememberSportsNow()
 
     var day by rememberSaveable { mutableStateOf(0) }
@@ -152,7 +153,13 @@ fun LiveTvSportsScreen(
 
     val tableId = tableLeagueId
     if (tableId != null) {
-        SportsTablePage(leagueId = tableId, standings = standings[tableId], onBack = { tableLeagueId = null })
+        SportsTablePage(
+            leagueId = tableId,
+            standings = standings[tableId],
+            error = standingsErrors[tableId],
+            onRetry = { LiveTvSportsRepository.loadStandings(tableId) },
+            onBack = { tableLeagueId = null },
+        )
         return
     }
 
@@ -557,7 +564,13 @@ private fun SportsSideRow(side: Side, state: GameState, hideScores: Boolean) {
 
 /** A league's table. */
 @Composable
-private fun SportsTablePage(leagueId: String, standings: Standings?, onBack: () -> Unit) {
+private fun SportsTablePage(
+    leagueId: String,
+    standings: Standings?,
+    error: String?,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+) {
     val tokens = MaterialTheme.nuvio
     val league = LiveTvSportsCatalog.league(leagueId)
     LaunchedEffect(leagueId) { LiveTvSportsRepository.loadStandings(leagueId) }
@@ -579,7 +592,14 @@ private fun SportsTablePage(leagueId: String, standings: Standings?, onBack: () 
         }
         if (standings == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Loading the table…", color = tokens.colors.textSecondary)
+                if (error == null) {
+                    Text("Loading the table…", color = tokens.colors.textSecondary)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(error, color = tokens.colors.textSecondary)
+                        SportsPillButton("Retry", onRetry)
+                    }
+                }
             }
             return
         }

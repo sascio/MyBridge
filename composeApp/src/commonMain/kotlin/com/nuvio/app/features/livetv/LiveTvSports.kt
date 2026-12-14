@@ -181,6 +181,9 @@ object LiveTvSportsRepository : SportsPageSource {
     /** The viewer's tables, by league id. Loaded when a table is opened. */
     private val _standings = MutableStateFlow<Map<String, Standings>>(emptyMap())
     val standings: StateFlow<Map<String, Standings>> = _standings.asStateFlow()
+    private val _standingsErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val standingsErrors: StateFlow<Map<String, String>> = _standingsErrors.asStateFlow()
+    private val loadingStandings = mutableSetOf<String>()
 
     private var loadedProfileId: Int? = null
     private var job: Job? = null
@@ -404,25 +407,41 @@ object LiveTvSportsRepository : SportsPageSource {
             (root["events"] as? JsonArray)?.size
         } ?: 0
 
-    /** Loads a league's table once, for the table page. */
+    /** Loads a league's table, keeping an actionable error instead of a permanent spinner. */
     fun loadStandings(leagueId: String) {
-        if (_standings.value.containsKey(leagueId)) return
-        val league = LiveTvSportsCatalog.league(leagueId) ?: return
-        val url = Standings.espnUrl(league) ?: return
+        if (_standings.value.containsKey(leagueId) || leagueId in loadingStandings) return
+        val league = LiveTvSportsCatalog.league(leagueId)
+        val url = league?.let { Standings.espnUrl(it) }
+        if (league == null || url == null) {
+            _standingsErrors.value = _standingsErrors.value + (leagueId to "Standings are unavailable for this league.")
+            return
+        }
+        _standingsErrors.value = _standingsErrors.value - leagueId
+        loadingStandings.add(leagueId)
         scope.launch {
-            val parsed = withContext(Dispatchers.Default) {
-                runCatching {
+            try {
+                val parsed = withContext(Dispatchers.Default) {
                     val raw = feedCache.getOrLoadSuspending("standings:$url", maxAgeMs = 10 * 60_000L) {
                         httpGetTextWithHeaders(url, headers)
                     }
                     LiveTvSportsStandingsParse.parseEspn(league, raw, Clock.System.now().toEpochMilliseconds())
-                }.getOrNull()
-            }
-            if (parsed != null) {
-                _standings.value = _standings.value + (leagueId to parsed)
+                }
+                if (parsed == null) {
+                    _standingsErrors.value = _standingsErrors.value + (leagueId to "The standings could not be read.")
+                } else {
+                    _standings.value = _standings.value + (leagueId to parsed)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                log.w { "Standings for $leagueId failed: ${error.message}" }
+                _standingsErrors.value = _standingsErrors.value + (leagueId to "Could not load standings. Check your connection and try again.")
+            } finally {
+                loadingStandings.remove(leagueId)
             }
         }
     }
+
 }
 
 /** The most leagues one refresh asks for, so a region with a long list still opens quickly. */
