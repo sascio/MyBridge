@@ -468,5 +468,8 @@ class LiveTvSportsStandingsTest {
         // A games-behind figure is shown as "-3.5", not "-3" and not "-3.5000001".
         assertEquals("-3.5", Standings.fmt(-3.5))
         assertEquals("3", Standings.fmt(3.0))
+        assertEquals("-0.5", Standings.fmt(-0.5))
+        assertEquals("-12.3", Standings.fmt(-12.25))
+        assertEquals("2.5", Standings.fmt(2.5))
     }
 }

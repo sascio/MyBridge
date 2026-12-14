@@ -375,9 +375,13 @@ data class Standings(
 
         private fun formatOneDecimal(value: Double): String {
             val scaled = kotlin.math.round(value * 10).toLong()
-            val whole = scaled / 10
-            val tenth = kotlin.math.abs(scaled % 10)
-            return "$whole.$tenth"
+            val negative = scaled < 0
+            // Work in magnitudes: -0.5 has a whole part of zero, so building the sign from the
+            // integer division alone would drop it and print "0.5" for a half game behind.
+            val magnitude = if (negative) -scaled else scaled
+            val whole = magnitude / 10
+            val tenth = magnitude % 10
+            return (if (negative) "-" else "") + "$whole.$tenth"
         }
 
         /** The ESPN address for [league]'s standings (US leagues by division). */
