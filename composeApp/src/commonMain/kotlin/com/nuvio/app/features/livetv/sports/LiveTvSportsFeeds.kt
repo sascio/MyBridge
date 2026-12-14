@@ -180,6 +180,7 @@ object LiveTvSportsFeeds {
         league: League,
         raw: String,
         leagueLogos: MutableMap<String, String> = mutableMapOf(),
+        nowMs: Long = currentTimeMillis(),
     ): List<SportsEvent> {
         val root = Feeds.root(raw) ?: return emptyList()
         if (league.id !in leagueLogos) runCatching {
@@ -204,7 +205,7 @@ object LiveTvSportsFeeds {
         val out = ArrayList<SportsEvent>()
         for (index in 0 until events.size) {
             val ev = Feeds.objAt(events, index) ?: continue
-            runCatching { parseEvent(league, ev) }.getOrNull()?.let { out += it }
+            runCatching { parseEvent(league, ev, nowMs) }.getOrNull()?.let { out += it }
         }
         return out
     }
@@ -281,20 +282,6 @@ object LiveTvSportsFeeds {
             .takeIf { it != null && it > 0 }?.let { "Week $it" }
         val headline = Feeds.str(Feeds.objAt(Feeds.arr(comp, "notes"), 0), "headline")
 
-        // A race weekend is judged by its sessions, each with its own time and state, not by the
-        // weekend as a whole.
-        if (league.kind == LeagueKind.EVENT && league.sport == Sport.RACING) {
-            LiveTvSportsFeedsEvents.raceWeekend(
-                league = league,
-                ev = ev,
-                espnId = espnId,
-                weekendState = state,
-                broadcasts = broadcasts,
-                subtitle = listOfNotNull(headline, venue).joinToString(" · ").ifBlank { null },
-                nowMs = nowMs,
-            )?.let { return it }
-        }
-
         if (league.kind == LeagueKind.EVENT) {
             val multiDay = end != null && end - start > 20 * 3_600_000L
             // A tournament that runs for days: the feed says "final" once a day's play is done
@@ -337,6 +324,20 @@ object LiveTvSportsFeeds {
                     }
                 }.getOrDefault(emptyList()),
             )
+        }
+
+        // A race weekend is judged by its sessions, each with its own time and state, not by the
+        // weekend as a whole.
+        if (league.kind == LeagueKind.EVENT && league.sport == Sport.RACING) {
+            LiveTvSportsFeedsEvents.raceWeekend(
+                league = league,
+                ev = ev,
+                espnId = espnId,
+                weekendState = state,
+                broadcasts = broadcasts,
+                subtitle = listOfNotNull(headline, venue).joinToString(" · ").ifBlank { null },
+                nowMs = nowMs,
+            )?.let { return it }
         }
 
         val competitors = Feeds.arr(comp, "competitors") ?: return null

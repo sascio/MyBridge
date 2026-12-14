@@ -73,7 +73,7 @@ class LiveTvSportsFeedsTest {
     }
 
     @Test
-    fun `a team app is demoted even when its market ranks first`() {
+    fun `an app is demoted, but only against another channel in the same market`() {
         val comp = Feeds.root(
             """
             {"broadcasts":[
@@ -82,7 +82,20 @@ class LiveTvSportsFeedsTest {
             ]}
             """,
         )
-        assertEquals(listOf("ABC", "League Pass"), LiveTvSportsFeeds.broadcastsOf(comp))
+        // Market first, the app flag second: a national app still outranks a home channel,
+        // because a national broadcast is the one more viewers can actually get.
+        assertEquals(listOf("League Pass", "ABC"), LiveTvSportsFeeds.broadcastsOf(comp))
+
+        // Within one market the app goes last, which is where the demotion matters.
+        val sameMarket = Feeds.root(
+            """
+            {"broadcasts":[
+              {"market":"home","names":["League Pass"]},
+              {"market":"home","names":["ABC"]}
+            ]}
+            """,
+        )
+        assertEquals(listOf("ABC", "League Pass"), LiveTvSportsFeeds.broadcastsOf(sameMarket))
     }
 
     @Test
@@ -95,12 +108,20 @@ class LiveTvSportsFeedsTest {
 
     @Test
     fun `a station url or a plus sign marks a service`() {
-        // These are the reference's own three markers, plus the trailing "+" for a paid tier.
-        assertTrue(
-            LiveTvSportsFeeds.broadcastsOf(
-                Feeds.root("""{"broadcasts":[{"market":"home","names":["ABC"]},{"market":"national","names":["cbssports.com"]}]}"""),
-            )[0] == "ABC",
+        // The reference's three markers - a trailing " app", a ".com" and "league pass" - plus a
+        // trailing "+" for a paid tier. Checked inside one market, because market rank is the
+        // first thing that sorts: a service and a station only compete when they rank alike.
+        for (service in listOf("cbssports.com", "NBA League Pass", "ESPN+", "NFL app")) {
+            val comp = Feeds.root(
+                """{"broadcasts":[{"market":"home","names":["$service"]},{"market":"home","names":["ABC"]}]}""",
+            )
+            assertEquals(listOf("ABC", service), LiveTvSportsFeeds.broadcastsOf(comp))
+        }
+        // A plain channel name is not a service and keeps its place.
+        val plain = Feeds.root(
+            """{"broadcasts":[{"market":"home","names":["CBS"]},{"market":"home","names":["ABC"]}]}""",
         )
+        assertEquals(listOf("CBS", "ABC"), LiveTvSportsFeeds.broadcastsOf(plain))
     }
 
     // ---- a two-sided game ----
@@ -271,8 +292,12 @@ class LiveTvSportsFeedsTest {
         // progress bar that reads the period alone looks plausible and is wrong.
         val progress = LiveTvSportsFeeds.progressOf(football, period = 2, clockSec = 450.0, displayClock = null)
         assertEquals(0.375f, progress)
-        // The midpoint of the third quarter is exactly half.
-        assertEquals(0.5f, LiveTvSportsFeeds.progressOf(football, period = 3, clockSec = 0.0, displayClock = null))
+        // The clock counts down, so a clock of 0 is the end of that quarter: two quarters played
+        // and a third complete is three quarters of the game, not a half. Reading clockSec as
+        // time elapsed gives 0.5 here and is the mistake this pins down.
+        assertEquals(0.75f, LiveTvSportsFeeds.progressOf(football, period = 3, clockSec = 0.0, displayClock = null))
+        // The midpoint of the third quarter - 7:00 left of 15:00 - is two quarters and a half.
+        assertEquals(0.625f, LiveTvSportsFeeds.progressOf(football, period = 3, clockSec = 450.0, displayClock = null))
         // And the end of the fourth is all of it.
         assertEquals(1f, LiveTvSportsFeeds.progressOf(football, period = 4, clockSec = 0.0, displayClock = null))
     }
@@ -378,7 +403,9 @@ class LiveTvSportsFeedsTest {
             {"events":[{"id":"9","name":"Australian Open","date":"2026-01-12T00:00Z","endDate":"2026-01-18T00:00Z",
               "status":{"type":{"state":"post","name":"STATUS_FINAL"}}}]}
         """.trimIndent()
-        val event = LiveTvSportsFeeds.parseScoreboard(tennis, raw).single()
+        // Between its first and last day.
+        val during = LiveTvSportsTime.parseIso("2026-01-15T12:00Z")!!
+        val event = LiveTvSportsFeeds.parseScoreboard(tennis, raw, nowMs = during).single()
         assertEquals(GameState.LIVE, event.state)
         assertFalse(event.hasTime, "a tournament that runs for days has no single start time")
         assertEquals("Australian Open", event.title)
@@ -390,9 +417,11 @@ class LiveTvSportsFeedsTest {
             {"events":[{"id":"10","name":"Australian Open","date":"2026-01-12T00:00Z","endDate":"2026-01-18T00:00Z",
               "status":{"type":{"state":"post","name":"STATUS_FINAL","shortDetail":"Final"}}}]}
         """.trimIndent()
-        // Parsed with the real clock, which is well past this event's last day.
-        val event = LiveTvSportsFeeds.parseScoreboard(tennis, raw).single()
-        assertEquals(GameState.POST, event.state)
+        // Well past its last day, and on the first day after it too.
+        val after = LiveTvSportsTime.parseIso("2026-01-25T12:00Z")!!
+        assertEquals(GameState.POST, LiveTvSportsFeeds.parseScoreboard(tennis, raw, nowMs = after).single().state)
+        val justAfter = LiveTvSportsTime.parseIso("2026-01-19T12:00Z")!!
+        assertEquals(GameState.POST, LiveTvSportsFeeds.parseScoreboard(tennis, raw, nowMs = justAfter).single().state)
     }
 
     @Test

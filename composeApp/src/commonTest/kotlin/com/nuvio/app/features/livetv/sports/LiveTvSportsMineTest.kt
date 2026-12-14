@@ -59,8 +59,11 @@ class LiveTvSportsMineTest {
     fun `a followed team makes its games its own`() {
         val arsenal = FollowedTeam("soccer/eng.1", "Arsenal", "Arsenal", "ARS")
         assertTrue(isMine(game(), follows(teams = listOf(arsenal))))
-        // And the other side of the same game is not, on its own.
-        assertFalse(isMine(game(away = "Tottenham"), follows(teams = listOf(arsenal))))
+        // A game with neither side followed is not: the default game has Arsenal at home, so both
+        // sides have to change for this to say anything.
+        assertFalse(isMine(game(home = "Chelsea", away = "Tottenham"), follows(teams = listOf(arsenal))))
+        // Following a club covers its away games too, which is the point of the predicate.
+        assertTrue(isMine(game(home = "Tottenham", away = "Arsenal"), follows(teams = listOf(arsenal))))
     }
 
     @Test

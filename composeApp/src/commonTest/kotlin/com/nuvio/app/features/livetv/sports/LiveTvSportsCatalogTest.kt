@@ -43,11 +43,15 @@ class LiveTvSportsCatalogTest {
     }
 
     @Test
-    fun `every sport in the enum is represented somewhere`() {
-        // A sport with no leagues would render an empty tab.
+    fun `every sport with leagues has one, and the two the reference leaves empty stay empty`() {
+        // A sport with no league would render an empty tab, so the sport row is built from the
+        // sports the leagues actually have. Gaelic games and netball are in the reference's enum
+        // and have no leagues there either; adding one here that the reference does not carry
+        // would show a viewer a tab whose games never arrive.
         val used = LiveTvSportsCatalog.leagues.map { it.sport }.toSet()
-        val missing = Sport.entries.filter { it !in used }
-        assertTrue(missing.isEmpty(), "sports with no leagues: $missing")
+        assertEquals(setOf(Sport.GAELIC, Sport.NETBALL), Sport.entries.toSet() - used)
+        assertTrue(LiveTvSportsCatalog.ofSport(Sport.FOOTBALL).isNotEmpty())
+        assertTrue(LiveTvSportsCatalog.ofSport(Sport.CRICKET).isNotEmpty())
     }
 
     @Test

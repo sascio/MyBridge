@@ -46,7 +46,8 @@ class LiveTvSportsTimeTest {
     @Test
     fun `fractional seconds of any length are kept to milliseconds`() {
         assertEquals(expected + 500, LiveTvSportsTime.parseIso("2026-01-01T15:00:00.5Z"))
-        assertEquals(expected + 120, LiveTvSportsTime.parseIso("2026-01-01T15:00:00.123456Z"))
+        // Truncated to milliseconds, not rounded: .123456 is 123 ms.
+        assertEquals(expected + 123, LiveTvSportsTime.parseIso("2026-01-01T15:00:00.123456Z"))
     }
 
     @Test
