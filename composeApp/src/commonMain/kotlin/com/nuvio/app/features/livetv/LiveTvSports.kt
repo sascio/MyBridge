@@ -66,6 +66,7 @@ import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import com.nuvio.app.features.livetv.sports.selectSportsRefreshLeagues
 import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
 import com.nuvio.app.features.livetv.sports.LiveTvSportsStandingsParse
 import com.nuvio.app.features.livetv.sports.SportsEvent
@@ -317,23 +318,23 @@ object LiveTvSportsRepository : SportsPageSource {
             val now = Clock.System.now()
             val range = espnDates(now.toEpochMilliseconds())
             val followed = followedLeagueIds()
-            val leagues = activeLeagues().filter { it.espnPath != null }
-                .sortedBy { if (it.id in followed) 0 else 1 }
-                .take(MAX_LEAGUES_PER_REFRESH)
+            val leagues = selectSportsRefreshLeagues(activeLeagues(), followed, DEFAULT_LEAGUES_PER_REFRESH)
             val results = withContext(Dispatchers.Default) {
-                leagues.map { league ->
-                    async {
-                        try {
-                            Result.success(fetchLeague(league, range))
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Throwable) {
-                            log.w { "ESPN ${league.id} failed: ${error.message}" }
-                            InAppLogger.warn(SPORTS_LOG_TAG, "ESPN ${league.id} failed: ${error.message ?: error::class.simpleName}")
-                            Result.failure(error)
+                leagues.chunked(MAX_CONCURRENT_LEAGUE_REQUESTS).flatMap { batch ->
+                    batch.map { league ->
+                        async {
+                            try {
+                                Result.success(fetchLeague(league, range))
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                log.w { "ESPN ${league.id} failed: ${error.message}" }
+                                InAppLogger.warn(SPORTS_LOG_TAG, "ESPN ${league.id} failed: ${error.message ?: error::class.simpleName}")
+                                Result.failure(error)
+                            }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
             }
             val nowMillis = now.toEpochMilliseconds()
             val events = results
@@ -444,8 +445,9 @@ object LiveTvSportsRepository : SportsPageSource {
 
 }
 
-/** The most leagues one refresh asks for, so a region with a long list still opens quickly. */
-private const val MAX_LEAGUES_PER_REFRESH = 24
+/** Default suggestions are limited, but every explicitly followed league is refreshed. */
+private const val DEFAULT_LEAGUES_PER_REFRESH = 24
+private const val MAX_CONCURRENT_LEAGUE_REQUESTS = 8
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L
 
