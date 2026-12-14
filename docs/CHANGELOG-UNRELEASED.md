@@ -29,6 +29,9 @@ release for these entries.
   rows during playlist refresh; keep distinct entries sharing a stream URL.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
+- Add a dispatch-only Android emulator fixture for playlist import, channel browsing,
+  two-channel playback and screenshots. It uses local synthetic media and does not
+  establish compatibility with any particular external provider.
 
 ## Status at merge
 

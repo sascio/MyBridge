@@ -32,6 +32,11 @@ on:
       - 'scripts/tests/telegram-*.py'
   workflow_dispatch:
     inputs:
+      live_tv_emulator:
+        description: Run the isolated Live TV emulator fixture instead of the full build
+        required: false
+        type: boolean
+        default: false
       upload_artifacts:
         description: Upload CI reports/APKs and allow CI issue updates
         required: false
@@ -74,9 +79,15 @@ env:
         (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- ci:no-upload -->')) }}
 
 jobs:
+  live-tv-emulator:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_tv_emulator == true
+    uses: ./.github/workflows/live-tv-emulator.yml
+    secrets:
+      NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+
   build:
     name: Nuvio-core full Android APK
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: github.event_name != 'workflow_dispatch' || (inputs.live_tv_emulator != true && inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
     # Without a cap a wedged Gradle daemon holds the job open indefinitely: one run
     # sat in "assemble" for five hours while the same build finished in twenty
@@ -594,7 +605,7 @@ jobs:
   # or malformed. Only presence is printed; values are never echoed.
   tracking-config-check:
     name: Tracking credential pipeline check
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: github.event_name != 'workflow_dispatch' || (inputs.live_tv_emulator != true && inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
 
     steps:
@@ -768,7 +779,7 @@ jobs:
   # properties and the release workflow.
   script-tests:
     name: Script tests (release lookup, store source, version wiring)
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: github.event_name != 'workflow_dispatch' || (inputs.live_tv_emulator != true && inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
 
     steps:
