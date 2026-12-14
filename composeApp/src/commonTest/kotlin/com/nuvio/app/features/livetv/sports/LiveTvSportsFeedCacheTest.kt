@@ -1,10 +1,19 @@
 package com.nuvio.app.features.livetv.sports
 
 import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
 class LiveTvSportsFeedCacheTest {
+    @Test
+    fun `suspending loader caches successful result`() = runBlocking {
+        val cache = cache()
+        assertEquals("one", cache.getOrLoadSuspending("network", 60_000L) { load("one") })
+        assertEquals("one", cache.getOrLoadSuspending("network", 60_000L) { load("two") })
+        assertEquals(1, loads)
+    }
+
     private var now = 1_000_000L
     private var loads = 0
 

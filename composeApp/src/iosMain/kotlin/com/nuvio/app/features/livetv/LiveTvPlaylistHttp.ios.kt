@@ -63,7 +63,7 @@ internal actual suspend fun liveTvFetchPlaylist(
         )
     }
     if (response.status.value !in 200..299) {
-        throw IllegalStateException("HTTP ${response.status.value} while downloading $url")
+        throw LiveTvPlaylistHttpException(response.status.value)
     }
     return LiveTvPlaylistDownload(
         body = decodeLiveTvPlaylistBytes(bytes),

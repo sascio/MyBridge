@@ -164,6 +164,7 @@ internal data class AppTabActions(
     val onLiveTvAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
     val onLiveTvOpenMultiview: (() -> Unit)? = null,
     val onLiveTvOpenRecordings: (() -> Unit)? = null,
+    val onLiveTvOpenSports: (() -> Unit)? = null,
     val onLiveTvVodClick: (LiveTvVodPlayback) -> Unit = {},
     val onSwitchProfile: (() -> Unit)? = null,
     val onEditProfile: (() -> Unit)? = null,
@@ -262,6 +263,7 @@ internal fun AppTabHost(
                     onAddToMultiview = actions.onLiveTvAddToMultiview,
                     onOpenMultiview = actions.onLiveTvOpenMultiview,
                     onOpenRecordings = actions.onLiveTvOpenRecordings,
+                    onOpenSports = actions.onLiveTvOpenSports,
                 )
             }
 

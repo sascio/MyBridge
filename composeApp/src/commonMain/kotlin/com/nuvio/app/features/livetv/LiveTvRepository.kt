@@ -184,7 +184,7 @@ object LiveTvRepository {
 
     fun savePlaylistUrl(url: String) {
         ensureLoaded()
-        val normalized = tidyLiveTvLink(url)
+        val normalized = completeLiveTvPlaylistAddress(url)
         val playlists = if (normalized.isBlank()) {
             emptyList()
         } else {
@@ -210,7 +210,7 @@ object LiveTvRepository {
 
     fun addPlaylistUrl(name: String?, url: String, userAgent: String = "") {
         ensureLoaded()
-        val normalized = tidyLiveTvLink(url)
+        val normalized = completeLiveTvPlaylistAddress(url)
         if (normalized.isBlank()) return
 
         val current = _uiState.value.playlists
@@ -268,7 +268,11 @@ object LiveTvRepository {
         val existing = current.firstOrNull { it.id == playlistId } ?: return
         val normalizedName = name.trim().ifBlank { existing.name }
         // A link pasted from a page can carry invisible characters; see [tidyLiveTvLink].
-        val normalizedSource = tidyLiveTvLink(source)
+        val normalizedSource = if (existing.type == LiveTvPlaylistType.Url) {
+            completeLiveTvPlaylistAddress(source)
+        } else {
+            tidyLiveTvLink(source)
+        }
         if (normalizedSource.isBlank()) return
         if (existing.type == LiveTvPlaylistType.Url && current.any {
                 it.id != playlistId &&
@@ -1173,28 +1177,12 @@ object LiveTvRepository {
      */
     private suspend fun downloadPlaylistPayload(playlist: LiveTvPlaylist): String {
         val firstAgent = playlist.userAgent.trim().ifBlank { LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT }
-        val payload = liveTvFetchPlaylist(url = playlist.source, userAgent = firstAgent).body
-        // A link that answers 200 with a web page, a login form or a video file would
-        // otherwise be read as an empty playlist: the grid goes blank and nothing says why.
-        val rejection = liveTvPlaylistRejection(payload)
-        if (rejection == null) return payload
-
-        // The playlist has its own agent: that is the agent the provider asked for, so a
-        // different one is not the answer and the reason is reported as it is.
-        if (playlist.userAgent.isNotBlank() || firstAgent == LIVE_TV_PLAYER_USER_AGENT) {
-            throw IllegalStateException("${playlist.name} is $rejection, not a playlist")
-        }
-
-        val second = runCatching {
-            liveTvFetchPlaylist(url = playlist.source, userAgent = LIVE_TV_PLAYER_USER_AGENT).body
-        }.getOrNull()
-        if (second != null && liveTvPlaylistRejection(second) == null) {
-            // Remember what worked, so the next refresh - and every channel's own agent -
-            // uses it without paying for the failed download again.
-            rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
-            return second
-        }
-        throw IllegalStateException("The link sent $rejection instead of a channel list.")
+        val result = fetchLiveTvPlaylistWithFallback(
+            firstAgent = firstAgent,
+            fallbackAgent = LIVE_TV_PLAYER_USER_AGENT.takeIf { playlist.userAgent.isBlank() },
+        ) { agent -> liveTvFetchPlaylist(url = playlist.source, userAgent = agent).body }
+        if (result.usedFallback) rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
+        return result.body
     }
 
     /** Stores the agent a playlist's provider turned out to accept. */

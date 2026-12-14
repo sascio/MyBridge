@@ -76,4 +76,12 @@ internal expect object LiveTvStorage {
     /** How the channel list is ordered: playlist order, number, or name. */
     fun loadChannelSort(): String?
     fun saveChannelSort(sort: String)
+
+    /** The Sports page's own settings (region, score delay, preferred groups…), as JSON. */
+    fun loadSportsSettingsBlob(): String?
+    fun saveSportsSettingsBlob(blob: String)
+
+    /** The teams, leagues and names the viewer follows, as JSON. */
+    fun loadSportsFollowsBlob(): String?
+    fun saveSportsFollowsBlob(blob: String)
 }

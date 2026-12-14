@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
+import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import kotlin.time.Clock
 import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
@@ -176,6 +178,7 @@ fun LiveTvScreen(
     onOpenMultiview: (() -> Unit)? = null,
     /** Opens recordings management. Null hides the action on hosts without it. */
     onOpenRecordings: (() -> Unit)? = null,
+    onOpenSports: (() -> Unit)? = null,
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
@@ -285,6 +288,7 @@ fun LiveTvScreen(
         uiState.recentChannelIds,
         searchQuery,
         uncategorizedLabel,
+        uiState.visibilityRules(),
     ) {
         val searched = filterLiveTvChannels(
             channels = uiState.channels,
@@ -294,6 +298,7 @@ fun LiveTvScreen(
             selectedCategoryName = null,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            rules = uiState.visibilityRules(),
         )
         val recentIds = uiState.recentChannelIds.toSet()
         LiveTvChannelChipCounts(
@@ -391,18 +396,20 @@ fun LiveTvScreen(
         }
     }
     val sportsMatches by produceState(
-        initialValue = emptyMap<String, List<LiveTvChannel>>(),
+        initialValue = emptyMap<String, List<LiveTvSportsMatcher.Match>>(),
         sportsState.events,
         uiState.channels,
+        uiState.epgPrograms,
         section == LiveTvSection.Sports,
     ) {
         if (section != LiveTvSection.Sports) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val normalized = uiState.channels.map { it to normalizeSportsName(it.name) }
-            sportsState.events.associate { event ->
-                "${event.league.id}:${event.id}" to matchSportsChannels(event, normalized)
-            }
-        }
+        val events = sportsState.events.mapNotNull { it.toSportsEvent() }
+        value = LiveTvSportsRepository.matchOffline(
+            events = events,
+            channels = uiState.channels,
+            guide = uiState.epgPrograms,
+            now = Clock.System.now().toEpochMilliseconds(),
+        )
     }
     val sportsLeagues = remember(sportsState.events) {
         val present = sportsState.events.map { it.league.id }.toSet()
@@ -582,7 +589,13 @@ fun LiveTvScreen(
                         LiveTvSectionTabs(
                             selected = section,
                             onSelected = { selected ->
-                                if (selected != section) {
+                                // The Sports page is a destination of its own (its own days,
+                                // game pages and tables): the tab opens it rather than
+                                // switching this list's section, so Back returns here with
+                                // the list as it was and does not reopen it.
+                                if (selected == LiveTvSection.Sports && onOpenSports != null) {
+                                    onOpenSports()
+                                } else if (selected != section) {
                                     searchQuery = ""
                                     isSearchVisible = false
                                     section = selected

@@ -57,6 +57,7 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             // resolve, which crashes instead of returning to Live TV.
             subclass(LiveTvRecordingsRoute::class, LiveTvRecordingsRoute.serializer())
             subclass(LiveTvMultiviewRoute::class, LiveTvMultiviewRoute.serializer())
+            subclass(LiveTvSportsRoute::class, LiveTvSportsRoute.serializer())
         }
     }
 }

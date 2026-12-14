@@ -40,3 +40,35 @@ internal fun decodeLiveTvPlaylistBytes(bytes: ByteArray): String {
     }
     return decoded.decodeToString().removePrefix("\uFEFF")
 }
+
+/** HTTP status without a URL: playlist URLs commonly contain credentials. */
+internal class LiveTvPlaylistHttpException(val status: Int) : IllegalStateException("HTTP $status while downloading playlist")
+
+internal data class LiveTvPlaylistFetchResult(val body: String, val usedFallback: Boolean)
+
+/** Retry only provider refusals and non-playlist replies, never an explicit user agent. */
+internal suspend fun fetchLiveTvPlaylistWithFallback(
+    firstAgent: String,
+    fallbackAgent: String?,
+    fetch: suspend (String) -> String,
+): LiveTvPlaylistFetchResult {
+    val failure = try {
+        val body = fetch(firstAgent)
+        val rejection = liveTvPlaylistRejection(body)
+        if (rejection == null) return LiveTvPlaylistFetchResult(body, false)
+        IllegalStateException("The link sent $rejection instead of a channel list.")
+    } catch (error: LiveTvPlaylistHttpException) {
+        if (error.status != 403 && error.status != 406) throw error
+        error
+    }
+    if (fallbackAgent.isNullOrBlank() || fallbackAgent == firstAgent) throw failure
+    val fallback = try {
+        fetch(fallbackAgent)
+    } catch (error: kotlinx.coroutines.CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        throw failure
+    }
+    if (liveTvPlaylistRejection(fallback) != null || fallback.isBlank()) throw failure
+    return LiveTvPlaylistFetchResult(fallback, true)
+}

@@ -181,3 +181,16 @@ the one that was merely inconvenient to write down:
 Still recorded as blocked or inapplicable, unchanged: the per-channel logo corpus
 and its resolver, alternative catch-up retry forms, launcher channel rows, crash
 reporting server, add-from-phone pairing, and cross-device settings sync.
+
+### Sports destination and playlist retry — work in progress
+
+The Sports tab now routes to a dedicated Compose hub with event pages, following,
+standings and matched-channel playback with parental checks. It uses the full feed
+models rather than reconstructing team IDs. This is an initial integration, **not
+full Sports parity**: feeds beyond the current ESPN subset, multiview integration,
+reminders, complete follow/settings controls, localization and device verification
+remain to be completed. The local pure-Kotlin harness does not compile this UI.
+
+Playlist address completion and a player-agent retry for HTTP 403/406 have been
+added, with tests. Access to a particular provider and end-to-end playback still
+require verification on a network and device that can reach that provider.

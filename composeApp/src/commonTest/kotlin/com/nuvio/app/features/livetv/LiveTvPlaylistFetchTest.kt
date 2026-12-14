@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -13,6 +15,49 @@ import kotlin.test.assertTrue
  * than leave the viewer looking at an empty grid.
  */
 class LiveTvPlaylistFetchTest {
+
+    @Test
+    fun refusedBrowserAgentRetriesWithPlayerAgent() = runBlocking {
+        val attempted = mutableListOf<String>()
+        val result = fetchLiveTvPlaylistWithFallback("browser", "player") { agent ->
+            attempted += agent
+            if (agent == "browser") throw LiveTvPlaylistHttpException(403)
+            "#EXTM3U\n#EXTINF:-1,Test\nhttps://example.test/live"
+        }
+        assertEquals(listOf("browser", "player"), attempted)
+        assertTrue(result.usedFallback)
+    }
+
+    @Test
+    fun customAgentAndOtherErrorsAreNotRetried() = runBlocking {
+        var calls = 0
+        assertFailsWith<LiveTvPlaylistHttpException> {
+            fetchLiveTvPlaylistWithFallback("custom", null) { calls++; throw LiveTvPlaylistHttpException(406) }
+        }
+        assertEquals(1, calls)
+        assertFailsWith<LiveTvPlaylistHttpException> {
+            fetchLiveTvPlaylistWithFallback("browser", "player") { calls++; throw LiveTvPlaylistHttpException(404) }
+        }
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun rejectedWebPageRetriesButBlankFallbackDoesNotReplaceFailure() = runBlocking {
+        assertFailsWith<IllegalStateException> {
+            fetchLiveTvPlaylistWithFallback("browser", "player") { agent ->
+                if (agent == "browser") "<html>login</html>" else ""
+            }
+        }
+    }
+
+    @Test
+    fun typedPlaylistAddressesAreCompletedWithoutChangingExplicitSchemes() {
+        assertEquals("http://example.test/list?key=a%2Fb", completeLiveTvPlaylistAddress("example.test/list?key=a%2Fb"))
+        assertEquals("http://example.test/list", completeLiveTvPlaylistAddress("//example.test/list"))
+        assertEquals("https://example.test/list", completeLiveTvPlaylistAddress(" https://example.test/list "))
+        assertEquals("", completeLiveTvPlaylistAddress("  "))
+        assertEquals("http://example.test/list", completeLiveTvPlaylistAddress("exam\u200Bple.test/list"))
+    }
 
     @Test
     fun plainPlaylistTextIsDecodedAsIs() {

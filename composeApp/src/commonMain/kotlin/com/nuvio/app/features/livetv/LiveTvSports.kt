@@ -57,15 +57,22 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import nuvio.composeapp.generated.resources.Res
+import com.nuvio.app.features.livetv.sports.FollowedTeam
 import com.nuvio.app.features.livetv.sports.GameState
 import com.nuvio.app.features.livetv.sports.League
 import com.nuvio.app.features.livetv.sports.LiveTvSportsCatalog
+import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
+import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
+import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
+import com.nuvio.app.features.livetv.sports.LiveTvSportsStandingsParse
 import com.nuvio.app.features.livetv.sports.SportsEvent
 import com.nuvio.app.features.livetv.sports.SportsPageSource
-import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
-import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
-import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
+import com.nuvio.app.features.livetv.sports.Standings
+import com.nuvio.app.features.livetv.sports.Side
+import com.nuvio.app.features.livetv.sports.TeamInfo
+import com.nuvio.app.features.livetv.sports.sportsFeedCache
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
 import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
@@ -126,6 +133,7 @@ data class LiveTvSportsUiState(
     val hasLoaded: Boolean = false,
     val errorMessage: String? = null,
     val events: List<LiveTvSportsEvent> = emptyList(),
+    val detailedEvents: List<SportsEvent> = emptyList(),
     val updatedAtMillis: Long = 0L,
 )
 
@@ -151,16 +159,128 @@ object LiveTvSportsRepository : SportsPageSource {
 
     override val daysAhead: Int get() = DAYS_AHEAD
 
-    private val log = Logger.withTag("LiveTvSports")
+    private val log = Logger.withTag(SPORTS_LOG_TAG)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val headers = mapOf(
         "Accept" to "application/json",
         "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
     )
+    private val feedCache = sportsFeedCache()
+
     private val _uiState = MutableStateFlow(LiveTvSportsUiState())
     val uiState: StateFlow<LiveTvSportsUiState> = _uiState.asStateFlow()
+
+    private val _settings = MutableStateFlow(LiveTvSportsSettings())
+    val settings: StateFlow<LiveTvSportsSettings> = _settings.asStateFlow()
+
+    private val _follows = MutableStateFlow(LiveTvSportsFollows())
+    val follows: StateFlow<LiveTvSportsFollows> = _follows.asStateFlow()
+
+    /** The viewer's tables, by league id. Loaded when a table is opened. */
+    private val _standings = MutableStateFlow<Map<String, Standings>>(emptyMap())
+    val standings: StateFlow<Map<String, Standings>> = _standings.asStateFlow()
+
+    private var loaded = false
     private var job: Job? = null
+
+    /** Reads what the viewer saved once, before the first search. */
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        _settings.value = LiveTvSportsSettings.fromJson(LiveTvStorage.loadSportsSettingsBlob())
+        _follows.value = LiveTvSportsFollows.fromJson(LiveTvStorage.loadSportsFollowsBlob())
+    }
+
+    fun updateSettings(transform: (LiveTvSportsSettings) -> LiveTvSportsSettings) {
+        ensureLoaded()
+        val updated = transform(_settings.value)
+        _settings.value = updated
+        LiveTvStorage.saveSportsSettingsBlob(updated.toJson())
+    }
+
+    fun updateFollows(transform: (LiveTvSportsFollows) -> LiveTvSportsFollows) {
+        ensureLoaded()
+        val updated = transform(_follows.value)
+        _follows.value = updated
+        LiveTvStorage.saveSportsFollowsBlob(updated.toJson())
+    }
+
+    fun markSetUp() = updateFollows { it.copy(setUp = true) }
+
+    /** Which leagues are on the page: the ones this region shows and the viewer has not hidden. */
+    fun activeLeagues(): List<League> {
+        ensureLoaded()
+        return LiveTvSportsCatalog.activeLeagues(_settings.value, _follows.value)
+    }
+
+    /** The catalogue's leagues in the viewer's region order (for the follow picker). */
+    fun orderedLeagues(): List<League> {
+        ensureLoaded()
+        return LiveTvSportsCatalog.ordered(_settings.value)
+    }
+
+    fun followedLeagueIds(): Set<String> = LiveTvSportsCatalog.followedLeagueIds(_follows.value)
+
+    fun toggleLeagueShown(league: League) {
+        ensureLoaded()
+        updateSettings { LiveTvSportsCatalog.toggleShown(league, it) }
+    }
+
+    fun toggleFollowedLeague(leagueId: String) {
+        updateFollows { current ->
+            if (leagueId in current.leagues) current.copy(leagues = current.leagues - leagueId)
+            else current.copy(leagues = current.leagues + leagueId)
+        }
+    }
+
+    fun toggleFollowedTeam(team: TeamInfo) {
+        updateFollows { current ->
+            val followed = current.followedTeam(team)
+            if (followed != null) {
+                current.copy(teams = current.teams.filterNot { it.key == followed.key })
+            } else {
+                current.copy(
+                    teams = current.teams + FollowedTeam(
+                        leagueId = team.leagueId,
+                        teamId = team.id,
+                        name = team.name,
+                        abbr = team.abbr,
+                        color = team.color,
+                        logo = team.logo,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Finds the channels showing every game, through the ported matching engine.
+     *
+     * The guide the matcher reads is the one the Live TV guide already holds, by channel id.
+     * A game's result keeps the channel itself, so the page can open it and the player can
+     * use its own headers.
+     */
+    suspend fun matchOffline(
+        events: List<SportsEvent>,
+        channels: List<LiveTvChannel>,
+        guide: Map<String, List<LiveTvEpgProgram>>,
+        now: Long,
+    ): Map<String, List<LiveTvSportsMatcher.Match>> {
+        ensureLoaded()
+        if (events.isEmpty() || channels.isEmpty()) return emptyMap()
+        return withContext(Dispatchers.Default) {
+            LiveTvSportsMatcher.match(
+                LiveTvSportsMatcher.Input(
+                    events = events,
+                    channels = channels,
+                    guide = LiveTvSportsMatcher.Guide(guide),
+                    settings = _settings.value,
+                    now = now,
+                ),
+            ).matches
+        }
+    }
 
     /** Refreshes when stale: every minute while something is live, otherwise every five minutes. */
     fun refreshIfStale() {
@@ -172,14 +292,27 @@ object LiveTvSportsRepository : SportsPageSource {
         refresh()
     }
 
+    /**
+     * Fetches the scoreboards the page needs.
+     *
+     * The leagues are the catalogue's for the viewer's region, not a short list of the biggest
+     * ones: a viewer in the UK wants the Championship and the cups, one in Australia the AFL.
+     * A league whose feed answers from the disk cache is not fetched again, and a league whose
+     * feed fails is reported rather than taking the whole page down.
+     */
     fun refresh() {
+        ensureLoaded()
         job?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         job = scope.launch {
             val now = Clock.System.now()
             val range = espnDates(now.toEpochMilliseconds())
+            val followed = followedLeagueIds()
+            val leagues = activeLeagues().filter { it.espnPath != null }
+                .sortedBy { if (it.id in followed) 0 else 1 }
+                .take(MAX_LEAGUES_PER_REFRESH)
             val results = withContext(Dispatchers.Default) {
-                liveTvSportsLeagues.map { league ->
+                leagues.map { league ->
                     async {
                         try {
                             Result.success(fetchLeague(league, range))
@@ -196,24 +329,12 @@ object LiveTvSportsRepository : SportsPageSource {
             val nowMillis = now.toEpochMilliseconds()
             val events = results
                 .flatMap { it.getOrNull().orEmpty() }
-                .filter { event ->
-                    when (event.state) {
-                        LiveTvSportsState.Live -> true
-                        LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 48 * HOUR_MILLIS
-                        LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 18 * HOUR_MILLIS
-                    }
-                }
-                .distinctBy { "${it.league.id}:${it.id}" }
-                .sortedWith(liveTvSportsEventOrder)
+                .distinctBy { it.id }
+                .sortedBy { it.startMs }
             val allFailed = results.isNotEmpty() && results.all { it.isFailure }
             val failures = results.mapIndexedNotNull { index, result ->
-                result.exceptionOrNull()?.let { "${liveTvSportsLeagues[index].label}: ${it.message ?: it::class.simpleName}" }
+                result.exceptionOrNull()?.let { "${leagues[index].name}: ${it.message ?: it::class.simpleName}" }
             }
-            val rawCount = results.sumOf { it.getOrNull()?.size ?: 0 }
-            InAppLogger.info(
-                SPORTS_LOG_TAG,
-                "ESPN refresh: ${events.size} shown, $rawCount parsed, ${failures.size} leagues failed, range=${range.range}",
-            )
             val emptyReason = when {
                 events.isNotEmpty() -> null
                 failures.isNotEmpty() -> failures.take(3).joinToString("\n")
@@ -223,16 +344,18 @@ object LiveTvSportsRepository : SportsPageSource {
                 isLoading = false,
                 hasLoaded = true,
                 errorMessage = emptyReason ?: if (allFailed) results.first().exceptionOrNull()?.message ?: "Network error" else null,
-                events = if (allFailed) _uiState.value.events else events,
+                events = if (allFailed) _uiState.value.events else events.mapNotNull { it.toLegacyEvent() }.sortedWith(liveTvSportsEventOrder),
+                detailedEvents = if (allFailed) _uiState.value.detailedEvents else events,
                 updatedAtMillis = nowMillis,
             )
         }
     }
 
-    private suspend fun fetchLeague(league: LiveTvSportsLeague, dates: LiveTvSportsDates): List<LiveTvSportsEvent> {
-        val base = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard"
+    private suspend fun fetchLeague(league: League, dates: LiveTvSportsDates): List<SportsEvent> {
+        val path = league.espnPath ?: return emptyList()
+        val base = "https://site.api.espn.com/apis/site/v2/sports/$path/scoreboard"
         var lastError: Throwable? = null
-        suspend fun attempt(url: String): List<LiveTvSportsEvent>? = try {
+        suspend fun attempt(url: String): List<SportsEvent>? = try {
             fetchScoreboard(league, url)
         } catch (error: CancellationException) {
             throw error
@@ -244,12 +367,12 @@ object LiveTvSportsRepository : SportsPageSource {
 
         attempt("$base?dates=${dates.range}&limit=1000")?.takeIf { it.isNotEmpty() }?.let { return it }
 
-        val perDay = mutableListOf<LiveTvSportsEvent>()
+        val perDay = mutableListOf<SportsEvent>()
         var anyDaySucceeded = false
         for (day in dates.days) {
             attempt("$base?dates=$day")?.let { events ->
                 anyDaySucceeded = true
-                perDay += events
+                events.forEach { ev -> perDay += ev }
             }
         }
         if (perDay.isNotEmpty()) return perDay
@@ -259,35 +382,15 @@ object LiveTvSportsRepository : SportsPageSource {
         throw lastError ?: IllegalStateException("No scoreboard response")
     }
 
-    private suspend fun fetchScoreboard(league: LiveTvSportsLeague, url: String): List<LiveTvSportsEvent> {
-        // The ported parser is built around the catalog's leagues, so one the catalog does not
-        // carry cannot be read through it. Skip it rather than fail the whole refresh: the list
-        // here is this page's own, and a league added to it ahead of the catalog must cost its
-        // own row, not every other league's.
-        val catalogLeague = LiveTvSportsCatalog.league(league.path)
-            ?: run {
-                InAppLogger.warn(SPORTS_LOG_TAG, "league not in the catalog: " + league.path)
-                return emptyList()
-            }
-        val text = httpGetTextWithHeaders(url, headers)
+    private suspend fun fetchScoreboard(league: League, url: String): List<SportsEvent> {
+        val text = feedCache.getOrLoadSuspending("scoreboard:$url", maxAgeMs = if (league.espnPath?.startsWith("soccer/") == true) 60_000L else 120_000L) {
+            httpGetTextWithHeaders(url, headers)
+        }
         val count = eventsArraySize(text)
-        val parsed = parseScoreboard(catalogLeague, text, Clock.System.now().toEpochMilliseconds())
-        // An empty answer from a feed that did list events is a parse failure worth reporting:
-        // silently returning nothing makes a broken parser look like a quiet day in the league.
-        if (count > 0 && parsed.isEmpty()) error("0 of " + count + " events readable")
+        val parsed = LiveTvSportsFeeds.parseScoreboard(league, text, nowMs = Clock.System.now().toEpochMilliseconds())
+        if (count > 0 && parsed.isEmpty()) error("0 of $count events readable")
         return parsed
     }
-
-    /**
-     * Reads a scoreboard with the ported parser, then maps to the card model this page draws.
-     *
-     * The ported [LiveTvSportsFeeds.parseScoreboard] already handles the things a hand-rolled
-     * reader gets wrong — a race weekend's sessions, a multi-day tournament's state, the clock
-     * running down, cricket's own status line — so the page reads through it rather than keeping
-     * a second parser that would drift away from it.
-     */
-    private fun parseScoreboard(league: League, raw: String, nowMs: Long): List<LiveTvSportsEvent> =
-        LiveTvSportsFeeds.parseScoreboard(league, raw, nowMs = nowMs).map { it.toCard(league) }
 
     /** How many events a scoreboard claims to carry, for telling an empty day from a parse failure. */
     private fun eventsArraySize(raw: String): Int =
@@ -295,31 +398,29 @@ object LiveTvSportsRepository : SportsPageSource {
             (root["events"] as? JsonArray)?.size
         } ?: 0
 
-    private fun SportsEvent.toCard(league: League) = LiveTvSportsEvent(
-        id = id,
-        league = LiveTvSportsLeague(league.id, league.name, league.espnPath ?: league.id),
-        name = title,
-        startMillis = startMs,
-        state = when (state) {
-            GameState.LIVE -> LiveTvSportsState.Live
-            GameState.POST -> LiveTvSportsState.Finished
-            else -> LiveTvSportsState.Upcoming
-        },
-        statusDetail = status ?: note.orEmpty(),
-        // The card shows the two sides with their scores; the ported model keeps them as [Side]s.
-        competitors = listOfNotNull(home, away).map { side ->
-            LiveTvSportsCompetitor(
-                name = side.team.name,
-                shortName = side.team.abbr.ifBlank { side.team.name },
-                logoUrl = side.team.logo,
-                score = side.score,
-                isHome = side.home,
-                isWinner = side.winner,
-            )
-        }.sortedBy { if (it.isHome) 1 else 0 },
-        broadcasts = broadcasts,
-    )
+    /** Loads a league's table once, for the table page. */
+    fun loadStandings(leagueId: String) {
+        if (_standings.value.containsKey(leagueId)) return
+        val league = LiveTvSportsCatalog.league(leagueId) ?: return
+        val url = Standings.espnUrl(league) ?: return
+        scope.launch {
+            val parsed = withContext(Dispatchers.Default) {
+                runCatching {
+                    val raw = feedCache.getOrLoadSuspending("standings:$url", maxAgeMs = 10 * 60_000L) {
+                        httpGetTextWithHeaders(url, headers)
+                    }
+                    LiveTvSportsStandingsParse.parseEspn(league, raw, Clock.System.now().toEpochMilliseconds())
+                }.getOrNull()
+            }
+            if (parsed != null) {
+                _standings.value = _standings.value + (leagueId to parsed)
+            }
+        }
+    }
 }
+
+/** The most leagues one refresh asks for, so a region with a long list still opens quickly. */
+private const val MAX_LEAGUES_PER_REFRESH = 24
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L
 
@@ -346,16 +447,16 @@ private val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->
 internal class LiveTvSportsDates(val range: String, val days: List<String>)
 
 /**
- * ESPN scoreboards are keyed by US Eastern calendar days. Covers yesterday through the day after
- * tomorrow, in Eastern time (fixed UTC-5; the one-hour DST error only shifts the window edges).
+ * ESPN scoreboards are keyed by US Eastern calendar days. Cover the full day strip,
+ * including yesterday and the following six days, and account for daylight saving time.
  */
 private fun espnDates(nowMillis: Long): LiveTvSportsDates {
-    val easternOffsetMillis = -5 * HOUR_MILLIS
+    val eastern = TimeZone.of("America/New_York")
     fun ymd(millis: Long): String {
-        val date = Instant.fromEpochMilliseconds(millis + easternOffsetMillis).toLocalDateTime(TimeZone.UTC).date
+        val date = Instant.fromEpochMilliseconds(millis).toLocalDateTime(eastern).date
         return "${date.year}${date.monthNumber.toString().padStart(2, '0')}${date.dayOfMonth.toString().padStart(2, '0')}"
     }
-    val days = (-1..2).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
+    val days = (-1..6).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
     return LiveTvSportsDates(range = "${days.first()}-${days.last()}", days = days)
 }
 
@@ -405,6 +506,79 @@ internal fun matchSportsChannels(
         .take(limit)
         .map { it.first }
         .toList()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The bridge to the ported model
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The card model bridged to the ported [SportsEvent], so one matching engine serves both.
+ *
+ * The repository's list is the flat card model the Sports section draws; the matcher works on the
+ * ported `SportsEvent` (teams as [com.nuvio.app.features.livetv.sports.Side]s, the game's own
+ * state and abbr). The bridge keeps the engine's answer keyed by the card's id.
+ */
+private fun SportsEvent.toLegacyEvent(): LiveTvSportsEvent? {
+    val catalog = LiveTvSportsCatalog.league(leagueId) ?: return null
+    return LiveTvSportsEvent(
+        id = id,
+        league = LiveTvSportsLeague(catalog.id, catalog.name, catalog.espnPath ?: catalog.id),
+        name = title,
+        startMillis = startMs,
+        state = when (state) {
+            GameState.LIVE -> LiveTvSportsState.Live
+            GameState.POST -> LiveTvSportsState.Finished
+            GameState.PRE, GameState.OFF -> LiveTvSportsState.Upcoming
+        },
+        statusDetail = status.orEmpty(),
+        competitors = sides.map { side ->
+            LiveTvSportsCompetitor(
+                name = side.team.name, shortName = side.team.abbr, logoUrl = side.team.logo,
+                score = side.score, isHome = side.home, isWinner = side.winner,
+            )
+        },
+        broadcasts = broadcasts,
+    )
+}
+
+internal fun LiveTvSportsEvent.toSportsEvent(): SportsEvent? {
+    val catalogLeague = LiveTvSportsCatalog.league(league.path)
+        ?: LiveTvSportsCatalog.league(league.id)
+        ?: return null
+    val sides = competitors.mapIndexed { index, competitor ->
+        val team = TeamInfo(
+            leagueId = catalogLeague.id,
+            id = competitor.shortName.ifBlank { competitor.name }.take(12) + "-" + index,
+            name = competitor.name,
+            fullName = competitor.name,
+            abbr = competitor.shortName,
+            logo = competitor.logoUrl,
+        )
+        Side(
+            team = team,
+            score = competitor.score,
+            winner = competitor.isWinner,
+            home = competitor.isHome,
+        )
+    }
+    val home = sides.firstOrNull { it.home } ?: sides.lastOrNull()
+    val away = sides.firstOrNull { !it.home && it !== home }
+    return SportsEvent(
+        id = id,
+        leagueId = catalogLeague.id,
+        startMs = startMillis,
+        state = when (state) {
+            LiveTvSportsState.Live -> GameState.LIVE
+            LiveTvSportsState.Finished -> GameState.POST
+            LiveTvSportsState.Upcoming -> GameState.PRE
+        },
+        title = name,
+        status = statusDetail.takeIf(String::isNotBlank),
+        away = away,
+        home = home,
+        broadcasts = broadcasts,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -465,16 +639,20 @@ internal const val LIVE_TV_SPORTS_FILTER_LIVE = "live"
 
 internal fun LazyListScope.liveTvSportsList(
     events: List<LiveTvSportsEvent>,
-    matchedChannels: Map<String, List<LiveTvChannel>>,
+    matchedChannels: Map<String, List<LiveTvSportsMatcher.Match>>,
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
+    onOpenEvent: ((SportsEvent) -> Unit)? = null,
 ) {
     items(events, key = { "sports:${it.league.id}:${it.id}" }) { event ->
+        // The card is the ported card model; the matching engine works on the ported
+        // [SportsEvent], so the two are bridged by id when a game's page is opened.
         LiveTvSportsEventCard(
             event = event,
-            channels = matchedChannels["${event.league.id}:${event.id}"].orEmpty(),
+            matches = matchedChannels[event.id].orEmpty(),
             nowMillis = nowMillis,
             onChannelClick = onChannelClick,
+            onOpen = onOpenEvent?.let { open -> { event.toSportsEvent()?.let(open) } },
         )
     }
 }
@@ -482,15 +660,17 @@ internal fun LazyListScope.liveTvSportsList(
 @Composable
 private fun LiveTvSportsEventCard(
     event: LiveTvSportsEvent,
-    channels: List<LiveTvChannel>,
+    matches: List<LiveTvSportsMatcher.Match>,
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
+    val lead = matches.firstOrNull()?.channel ?: matches.firstOrNull()?.channel
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { channels.firstOrNull()?.let(onChannelClick) },
-        enabled = channels.isNotEmpty(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {
@@ -500,7 +680,7 @@ private fun LiveTvSportsEventCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = event.league.label,
+                    text = LiveTvSportsCatalog.league(event.league.id)?.name ?: event.league.label,
                     style = MaterialTheme.typography.labelMedium,
                     color = tokens.colors.textMuted,
                     modifier = Modifier.weight(1f),
@@ -535,15 +715,18 @@ private fun LiveTvSportsEventCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (channels.isNotEmpty()) {
+            if (matches.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
                 ) {
-                    channels.forEach { channel ->
-                        LiveTvSportsChannelChip(channel = channel, onClick = { onChannelClick(channel) })
+                    matches.forEach { match ->
+                        LiveTvSportsChannelChip(
+                            channel = match.channel,
+                            onClick = { onChannelClick(match.channel) },
+                        )
                     }
                 }
             } else if (event.state != LiveTvSportsState.Finished) {
@@ -551,6 +734,15 @@ private fun LiveTvSportsEventCard(
                     text = stringResource(Res.string.live_tv_sports_no_channels),
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.colors.textMuted.copy(alpha = 0.7f),
+                )
+            }
+            if (lead != null && event.state == LiveTvSportsState.Live && matches.firstOrNull()?.program != null) {
+                Text(
+                    text = matches.first().program?.title.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

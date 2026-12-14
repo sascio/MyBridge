@@ -405,3 +405,19 @@ scope of this pass excludes. The full reasoning is in
 [`RELEASE-STATUS-0.1.23.md`](RELEASE-STATUS-0.1.23.md), and the open-issue triage
 is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 
+
+## Live TV: sports destination and playlist input (in progress)
+
+- The Sports tab opens a dedicated hub with event details, followed leagues and
+  teams, standings, and channel matches. The new route retains full feed team IDs
+  and checks parental locks before starting a channel. This is not yet a full
+  parity implementation: additional sports feeds, controls and device testing
+  remain outstanding.
+- URL playlist inputs accept a missing scheme (defaulting to HTTP, as in the
+  reference). Explicit HTTPS addresses remain HTTPS.
+- For playlists without a custom User-Agent, HTTP 403/406 and non-playlist web
+  responses can retry using the player User-Agent; an explicitly configured agent
+  is never replaced by this retry. Successful fallback is used for playback too.
+- These changes have model-level tests. The new Compose destination requires a
+  full application build and on-device verification; the lightweight Kotlin
+  harness does not compile Compose.

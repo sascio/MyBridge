@@ -21,3 +21,16 @@ private val TIDY_INVISIBLE = Regex("[\\u200B-\\u200D\\u2060\\uFEFF\\u00A0\\s]")
 internal fun tidyLiveTvLink(raw: String): String = raw
     .replace(TIDY_DASHES, "-")
     .replace(TIDY_INVISIBLE, "")
+
+private val LIVE_TV_ADDRESS_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
+
+/** Complete a typed playlist address while preserving an explicit protocol and the query. */
+internal fun completeLiveTvPlaylistAddress(raw: String): String {
+    val address = tidyLiveTvLink(raw)
+    return when {
+        address.isEmpty() -> ""
+        address.startsWith("//") -> "http:$address"
+        LIVE_TV_ADDRESS_SCHEME.containsMatchIn(address) -> address
+        else -> "http://$address"
+    }
+}

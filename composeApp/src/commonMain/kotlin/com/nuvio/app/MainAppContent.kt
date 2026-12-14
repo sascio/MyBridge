@@ -57,6 +57,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.LiveTvMultiviewRoute
+import com.nuvio.app.navigation.LiveTvSportsRoute
 import com.nuvio.app.navigation.LiveTvRecordingsRoute
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.navigation.posterNavigationEntry
@@ -1620,6 +1621,9 @@ internal fun MainAppContent(
         val onLiveTvOpenRecordings: () -> Unit = {
             navController.navigate(LiveTvRecordingsRoute)
         }
+        val onLiveTvOpenSports: () -> Unit = {
+            navController.navigate(LiveTvSportsRoute)
+        }
 
         // Archive playback: same player and headers as the live channel, but the URL
         // the provider's catch-up format asks for, and metadata describing the
@@ -1847,6 +1851,7 @@ internal fun MainAppContent(
                                 onLiveTvAddToMultiview = onLiveTvAddToMultiview,
                                 onLiveTvOpenMultiview = onLiveTvOpenMultiview,
                                 onLiveTvOpenRecordings = onLiveTvOpenRecordings,
+                                onLiveTvOpenSports = onLiveTvOpenSports,
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,
@@ -2012,6 +2017,9 @@ internal fun MainAppContent(
                         onOpenChannel = onLiveTvChannelClick,
                         onBack = { navController.popBackStack() },
                     )
+                }
+                entry<LiveTvSportsRoute> { _ ->
+                    LiveTvSportsDestination(onWatchChannel = onLiveTvChannelClick, onBack = { navController.popBackStack() })
                 }
                 entry<PlayerRoute>(
                     metadata = if (isIos) {

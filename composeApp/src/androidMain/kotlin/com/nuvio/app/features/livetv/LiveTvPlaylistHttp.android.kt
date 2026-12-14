@@ -109,7 +109,7 @@ internal object LiveTvPlaylistHttp {
                     )
                 }
                 if (!response.isSuccessful) {
-                    throw IOException("HTTP $status while downloading $url")
+                    throw LiveTvPlaylistHttpException(status)
                 }
                 val stream = response.body?.byteStream()
                     ?: throw IOException("Empty response while downloading $url")

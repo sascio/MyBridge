@@ -179,6 +179,20 @@ data object LiveTvMultiviewRoute : AppRoute {
         get() = true
 }
 
+/**
+ * The Sports page: My Sports, All Events, a game's own page and a league's table.
+ *
+ * No arguments: the day, the filter and the open game are the page's own state, and a channel
+ * key never goes in a route (a route is saved state, and a key can carry a provider's
+ * credentials).
+ */
+@Serializable
+data object LiveTvSportsRoute : AppRoute {
+    override val title: String = ""
+    override val hidesNavigationBar: Boolean
+        get() = true
+}
+
 @Serializable
 data class PlayerRoute(
     val launchId: Long,

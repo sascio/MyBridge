@@ -47,6 +47,25 @@ class LiveTvSportsFeedCache(private val clock: () -> Long) {
         return loaded
     }
 
+    /** Like [getOrLoad], for network clients whose loader suspends. */
+    suspend fun <T : Any> getOrLoadSuspending(
+        key: String,
+        maxAgeMs: Long,
+        retainMs: Long = maxAgeMs,
+        load: suspend () -> T,
+    ): T {
+        val now = clock()
+        sweep(now)
+        val existing = synchronized(kept) { kept[key]?.takeIf { now - it.at < maxAgeMs } }
+        if (existing != null) {
+            @Suppress("UNCHECKED_CAST")
+            return existing.value as T
+        }
+        val loaded = load()
+        synchronized(kept) { kept[key] = Kept(clock(), maxOf(maxAgeMs, retainMs), loaded) }
+        return loaded
+    }
+
     private fun sweep(now: Long) {
         synchronized(kept) {
             if (sweptAt != Long.MIN_VALUE && now >= sweptAt && now - sweptAt < sweepEveryMs) return

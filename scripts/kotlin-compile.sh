@@ -43,7 +43,7 @@ case "$TARGET" in
     --all)    FILES=$(find "$SRC" "$STUBS" -name '*.kt' | grep -v '/iosMain/') ;;
     --sports) FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
                           ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
-                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' \
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' ! -name 'LiveTvSportsScreen.kt' \
                           ! -name 'LiveTvRecordingScheduleModel.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
                       echo "$SRC/LiveTvModels.kt"
@@ -51,7 +51,7 @@ case "$TARGET" in
                       echo "$WORK/LiveTvRecordingScheduleModel.kt") ;;
     *)        FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
                           ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
-                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' \
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' ! -name 'LiveTvSportsScreen.kt' \
                           ! -name 'LiveTvRecordingScheduleModel.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
                       echo "$SRC/LiveTvModels.kt"
