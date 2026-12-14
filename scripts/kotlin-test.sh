@@ -29,6 +29,7 @@ MAIN="$ROOT/composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv"
 TEST_DIRS=(
     "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/sports"
     "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/filter"
+    "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/m3u"
 )
 STUBS="$ROOT/scripts/compile-stubs"
 OUT="$(mktemp -d)"
@@ -75,6 +76,7 @@ mapfile -t FILES < <(
     find "$STUBS" -name '*.kt' ! -name 'kotlin-test.kt' ! -name 'test-runner.kt'
     find "$MAIN/sports" -name '*.kt' ! -name 'LiveTvSportsSettings.kt' ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' ! -name 'LiveTvSportsScreen.kt'
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
+    find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
     echo "$MAIN/LiveTvTitleMarks.kt"
     echo "$MAIN/LiveTvPlaylistBody.kt"

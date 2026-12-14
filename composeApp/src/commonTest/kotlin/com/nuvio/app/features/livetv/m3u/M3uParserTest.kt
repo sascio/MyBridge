@@ -15,6 +15,54 @@ import kotlin.test.assertTrue
  * host is special-cased.
  */
 class M3uParserTest {
+    @Test
+    fun relativeLinksResolveAgainstRedirectedPlaylistWithoutLeakingItsQuery() {
+        val parsed = M3uParser.parse(
+            "#EXTM3U url-tvg=\"../guide.xml\"\n" +
+                "#EXTINF:-1 tvg-logo=\"/logos/one.png\" group-title=\"News\",One\n" +
+                "../live/one.m3u8?token=stream\n",
+            baseUrl = "https://example.test/dir/lists/index?token=playlist",
+        )
+        assertEquals(listOf("https://example.test/dir/guide.xml"), parsed.epgUrls)
+        val channel = parsed.channels.single()
+        assertEquals("https://example.test/dir/live/one.m3u8?token=stream", channel.streamUrl)
+        assertEquals("https://example.test/logos/one.png", channel.logoUrl)
+        assertEquals("News", channel.group)
+    }
+
+    @Test
+    fun relativePathsKeepMeaningfulRepeatedSlashes() {
+        val parsed = M3uParser.parse("#EXTM3U\n#EXTINF:-1,One\n../live//one.ts\n", baseUrl = "https://example.test/dir/list")
+        assertEquals("https://example.test/live//one.ts", parsed.channels.single().streamUrl)
+    }
+
+    @Test
+    fun queryAndFragmentReferencesRetainTheBasePathCorrectly() {
+        val parsed = M3uParser.parse(
+            "#EXTM3U\n#EXTINF:-1,Query\n?other=2\n#EXTINF:-1,Fragment\n#section\n",
+            baseUrl = "https://example.test/a/list?token=1",
+        )
+        assertEquals("https://example.test/a/list?other=2", parsed.channels.first().streamUrl)
+        // A fragment-only line is an M3U comment, not a playable channel.
+        assertEquals(1, parsed.channels.size)
+    }
+
+    @Test
+    fun basicM3uWithoutExtinfStillImportsUrls() {
+        val parsed = M3uParser.parse("#EXTM3U\nhttps://example.test/live/one.ts\nhttps://example.test/live/two.ts\n")
+        assertEquals(listOf("one.ts", "two.ts"), parsed.channels.map { it.name })
+        assertEquals(2, parsed.channels.size)
+    }
+
+    @Test
+    fun protocolRelativeAndAbsoluteLinksKeepTheirOwnHosts() {
+        val parsed = M3uParser.parse(
+            "#EXTM3U\n#EXTINF:-1,One\n//cdn.test/live\n#EXTINF:-1,Two\nrtsp://stream.test/live\n",
+            baseUrl = "https://user:pass@example.test/catalog/index.m3u?secret=x",
+        )
+        assertEquals("https://cdn.test/live", parsed.channels[0].streamUrl)
+        assertEquals("rtsp://stream.test/live", parsed.channels[1].streamUrl)
+    }
 
     private fun one(extinf: String, url: String = "http://example.test/stream/1.ts"): ParsedM3uChannel {
         val playlist = M3uParser.parse("#EXTM3U\n$extinf\n$url\n")

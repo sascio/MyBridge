@@ -518,7 +518,7 @@ object LiveTvRepository {
                                 // the player the manifest itself so it can select and refresh them.
                                 ParsedM3uPlaylist(emptyList(), listOf(ParsedM3uChannel(name = resolved.name, streamUrl = finalUrl)))
                             } else {
-                                M3uParser.parse(payload)
+                                M3uParser.parse(payload, baseUrl = finalUrl)
                             }
                             parsed.epgUrls to parsed.toChannels(resolved)
                         }

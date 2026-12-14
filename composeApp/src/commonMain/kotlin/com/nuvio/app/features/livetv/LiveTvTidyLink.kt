@@ -34,3 +34,41 @@ internal fun completeLiveTvPlaylistAddress(raw: String): String {
         else -> "http://$address"
     }
 }
+
+
+/** Resolve a playlist reference against the final URL after redirects, preserving encoded bytes. */
+internal fun resolveLiveTvPlaylistReference(baseUrl: String?, reference: String): String {
+    val ref = reference.trim()
+    if (ref.isEmpty() || baseUrl.isNullOrBlank()) return ref
+    // Any explicitly schemed URL belongs to its own scheme, including non-HTTP streams.
+    if (Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(ref)) return ref
+    val match = Regex("^(https?)://([^/?#]+)([^?#]*)(\\?[^#]*)?(?:#.*)?$", RegexOption.IGNORE_CASE)
+        .matchEntire(baseUrl) ?: return ref
+    val scheme = match.groupValues[1]
+    val origin = "$scheme://${match.groupValues[2]}"
+    val basePath = match.groupValues[3].ifEmpty { "/" }
+    val baseQuery = match.groupValues[4]
+    if (ref.startsWith("//")) return "$scheme:$ref"
+    if (ref.startsWith("#")) return origin + basePath + baseQuery + ref
+    if (ref.startsWith("?")) return origin + basePath + ref
+
+    val cut = ref.indexOfAny(charArrayOf('?', '#')).let { if (it < 0) ref.length else it }
+    val refPath = ref.substring(0, cut)
+    val suffix = ref.substring(cut)
+    val merged = if (refPath.startsWith('/')) refPath else basePath.substringBeforeLast('/', "") + "/" + refPath
+    val pieces = merged.split('/').drop(1)
+    val segments = mutableListOf<String>()
+    pieces.forEachIndexed { index, segment ->
+        val last = index == pieces.lastIndex
+        when (segment) {
+            "." -> if (last) segments.add("")
+            ".." -> {
+                if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex)
+                if (last) segments.add("")
+            }
+            else -> segments.add(segment)
+        }
+    }
+    val normalized = "/" + segments.joinToString("/")
+    return origin + normalized + suffix
+}

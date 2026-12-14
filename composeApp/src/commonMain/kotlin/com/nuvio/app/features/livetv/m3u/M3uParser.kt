@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.m3u
 
 import com.nuvio.app.features.livetv.LiveTvCatchup
+import com.nuvio.app.features.livetv.resolveLiveTvPlaylistReference
 
 /** One channel read from a playlist, before it is given an identity or deduplicated. */
 internal data class ParsedM3uChannel(
@@ -62,7 +63,7 @@ internal object M3uParser {
      * provider returning an enormous VOD catalogue (`m3u_plus` links routinely exceed
      * 100,000 entries) can be filtered without first materialising every channel.
      */
-    fun parse(payload: String, skip: ((String) -> Boolean)? = null): ParsedM3uPlaylist {
+    fun parse(payload: String, skip: ((String) -> Boolean)? = null, baseUrl: String? = null): ParsedM3uPlaylist {
         val epgUrls = mutableListOf<String>()
         val channels = ArrayList<ParsedM3uChannel>(1024)
 
@@ -94,6 +95,8 @@ internal object M3uParser {
                         .forEach { (_, key) ->
                             attrs[key]?.split(',')
                                 ?.map(String::trim)
+                                ?.filter(String::isNotBlank)
+                                ?.map { resolveLiveTvPlaylistReference(baseUrl, it) }
                                 ?.filter {
                                     it.startsWith("http://", ignoreCase = true) ||
                                         it.startsWith("https://", ignoreCase = true)
@@ -149,19 +152,27 @@ internal object M3uParser {
                     val info = pendingInfo
                     val pipe = line.indexOf('|')
                     val target = if (pipe > 0) line.substring(0, pipe).trim() else line
-                    if (info != null && target.isNotBlank() && skip?.invoke(target) != true) {
+                    val plainUrl = target.startsWith("http://", true) || target.startsWith("https://", true) ||
+                        target.startsWith("rtsp://", true) || target.startsWith("rtmp://", true) || target.startsWith("udp://", true)
+                    if ((info != null || plainUrl) && target.isNotBlank() && skip?.invoke(target) != true) {
+                        // A basic M3U may be a list of URLs without extended metadata.
+                        val effectiveInfo = info ?: "#EXTINF:-1," + target.substringBefore('?').substringAfterLast('/').ifBlank { "Channel" }
                         // Kodi header properties are headers, not DRM settings.
                         KODI_HEADER_PROPS.forEach { key ->
                             val value = pendingProps[key]
                             if (!value.isNullOrBlank()) parseHeaderPairs(value, pendingHeaders)
                         }
-                        channels += buildChannel(
-                            info = info,
+                        val channel = buildChannel(
+                            info = effectiveInfo,
                             extGroup = pendingGroup,
                             urlLine = line,
                             directiveHeaders = pendingHeaders,
                             playlistCatchup = playlistCatchup,
                             drm = if (pendingProps.isEmpty()) null else drmFromKodiProps(pendingProps),
+                        )
+                        channels += channel.copy(
+                            streamUrl = resolveLiveTvPlaylistReference(baseUrl, channel.streamUrl),
+                            logoUrl = channel.logoUrl?.let { resolveLiveTvPlaylistReference(baseUrl, it) },
                         )
                     }
                     pendingInfo = null
