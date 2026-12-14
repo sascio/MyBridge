@@ -358,6 +358,9 @@ private fun SportsHub(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (problem != null) {
+                    item(key = "refresh-problem") { Text(problem, color = MaterialTheme.colorScheme.error) }
+                }
                 if (rowsPage) {
                     val rows = page.rows
                     if (rows != null && rows.heroes.isNotEmpty()) {

@@ -67,6 +67,7 @@ import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
 import com.nuvio.app.features.livetv.sports.selectSportsRefreshLeagues
+import com.nuvio.app.features.livetv.sports.mergeSportsRefreshEvents
 import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
 import com.nuvio.app.features.livetv.sports.LiveTvSportsStandingsParse
 import com.nuvio.app.features.livetv.sports.SportsEvent
@@ -337,25 +338,20 @@ object LiveTvSportsRepository : SportsPageSource {
                 }
             }
             val nowMillis = now.toEpochMilliseconds()
-            val events = results
-                .flatMap { it.getOrNull().orEmpty() }
-                .distinctBy { it.id }
-                .sortedBy { it.startMs }
+            val events = mergeSportsRefreshEvents(_uiState.value.detailedEvents, leagues.map { it.id }, results)
             val allFailed = results.isNotEmpty() && results.all { it.isFailure }
             val failures = results.mapIndexedNotNull { index, result ->
                 result.exceptionOrNull()?.let { "${leagues[index].name}: ${it.message ?: it::class.simpleName}" }
             }
-            val emptyReason = when {
-                events.isNotEmpty() -> null
-                failures.isNotEmpty() -> failures.take(3).joinToString("\n")
-                else -> null
-            }
+            val refreshProblem = if (failures.isNotEmpty()) {
+                "Some competition feeds could not refresh; saved results may be outdated.\n" + failures.take(3).joinToString("\n")
+            } else null
             _uiState.value = LiveTvSportsUiState(
                 isLoading = false,
                 hasLoaded = true,
-                errorMessage = emptyReason ?: if (allFailed) results.first().exceptionOrNull()?.message ?: "Network error" else null,
-                events = if (allFailed) _uiState.value.events else events.mapNotNull { it.toLegacyEvent() }.sortedWith(liveTvSportsEventOrder),
-                detailedEvents = if (allFailed) _uiState.value.detailedEvents else events,
+                errorMessage = refreshProblem ?: if (allFailed) results.first().exceptionOrNull()?.message ?: "Network error" else null,
+                events = events.mapNotNull { it.toLegacyEvent() }.sortedWith(liveTvSportsEventOrder),
+                detailedEvents = events,
                 updatedAtMillis = nowMillis,
             )
         }

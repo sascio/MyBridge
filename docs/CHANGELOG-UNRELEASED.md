@@ -32,6 +32,7 @@ release for these entries.
 - Add Sports settings for event scores, channel filtering and match ordering; remove
   notification copy for a reminder function that is not yet available. Refresh all followed
   competitions even beyond the default suggestion limit, with bounded request concurrency.
+  Keep prior results for individual failed feeds and indicate when they may be stale.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
 - Add a dispatch-only Android emulator fixture for playlist import, channel browsing,
