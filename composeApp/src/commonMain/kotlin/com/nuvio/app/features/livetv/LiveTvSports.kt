@@ -672,7 +672,7 @@ private fun LiveTvSportsEventCard(
     onOpen: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
-    val lead = matches.firstOrNull()?.channel ?: matches.firstOrNull()?.channel
+    val lead = matches.firstOrNull()?.channel
     Surface(
         modifier = Modifier
             .fillMaxWidth()

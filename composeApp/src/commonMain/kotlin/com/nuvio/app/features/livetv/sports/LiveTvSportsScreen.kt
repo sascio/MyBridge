@@ -848,7 +848,7 @@ private val SPORTS_MONTHS = listOf(
 private fun dayLabel(now: Long, offset: Int): String {
     val date = Instant.fromEpochMilliseconds(now + offset * 86_400_000L)
         .toLocalDateTime(TimeZone.currentSystemDefault()).date
-    return "${SPORTS_MONTHS[date.month.ordinal]} ${date.dayOfMonth}"
+    return "${SPORTS_MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}"
 }
 
 private const val CHIP_SPORT = "sport:"
