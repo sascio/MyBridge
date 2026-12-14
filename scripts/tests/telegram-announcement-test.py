@@ -1644,6 +1644,8 @@ class CiVerificationWorkflowTests(unittest.TestCase):
         self.assertEqual(len(issue_updates), 2)
         for step in uploads + issue_updates:
             self.assertIn("env.CI_VERIFICATION_ONLY != 'true'", step["if"])
+        close_issues = next(step for step in issue_updates if step["name"] == "Close resolved CI-failure issues")
+        self.assertIn("github.ref == 'refs/heads/main'", close_issues["if"])
         for job in (jobs["build"], jobs["tracking-config-check"]):
             setup = next(step for step in job["steps"] if "gradle/actions/setup-gradle@" in step.get("uses", ""))
             self.assertIn("env.CI_VERIFICATION_ONLY == 'true'", setup["with"]["cache-disabled"])

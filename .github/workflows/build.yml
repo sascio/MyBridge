@@ -512,7 +512,7 @@ jobs:
           [ "$found" = 1 ] || echo "::error::No gradle-build.log found; compile errors unavailable."
 
       - name: Close resolved CI-failure issues
-        if: ${{ success() && (env.CI_VERIFICATION_ONLY != 'true') }}
+        if: ${{ success() && github.ref == 'refs/heads/main' && (env.CI_VERIFICATION_ONLY != 'true') }}
         uses: actions/github-script@v8
         with:
           script: |
