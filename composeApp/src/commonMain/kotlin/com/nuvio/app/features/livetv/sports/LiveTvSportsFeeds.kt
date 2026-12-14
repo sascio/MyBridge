@@ -133,6 +133,27 @@ object LiveTvSportsFeeds {
      * A team's schedule, where each game sits under its own competition when the feed says which
      * one — a Champions League game inside Arsenal's Premier League schedule.
      */
+    /**
+     * A three-letter abbreviation for a club, ported from the reference `clubAbbr`.
+     *
+     * TheSportsDB's extra leagues give a club's full name and no abbreviation, and a card needs
+     * three letters for the scoreline. The stop words are dropped first because "AFC", "Town",
+     * "City" and "United" are shared by dozens of clubs: initials taken from "Manchester City"
+     * give MC, and Microsoft's "MCI" is what the name's own letters already spell. Anything
+     * shorter than three letters is padded from the first word so the column stays aligned.
+     */
+    fun clubAbbr(name: String): String {
+        val stop = setOf("fc", "afc", "town", "city", "united", "the", "and", "&")
+        val words = name.split(' ', '-').filter { it.isNotBlank() && it.lowercase() !in stop }
+        return when {
+            words.isEmpty() -> name.take(3).uppercase()
+            words.size == 1 -> words[0].take(3).uppercase()
+            else -> words.take(3).joinToString("") { it.take(1) }
+                .uppercase()
+                .padEnd(3, words[0].getOrElse(1) { 'X' }.uppercaseChar())
+        }
+    }
+
     fun parseSchedule(league: League, raw: String): List<SportsEvent> {
         val events = Feeds.arr(Feeds.root(raw), "events") ?: return emptyList()
         val prefix = league.espnPath?.substringBefore('/') ?: return emptyList()
