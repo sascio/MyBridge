@@ -192,11 +192,13 @@ class LiveTvSportsScoreDelayTest {
     }
 
     @Test
-    fun `a game with no score shows no plays`() {
-        // Nothing has been scored, so no scoring play has been reached.
+    fun `a game with no score yet shows every play it is given`() {
+        // Deliberately not filtered: with no score to compare against, withholding the plays
+        // would hide the game's whole history because the feed omitted one field. A play that
+        // does carry scores is still compared, so nothing is shown ahead of the delay point.
         val event = game(home = null, away = null)
         assertNotNull(event.home)
-        assertTrue(LiveTvSportsScoreDelay.playsUpTo(listOf(play("0", "1")), event).isEmpty())
+        assertEquals(1, LiveTvSportsScoreDelay.playsUpTo(listOf(play("0", "1")), event).size)
     }
 
     @Test

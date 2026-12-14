@@ -236,7 +236,8 @@ class LiveTvSportsRowsTest {
         )
         val page = LiveTvSportsRows.build(games, follows(leagues = setOf("soccer/eng.1")), now) { false }
         val row = page.rows.first { it.key == "l:soccer/eng.1" }
-        assertEquals(listOf("recent", "live", "next"), row.events.map { it.id }.sorted())
+        // Compared sorted, so the expected list has to be in sorted order too: live < next < recent.
+        assertEquals(listOf("live", "next", "recent"), row.events.map { it.id }.sorted())
         assertTrue(row.events.none { it.id == "old" })
     }
 

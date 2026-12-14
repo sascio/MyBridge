@@ -160,8 +160,11 @@ class LiveTvRecordingScheduleModelTest {
     @Test
     fun `a specific set of days is listed Monday first`() {
         assertEquals("Mon, Wed, Fri", RepeatRule.daysLabel(setOf(1, 3, 5)))
-        // Sunday sorts last, not first, because the list is read as a working week.
-        assertEquals("Sat, Sun", RepeatRule.daysLabel(setOf(7, 6)))
+        // Saturday and Sunday together are the named weekend, not a list of two days.
+        assertEquals("Weekends", RepeatRule.daysLabel(setOf(7, 6)))
+        // A Sunday with one other day is a list, and Sunday sorts last.
+        assertEquals("Mon, Sun", RepeatRule.daysLabel(setOf(7, 1)))
+        assertEquals("Tue, Sun", RepeatRule.daysLabel(setOf(7, 2)))
     }
 
     // ---- storage round trip ----

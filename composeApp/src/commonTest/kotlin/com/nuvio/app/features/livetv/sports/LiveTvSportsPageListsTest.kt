@@ -130,7 +130,7 @@ class LiveTvSportsPageListsTest {
     fun `a long event under way is on today and the days ahead, but not before today`() {
         val now = base + 12 * HOUR
         // Started yesterday, still running.
-        val running = event("r", "tennis/wimbledon", base - DAY, GameState.LIVE, hasTime = false, endMs = base + 2 * DAY)
+        val running = event("r", "tennis/atp", base - DAY, GameState.LIVE, hasTime = false, endMs = base + 2 * DAY)
 
         val today = build(listOf(running), now).dayEvents.map { it.id }
         assertTrue("r" in today)
