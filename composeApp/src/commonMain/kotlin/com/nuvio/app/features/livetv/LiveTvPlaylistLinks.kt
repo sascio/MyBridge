@@ -202,7 +202,10 @@ internal object LiveTvPlaylistLinks {
                     val high = value.getOrNull(index + 1)?.digitToIntOrNull(16)
                     val low = value.getOrNull(index + 2)?.digitToIntOrNull(16)
                     if (high != null && low != null) {
-                        out.append(((high shl 4) or low).toByte().decodeToString())
+                        // One escape is one byte, and this builds a char from it - the same
+                        // thing percentDecode in m3u/M3uDrm does, and enough here because the
+                        // values being decoded are usernames and passwords from a playlist URL.
+                        out.append(((high shl 4) or low).toChar())
                         index += 3
                     } else {
                         out.append(char)

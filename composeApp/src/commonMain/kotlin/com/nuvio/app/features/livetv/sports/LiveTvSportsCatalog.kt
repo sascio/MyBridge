@@ -406,6 +406,7 @@ val leagues: List<League> = listOf(
             regions = setOf("UK", "IE", "OTHER"), guideOnly = true, fixtureSlug = "cycling", kind = LeagueKind.EVENT, color = 0xFFF2C200)
     )
 
+
     /** Every league by id, for the lookups below. */
     private val byId: Map<String, League> = leagues.associateBy { it.id }
 
@@ -636,3 +637,36 @@ val leagues: List<League> = listOf(
 
     private val spaces = Regex(" +")
 }
+
+/**
+ * A rugby union league from TheSportsDB.
+ *
+ * Ported from the reference's own `rug` helper, which every union league in the catalogue was
+ * written with. Dropping it would have left thirteen leagues referring to a function that does
+ * not exist, which is exactly what the compiler caught.
+ *
+ * Rugby union's minutes (110) and default colour are the reference's; the caller overrides the
+ * colour when it has a better one.
+ */
+private fun rug(
+    id: String,
+    name: String,
+    short: String,
+    words: List<String>,
+    regions: Set<String> = emptySet(),
+    color: Long = 0xFF1B4332,
+    women: Boolean = false,
+    national: Boolean = false,
+): League = League(
+    id = "rugby/$id",
+    sport = Sport.RUGBY,
+    name = name,
+    short = short,
+    espnPath = "rugby/$id",
+    guideWords = words,
+    regions = regions,
+    minutes = 110,
+    color = color,
+    women = women,
+    national = national,
+)
