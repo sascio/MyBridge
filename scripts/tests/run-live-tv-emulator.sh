@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# The emulator action runs each input line in a separate shell. Keep status and
+# evidence collection in this single script so a failure is never masked.
+set -uo pipefail
+log_file="${RUNNER_TEMP:-/tmp}/live-tv-fixture-gradle.log"
+./gradlew :androidApp:connectedFullDebugAndroidTest \
+    -Pnuvio.android.distribution=full \
+    -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LiveTvFixturePlaybackTest \
+    --stacktrace 2>&1 | tee "$log_file"
+status=${PIPESTATUS[0]}
+mkdir -p emulator-evidence
+adb pull /sdcard/Android/data/com.streambridge.app/files/livetv-fixture-tests/. emulator-evidence/ || true
+if (( status != 0 )); then
+    # Expose actionable compiler/build failures without dumping arbitrary logs or
+    # playlist URLs into check annotations. Full logs stay in Actions.
+    python3 - "$log_file" <<'PY'
+import re
+import sys
+from pathlib import Path
+lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+patterns = (r"^e: (file:|/)", r"^Execution failed for task ", r"^\* What went wrong:",
+            r"^> Task .* FAILED$", r"^BUILD FAILED")
+selected = [line[:700] for line in lines if any(re.search(pattern, line) for pattern in patterns)]
+for line in selected[:20]:
+    escaped = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title=Live TV fixture::{escaped}")
+if not selected:
+    print("::error title=Live TV fixture::Gradle fixture failed without a recognized compiler diagnostic; inspect the Actions log or test report.")
+PY
+fi
+exit "$status"

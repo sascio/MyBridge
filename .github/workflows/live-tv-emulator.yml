@@ -63,13 +63,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew :androidApp:connectedFullDebugAndroidTest -Pnuvio.android.distribution=full -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LiveTvFixturePlaybackTest --stacktrace
-            status=$?
-            mkdir -p emulator-evidence
-            adb pull /sdcard/Android/data/com.streambridge.app/files/livetv-fixture-tests/. emulator-evidence/ || true
-            exit "$status"
+          script: bash scripts/tests/run-live-tv-emulator.sh
       - name: Save fixture screenshots and test report
         if: always() && inputs.upload_evidence == true
         uses: actions/upload-artifact@v7
