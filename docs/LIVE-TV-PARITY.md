@@ -24,12 +24,12 @@ project scope forbids.
 ## Status
 
 - **present** — StreamBridge already had it; verified in source.
-- **ported** — was missing and architecture-compatible; implemented here.
+- **ported** — source implementation exists; this label is not device or parity verification.
 - **inapplicable** — depends on an Android TV / platform facility StreamBridge
   does not have on iOS, or duplicates functionality StreamBridge already
   provides differently.
-- **blocked** — compatible in principle, but the work is disproportionate to this
-  pass and is recorded rather than silently dropped.
+- **partial** — source integration exists but functionality or parity is incomplete.
+- **blocked** — compatible in principle, but not implemented in this pass.
 
 ## Matrix
 
@@ -72,7 +72,7 @@ project scope forbids.
 | Channel logos | present | `logoUrl` |
 | Sports events | present | `LiveTvSports` (leagues, competitors) |
 | **Sports channel matching engine (guide, channel name, network, user picks)** | **ported** | `LiveTvSportsMatcher` — the reference `SportsMatcher`'s four steps and scores: guide show 100, channel name 95, ESPN network 62/52, the network's own pick 75, the viewer's pick 200 / team 150 / competition 140, blocked channels left out. Ranking by picks, preferred groups, region, confidence, quality. Reads the guide through `LiveTvSportsGuideScan`; a half-hour's finds are kept between searches. 25 cases in `LiveTvSportsMatcherTest` |
-| **Sports screen (hub, game page, My Teams, tables, league networks, picker)** | blocked | The matching engine now exists, but there is no screen that calls it: the reference's `SportsScreen` is a TV-focused 2,000-line hub with a video window, focus handling and paging. StreamBridge's Sports section is a list in `LiveTvScreen` with a filter row. Building the hub on top of the engine is the next Sports step and is not done in this pass |
+| **Sports screen (hub, game page, My Teams, tables, league networks, picker)** | partial | A Compose destination connects the matcher, event pages, standings, follow picker and matched-channel playback. Parity and actual rendering/playback are not verified; feeds, settings, reminders, localization and other reference behaviors remain incomplete. |
 | VOD / on-demand catalogue | present | `LiveTvOnDemand` |
 | Home-screen Live TV rows | present | `MainAppContent` Live TV tab |
 | Per-channel logo library / poster resolution | blocked | Requires a downloadable logo corpus and a resolver service; out of proportion here |
@@ -103,7 +103,7 @@ project scope forbids.
 | Parental controls / PIN for channel groups | ported | `features/livetv/LiveTvParental.kt` — PIN locks named groups and optionally adult-looking ones, enforced at the single place a channel can start, session-scoped unlock, managed in Live TV settings (11 tests) |
 | Crash reporting / report server | inapplicable | StreamBridge has Sentry-based reporting |
 | Add-from-phone / restore servers | inapplicable | TV-only companion device pairing |
-| Profile handling inside Live TV | inapplicable | StreamBridge handles profiles globally |
+| Profile handling inside Live TV | partial | Some settings use profile-scoped storage. Parental settings and session unlocks are reset on profile selection, but the main Live TV and recordings repositories still need profile-switch isolation and device verification. |
 | Sync of settings between devices | blocked | Would need a StreamBridge-side sync design, not a port |
 | Channel thumbnails pipeline | blocked | Depends on the logo corpus above |
 
@@ -158,11 +158,9 @@ the changelog.
 
 ## Remaining limitations
 
-The four large gaps this document used to record as blocked — multiview,
-recording, reminders and parental controls — are now implemented behind the
-module's existing common interfaces and work on Android and iOS. Each is described
-under its own heading, and each carries the limitation that is genuine rather than
-the one that was merely inconvenient to write down:
+Multiview, recording, reminders and parental controls have source implementations
+behind common interfaces. They have not been demonstrated end-to-end on Android or
+iOS, and their parity remains incomplete. Known design limitations include:
 
 - **Multiview** is bounded by how many streams a device can decode, not by
   platform. A host that cannot sustain four tiles fails individual tiles rather
@@ -187,9 +185,10 @@ reporting server, add-from-phone pairing, and cross-device settings sync.
 The Sports tab now routes to a dedicated Compose hub with event pages, following,
 standings and matched-channel playback with parental checks. It uses the full feed
 models rather than reconstructing team IDs. This is an initial integration, **not
-full Sports parity**: feeds beyond the current ESPN subset, multiview integration,
-reminders, complete follow/settings controls, localization and device verification
-remain to be completed. The local pure-Kotlin harness does not compile this UI.
+full Sports parity**: feeds beyond the current ESPN subset, reminders, complete
+follow/settings controls, localization and device verification remain to be completed.
+Multiview controls are connected in source, but playback and parental behavior need
+device verification. The local pure-Kotlin harness does not compile this UI.
 
 Playlist address completion and a player-agent retry for HTTP 403/406 have been
 added, with tests. Access to a particular provider and end-to-end playback still
