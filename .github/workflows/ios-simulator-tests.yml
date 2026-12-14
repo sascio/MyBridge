@@ -39,7 +39,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A newer commit must not cancel diagnostics for the previous source revision.
+  group: ios-simulator-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
