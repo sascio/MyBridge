@@ -362,6 +362,32 @@ comes back whole, an unknown record kind is ignored) and the filter suite is now
 compiled by `scripts/kotlin-test.sh`, which had been running only the sports
 tests — 62 filter cases existed and passed only in CI.
 
+## Live TV Sports — the matching engine
+
+The sports helpers ported over the last weeks were never called: nothing in the app matched a
+game to a channel, so the Sports section could list a scoreboard and nothing else. The engine
+that does the matching now exists, as `LiveTvSportsMatcher`, ported from the reference
+`SportsMatcher` with the same four steps and the same scores:
+
+- **the guide** — a show around kick-off naming both teams (score 100), the description too, a
+  replay or a show far from kick-off excluded;
+- **the channel's own name** — "NFL 03: Bears @ Lions" (95), never a playlist separator row;
+- **the network ESPN lists** — with a sports show on at that time (62 national, 52 local), never
+  FOX News for FOX, and the viewer's own channel for a network (75);
+- **the viewer's own picks** — this game (200), its team (150), its competition (140), and a
+  channel they said is wrong is left out.
+
+Ranking follows the reference: the viewer's picks first, then their preferred groups and their
+own region, then how sure the match is, the picture quality, and the score. Four-channel copies
+(FHD/HD/SD) are grouped. A game the viewer has linked skips the guide search, as the reference
+does, because the link decides the channel. The guide is read through the existing
+`LiveTvSportsGuideScan` and `LiveTvSportsTerms`; a half-hour's finds are kept between searches
+and reused while the guide and that half-hour's games are unchanged.
+
+Tests: 26 cases in `LiveTvSportsMatcherTest`, covering each of the four steps, the exclusions
+(a replay, a distant show, a separator row, FOX News for FOX, a blocked channel) and the
+ranking. `scripts/kotlin-test.sh` is 661 tests, 0 failed.
+
 ## Not done
 
 - No version bump, no tag beyond the existing convention, no published artifact,

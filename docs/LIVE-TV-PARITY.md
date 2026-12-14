@@ -71,6 +71,8 @@ project scope forbids.
 | Last-watched channel restore | present | `loadLastWatchedChannelId` |
 | Channel logos | present | `logoUrl` |
 | Sports events | present | `LiveTvSports` (leagues, competitors) |
+| **Sports channel matching engine (guide, channel name, network, user picks)** | **ported** | `LiveTvSportsMatcher` — the reference `SportsMatcher`'s four steps and scores: guide show 100, channel name 95, ESPN network 62/52, the network's own pick 75, the viewer's pick 200 / team 150 / competition 140, blocked channels left out. Ranking by picks, preferred groups, region, confidence, quality. Reads the guide through `LiveTvSportsGuideScan`; a half-hour's finds are kept between searches. 25 cases in `LiveTvSportsMatcherTest` |
+| **Sports screen (hub, game page, My Teams, tables, league networks, picker)** | blocked | The matching engine now exists, but there is no screen that calls it: the reference's `SportsScreen` is a TV-focused 2,000-line hub with a video window, focus handling and paging. StreamBridge's Sports section is a list in `LiveTvScreen` with a filter row. Building the hub on top of the engine is the next Sports step and is not done in this pass |
 | VOD / on-demand catalogue | present | `LiveTvOnDemand` |
 | Home-screen Live TV rows | present | `MainAppContent` Live TV tab |
 | Per-channel logo library / poster resolution | blocked | Requires a downloadable logo corpus and a resolver service; out of proportion here |
