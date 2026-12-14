@@ -286,6 +286,59 @@ object LiveTvSportsFeedsEvents {
         return "$hour12:${minute.toString().padStart(2, '0')} $suffix"
     }
 
+    /**
+     * sporting-events.org fixtures for a guide-only sport (darts, snooker, a boxing card), ported
+     * from the reference `parseFixtures`.
+     *
+     * The dataset gives a date and, for some events, a time; the rest carry only a date because
+     * the venue has not decided one. A date-only fixture is midnight local on that day and is
+     * marked as having no time, which is what the page needs to show it under the day rather than
+     * at a clock time it does not have. Its card then says "Starts today" instead of a time.
+     */
+    fun parseFixtures(league: League, raw: String): List<SportsEvent> {
+        val root = Feeds.root(raw) ?: return emptyList()
+        val arr = Feeds.arr(root, "events") ?: return emptyList()
+        val out = ArrayList<SportsEvent>()
+        for (index in 0 until arr.size) {
+            val event = Feeds.objAt(arr, index) ?: continue
+            val date = Feeds.str(event, "date_utc") ?: continue
+            val time = Feeds.str(event, "time_utc")
+            val name = Feeds.str(event, "fixture") ?: continue
+            val start: Long = if (time != null) {
+                LiveTvSportsTime.parseIso(date + "T" + time.take(5) + "Z") ?: continue
+            } else {
+                // A date only: that day on the viewer's own calendar.
+                val parts = date.split('-').mapNotNull { it.toIntOrNull() }
+                if (parts.size != 3) continue
+                val days = LiveTvSportsTime.daysFromCivil(parts[0], parts[1], parts[2])
+                days * 86_400_000L - liveTvUtcOffsetMillis(days * 86_400_000L)
+            }
+            val home = Feeds.str(event, "home_team")
+            val awayTeam = Feeds.str(event, "away_team")
+            out += SportsEvent(
+                id = "fx:${league.id}:${Feeds.str(event, "match") ?: index.toString()}:$date",
+                leagueId = league.id,
+                startMs = start,
+                hasTime = time != null,
+                state = if (Feeds.str(event, "status")?.contains("finish", ignoreCase = true) == true) {
+                    GameState.POST
+                } else {
+                    GameState.PRE
+                },
+                title = if (home != null && awayTeam != null) "$home v $awayTeam" else name,
+                subtitle = listOfNotNull(Feeds.str(event, "city"), Feeds.str(event, "country"))
+                    .joinToString(", ").ifBlank { null },
+                status = null,
+                away = null,
+                home = null,
+                broadcasts = listOfNotNull(Feeds.str(event, "broadcast")),
+                source = EventSource.FIXTURES,
+                note = if (time == null) "Starts today" else null,
+            )
+        }
+        return out
+    }
+
     /** The full weekday name ("Sunday") for a day count. */
     internal fun fullWeekdayOf(epochMs: Long): String {
         val full = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

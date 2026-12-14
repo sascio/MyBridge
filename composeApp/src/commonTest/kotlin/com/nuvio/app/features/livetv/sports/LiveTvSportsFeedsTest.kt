@@ -16,10 +16,10 @@ import kotlin.test.assertTrue
  */
 class LiveTvSportsFeedsTest {
 
-    private val football = LiveTvSportsCatalog.league("football/nfl")
-    private val soccer = LiveTvSportsCatalog.league("soccer/eng.1")
-    private val tennis = LiveTvSportsCatalog.league("tennis/atp")
-    private val racing = LiveTvSportsCatalog.league("racing/f1")
+    private val football = LiveTvSportsCatalog.league("football/nfl")!!
+    private val soccer = LiveTvSportsCatalog.league("soccer/eng.1")!!
+    private val tennis = LiveTvSportsCatalog.league("tennis/atp")!!
+    private val racing = LiveTvSportsCatalog.league("racing/f1")!!
 
     // ---- accessor tolerance ----
 
@@ -292,7 +292,7 @@ class LiveTvSportsFeedsTest {
     @Test
     fun `baseball progress counts innings and a half inning`() {
         val progress = LiveTvSportsFeeds.progressOf(
-            LiveTvSportsCatalog.league("baseball/mlb"), period = 5, clockSec = 0.0, displayClock = null,
+            LiveTvSportsCatalog.league("baseball/mlb")!!, period = 5, clockSec = 0.0, displayClock = null,
         )
         assertEquals((5 - 0.5f) / 9f, progress)
     }
