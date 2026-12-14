@@ -626,6 +626,77 @@ object LiveTvSportsCatalog {
         return text.replace(smallRun) { match -> " " + plainOf(match.value) + " " }
     }
 
+    private val ALIASES: Map<String, List<String>> = mapOf(
+        "manchester united" to listOf("man utd", "man united", "man u"),
+        "manchester city" to listOf("man city"),
+        "tottenham hotspur" to listOf("tottenham", "spurs"),
+        "wolverhampton wanderers" to listOf("wolves", "wolverhampton"),
+        "brighton and hove albion" to listOf("brighton"),
+        "west ham united" to listOf("west ham"),
+        "newcastle united" to listOf("newcastle"),
+        "nottingham forest" to listOf("nottm forest", "nottingham f"),
+        "leicester city" to listOf("leicester"),
+        "leeds united" to listOf("leeds"),
+        "sheffield united" to listOf("sheff utd", "sheffield utd"),
+        "sheffield wednesday" to listOf("sheff wed", "sheffield wed"),
+        "queens park rangers" to listOf("qpr"),
+        "west bromwich albion" to listOf("west brom", "wba"),
+        "afc bournemouth" to listOf("bournemouth"),
+        "ipswich town" to listOf("ipswich"),
+        "luton town" to listOf("luton"),
+        "aston villa" to listOf("villa"),
+        "crystal palace" to listOf("palace"),
+        "paris saint germain" to listOf("psg", "paris sg", "paris st germain"),
+        "internazionale" to listOf("inter milan", "internazionale milano"),
+        "bayern munich" to listOf("bayern", "fc bayern", "bayern munchen"),
+        "borussia dortmund" to listOf("dortmund", "bvb"),
+        "bayer leverkusen" to listOf("leverkusen"),
+        "atletico madrid" to listOf("atletico", "atleti"),
+        "barcelona" to listOf("barca", "fc barcelona"),
+        "celtic" to listOf("celtic fc"),
+        "rangers" to listOf("rangers fc"),
+        "inter miami cf" to listOf("inter miami"),
+        "la galaxy" to listOf("galaxy"),
+        "los angeles fc" to listOf("lafc"),
+        "new york red bulls" to listOf("red bulls", "ny red bulls"),
+        "new york city fc" to listOf("nycfc", "nyc fc"),
+    )
+
+    /** "FC", "AFC" and similar on the end or start of names: guides often leave them off. */
+    private val CLUB_BITS = Regex("""^(fc|afc|cf|sc|ac|ss|ssc|as|rc|cd|ca|sv|vfb|vfl|tsg|1 fc) | (fc|afc|cf|sc)$""")
+
+    /**
+     * How a guide might name [team]: strong names (enough on their own, with the other team) and
+     * weak ones (a city: Detroit plays four sports). College teams go by their school.
+     *
+     * A club's "FC"/"AFC" is dropped from its strong names because guides often leave it off; a
+     * college team goes by its school first, since "Michigan" is what a listing says, not
+     * "Michigan Wolverines".
+     */
+    fun teamNames(team: TeamInfo, league: League): Pair<List<String>, List<String>> {
+        val strong = LinkedHashSet<String>()
+        val weak = LinkedHashSet<String>()
+        fun n(s: String?): String? = s?.let { norm(it).trim() }?.takeIf { it.length >= 3 }
+        val full = n(team.fullName)
+        full?.let { strong += it; strong += it.replace(CLUB_BITS, "").trim() }
+        val nick = n(team.name)
+        val loc = n(team.location)
+        if (league.schoolNames) {
+            loc?.let { strong += it }
+            nick?.let { if (loc == null || nick != loc) weak += it }
+        } else if (league.sport == Sport.FOOTBALL) {
+            nick?.let { strong += it; strong += it.replace(CLUB_BITS, "").trim() }
+            loc?.let { if (loc != nick) weak += it }
+        } else {
+            nick?.let { if (it != loc) strong += it }
+            loc?.let { weak += it }
+        }
+        listOfNotNull(full, nick).forEach { k -> ALIASES[k]?.let { strong += it } }
+        strong.removeAll { it.length < 3 }
+        weak.removeAll(strong)
+        return strong.toList() to weak.toList()
+    }
+
     fun norm(text: String): String {
         if (text.all { it.code < 128 }) return asciiNorm(text)
         // The raised letters go first, so a show listed as "Collision ᴸᴵⱽᴱ" is still found by
@@ -747,6 +818,65 @@ object LiveTvSportsCatalog {
      * [normText] must already be normalised by [norm], which pads it with spaces; the search is
      * then a literal `indexOf` with space boundaries, without allocating a padded term per lookup.
      */
+    /**
+     * A show's name without the date some schedules put in it: "NXT - October 20th 2026" -> "NXT",
+     * "Raw: 20/10/2026" -> "Raw", "SmackDown (Oct 24, 2026)" -> "SmackDown". The card shows the
+     * date anyway. A name that is only a date is left as it is.
+     */
+    fun withoutAirDate(title: String): String {
+        val month = """(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"""
+        val day = """\d{1,2}(?:st|nd|rd|th)?"""
+        val date = listOf(
+            """$month\s+$day,?\s+\d{4}""",
+            """$day\s+$month,?\s+\d{4}""",
+            """\d{4}-\d{2}-\d{2}""",
+            """\d{1,2}[/.]\d{1,2}[/.]\d{2,4}""",
+        ).joinToString("|")
+        val trailing = Regex("""\s*(?:[\-–—:|,]\s*)?\(?(?:$date)\)?\s*$""", RegexOption.IGNORE_CASE)
+        val out = title.replace(trailing, "").trim().trimEnd('-', '–', '—', ':', '|', ',').trim()
+        return out.ifBlank { title }
+    }
+
+    /**
+     * A wrestling show's headline: without the promotion in front (its logo is beside it) and
+     * without the episode number. A special episode's own name wins: "Collision #168 Fright Night
+     * Collision" -> "Fright Night Collision", "RAW #1743" -> "RAW".
+     */
+    fun wrestlingHeadline(title: String): String {
+        val t = withoutAirDate(title)
+            .replace(Regex("""(?i)^\s*(wwe|aew|tna|njpw)\s*[:\-–]?\s*"""), "")
+            .trim()
+        val m = Regex("""^(.*?)\s*#\s*\d+\s*(.*)$""").find(t)
+        val out = if (m != null) m.groupValues[2].trim().ifBlank { m.groupValues[1].trim() } else t
+        return out.ifBlank { title }
+    }
+
+    private val FIGHT_NOISE = setOf(
+        "boxing", "fight", "fights", "night", "card", "main", "event", "live", "title", "world", "championship",
+        "undercard", "prelims", "preliminary", "presents", "from", "replay", "full", "saturday", "friday", "sunday",
+        "season", "riyadh", "zuffa", "showdown", "heavyweight", "middleweight", "welterweight", "lightweight",
+        "featherweight", "bantamweight", "flyweight", "cruiserweight", "rematch", "undisputed", "unified", "bout",
+    )
+
+    /**
+     * A fight's two sides ("Canelo Alvarez vs Christian Mbilli" -> the two fighters' names), or null
+     * when the title is not a two-sided fight.
+     *
+     * Event channels are named after the fighters and rarely say "Boxing", so naming both is enough
+     * to recognise the show. Words shorter than four letters and the fight vocabulary around them
+     * ("main card", "title") are dropped, or every card would match every other.
+     */
+    fun fightSides(title: String): Pair<List<String>, List<String>>? {
+        val parts = norm(title).trim().split(" vs ", " v ", " versus ")
+        if (parts.size != 2) return null
+        fun words(part: String) = part.trim().split(' ')
+            .filter { w -> w.length >= 4 && w.any { it.isLetter() } && w !in FIGHT_NOISE }
+            .distinct()
+        val a = words(parts[0])
+        val b = words(parts[1])
+        return if (a.isEmpty() || b.isEmpty()) null else a to b
+    }
+
     fun hasWord(normText: String, term: String): Boolean {
         if (term.isBlank()) return false
         var at = normText.indexOf(term)
