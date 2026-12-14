@@ -57,7 +57,14 @@ project scope forbids.
 | Channel listing and grid/list modes | present | `LiveTvScreen` (grid min cell width) |
 | Groups / categories | present | `group`, group filters |
 | Search | present | `searchQuery` in `LiveTvScreen` |
-| Sorting and filtering panel | present | `LiveTvFilterPanelRow` |
+| Sorting and filtering panel | present | `LiveTvChannelControls` with `LiveTvPanelFilterChip` |
+| **Hide a channel or a group** | **ported** | Channel sheet menu → hide channel / group; listed in settings with per-entry Show and Show all. Applies to the grid and the guide through `LiveTvVisibilityRules` (5 tests in `LiveTvFilterWiringTest`) |
+| **Channel rename, number, group rename, chosen logo** | **ported** | Channel sheet menu, stored per profile via `ChannelDisplayOverridesCodec` (11 tests). Applied in `applyChannelDisplayOverrides` |
+| **Channel list order (playlist / number / name)** | **ported** | `LiveTvChannelSort`; set in Live TV settings → CHANNEL LIST |
+| **Group tag filter ("US", "4K", …)** | **ported** | `LiveTvGroupTags.scan` + a switch per tag in Live TV settings; a tag is a whole segment or word, never a substring |
+| **Provider decoration removal (`nameCleaning`)** | **ported** | `ChannelNameCleaning`; storage and model wired, edited in settings |
+| **EPG guide: group column, group picker, programme info** | blocked | The reference's TV guide is a 5,300-line screen built for a remote; StreamBridge's guide is a compact list with a per-channel sheet. The behaviour it provides (now/next, programme info, archive, reminders, recording) is present |
+| **Logo side panel / logo sources** | blocked | Depends on the logo corpus above; a viewer-picked logo URL is honoured (`channelLogos`) |
 | Favorites | present | `favoriteChannelIds` |
 | Recently watched | present | `recentChannelIds` |
 | Last-watched channel restore | present | `loadLastWatchedChannelId` |

@@ -87,6 +87,10 @@ import nuvio.composeapp.generated.resources.live_tv_settings_hidden_channels_tit
 import nuvio.composeapp.generated.resources.live_tv_settings_hidden_description
 import nuvio.composeapp.generated.resources.live_tv_settings_hidden_empty
 import nuvio.composeapp.generated.resources.live_tv_settings_hidden_groups_title
+import nuvio.composeapp.generated.resources.live_tv_settings_name_cleaning_description
+import nuvio.composeapp.generated.resources.live_tv_settings_name_cleaning_groups
+import nuvio.composeapp.generated.resources.live_tv_settings_name_cleaning_label
+import nuvio.composeapp.generated.resources.live_tv_settings_name_cleaning_title
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_description
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_title
 import nuvio.composeapp.generated.resources.live_tv_settings_no_playlists
@@ -339,6 +343,50 @@ private fun LiveTvListSettingsRow(
             }
         }
 
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        Text(
+            text = stringResource(Res.string.live_tv_settings_name_cleaning_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = stringResource(Res.string.live_tv_settings_name_cleaning_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // The field is held locally and saved on each change: a viewer typing "HD, RAW"
+        // should not have to find a Save button, and the list already redraws as they type.
+        var removals by remember(uiState.nameCleaning.removals) {
+            mutableStateOf(uiState.nameCleaning.removals)
+        }
+        OutlinedTextField(
+            value = removals,
+            onValueChange = { typed ->
+                removals = typed
+                LiveTvRepository.setNameCleaning(uiState.nameCleaning.copy(removals = typed))
+            },
+            label = { Text(stringResource(Res.string.live_tv_settings_name_cleaning_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(Res.string.live_tv_settings_name_cleaning_groups),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = uiState.nameCleaning.cleanGroupNames,
+                onCheckedChange = { clean ->
+                    LiveTvRepository.setNameCleaning(uiState.nameCleaning.copy(cleanGroupNames = clean))
+                },
+            )
+        }
+
         if (tags.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             Text(
@@ -368,8 +416,11 @@ private fun LiveTvListSettingsRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    // Compared normalised: the matcher normalises both sides, so a stored
+                    // "us" and a scan label "US" are the same filter and must read as off.
                     Switch(
-                        checked = tag.label !in uiState.hiddenGroupTags,
+                        checked = LiveTvGroupTags.normalize(tag.label) !in
+                            uiState.hiddenGroupTags.map(LiveTvGroupTags::normalize),
                         onCheckedChange = { shown ->
                             LiveTvRepository.setGroupTagHidden(tag.label, hidden = !shown)
                         },

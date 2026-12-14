@@ -1158,6 +1158,10 @@
     <string name="live_tv_settings_group_tags_description">Turn a tag off to hide every group whose name carries it.</string>
     <string name="live_tv_settings_group_tags_clear">Show all tags again</string>
     <string name="live_tv_settings_group_tag_count">%1$s (%2$d)</string>
+    <string name="live_tv_settings_name_cleaning_title">Clean names</string>
+    <string name="live_tv_settings_name_cleaning_description">Words to strip from the edges of channel and group names, separated by commas.</string>
+    <string name="live_tv_settings_name_cleaning_label">Words to remove (for example HD, RAW)</string>
+    <string name="live_tv_settings_name_cleaning_groups">Also clean group names</string>
     <string name="live_tv_settings_section_hidden">Hidden</string>
     <string name="live_tv_settings_hidden_description">Channels and groups you hid from the grid. Show one to bring it back.</string>
     <string name="live_tv_settings_hidden_empty">Nothing is hidden.</string>

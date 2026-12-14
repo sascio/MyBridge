@@ -330,6 +330,38 @@ what remains is recorded in
 [`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md), which is an
 internal engineering document rather than release-note text.
 
+## Live TV — the list belongs to the viewer
+
+The visibility and display rules were written and tested but nothing in the app
+could set any of them, so a viewer who wanted one channel hidden, or one name
+changed, had no way to say so. Each rule now has a place to set it:
+
+- **Hide a channel or a group** from the channel sheet's menu. Settings lists
+  what is hidden, with Show per entry and Show all.
+- **Rename a channel, give it a number, rename its group**, and pick its logo,
+  from the same menu. Stored per profile, one record per kind, so setting a
+  number never rewrites a name and a provider renaming its channel does not lose
+  the viewer's name for it.
+- **Order the list** by playlist, number or name, in settings.
+- **Group tags**: a switch per tag scanned from the loaded channels ("US", "4K"),
+  hiding every group whose name carries it. A tag is a whole segment or word,
+  never a substring, so "AR" matches "AR | Arabic" and not "Arena".
+- **Clean names**: words to strip from the edges of channel and group names.
+
+Two things the previous state hid:
+
+- `LiveTvFilterPanelRow` was dead code that the parity document listed as the
+  sorting/filtering panel; the live screen uses `LiveTvChannelControls` and
+  `LiveTvPanelFilterChip`. The dead composables are gone and the document now
+  names the code that runs.
+- A playlist that failed to load reported only its name. The reason now travels
+  with it, so a link that answered with a web page reads as that.
+
+Tests: 11 codec cases (a rename survives the file, a name containing a separator
+comes back whole, an unknown record kind is ignored) and the filter suite is now
+compiled by `scripts/kotlin-test.sh`, which had been running only the sports
+tests — 62 filter cases existed and passed only in CI.
+
 ## Not done
 
 - No version bump, no tag beyond the existing convention, no published artifact,
