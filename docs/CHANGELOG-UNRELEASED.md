@@ -15,6 +15,8 @@ release for these entries.
   of closing the editor on failure. This adapts NuvioMobile's profile-overwrite fix.
 - Preserve playlist channel numbers in the Live TV disk cache and invalidate older
   cached channel lists so those numbers can be repopulated from the source.
+- Decode UTF-8 percent-encoded playlist request headers correctly while tolerating
+  malformed escapes and legacy single-byte values.
 
 ## Status at merge
 

@@ -251,6 +251,17 @@ class M3uParserTest {
     }
 
     @Test
+    fun headerValuesDecodeUtf8BytesAndPreserveMalformedEscapes() {
+        assertEquals("café 東京", percentDecode("caf%C3%A9+%E6%9D%B1%E4%BA%AC"))
+        assertEquals("é%ZZ", percentDecode("%C3%A9%ZZ"))
+        assertEquals("café", percentDecode("caf%E9"))
+        val parsed = M3uParser.parse(
+            "#EXTM3U\n#EXTINF:-1,One\nhttps://example.test/live|X-Name=caf%C3%A9\n",
+        )
+        assertEquals("café", parsed.channels.single().headers["X-Name"])
+    }
+
+    @Test
     fun headerStringsDecodeAsFormEncoding() {
         // Kodi/TiviMate write header strings form-urlencoded, so '+' is a space. A
         // literal '+' in a User-Agent is far rarer than '+'-for-space, and decoding it

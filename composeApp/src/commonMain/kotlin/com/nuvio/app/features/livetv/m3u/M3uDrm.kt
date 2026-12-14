@@ -36,23 +36,29 @@ internal fun percentDecode(value: String): String {
     val out = StringBuilder(value.length)
     var i = 0
     while (i < value.length) {
-        val c = value[i]
-        if (c == '+') {
-            out.append(' ')
-            i++
-            continue
-        }
-        if (c == '%' && i + 2 < value.length) {
-            val hi = hexDigit(value[i + 1])
-            val lo = hexDigit(value[i + 2])
-            if (hi >= 0 && lo >= 0) {
-                out.append(((hi shl 4) or lo).toChar())
-                i += 3
-                continue
+        when {
+            value[i] == '+' -> {
+                out.append(' ')
+                i++
             }
+            value[i] == '%' && i + 2 < value.length &&
+                hexDigit(value[i + 1]) >= 0 && hexDigit(value[i + 2]) >= 0 -> {
+                // Consecutive escapes represent bytes, not independent Unicode characters.
+                // Decode them together so UTF-8 credentials and referrers survive.
+                val bytes = ArrayList<Byte>()
+                while (i + 2 < value.length && value[i] == '%') {
+                    val hi = hexDigit(value[i + 1])
+                    val lo = hexDigit(value[i + 2])
+                    if (hi < 0 || lo < 0) break
+                    bytes.add(((hi shl 4) or lo).toByte())
+                    i += 3
+                }
+                val decoded = bytes.toByteArray()
+                out.append(runCatching { decoded.decodeToString(throwOnInvalidSequence = true) }
+                    .getOrElse { decoded.map { (it.toInt() and 0xff).toChar() }.joinToString("") })
+            }
+            else -> out.append(value[i++])
         }
-        out.append(c)
-        i++
     }
     return out.toString()
 }
