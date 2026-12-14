@@ -204,6 +204,9 @@ object ProfileRepository {
         LibraryDisplaySettingsRepository.onProfileChanged()
         WatchProgressRepository.onProfileChanged(profileIndex)
         AddonRepository.onProfileChanged(profileIndex)
+        if (profileChanged) {
+            com.nuvio.app.features.livetv.LiveTvRepository.onProfileChanged()
+        }
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.onProfileChanged(profileIndex)
         }

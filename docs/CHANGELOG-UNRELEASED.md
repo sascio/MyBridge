@@ -27,6 +27,8 @@ release for these entries.
   add-on refreshes; distinguish failed catalogues from removed or disabled sources.
 - Preserve configured playlist channels when only one source fails and retain add-on
   rows during playlist refresh; keep distinct entries sharing a stream URL.
+- Cancel and reload Live TV playlist and guide state when switching profiles; recording
+  state isolation is not yet complete.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
 - Add a dispatch-only Android emulator fixture for playlist import, channel browsing,

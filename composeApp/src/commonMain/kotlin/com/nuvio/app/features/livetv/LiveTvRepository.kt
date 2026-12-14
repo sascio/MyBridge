@@ -26,6 +26,8 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +77,30 @@ object LiveTvRepository {
     private val addonChannelSources = MutableStateFlow<List<AddonChannelSource>>(emptyList())
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
+
+    /** Cancel old profile work before exposing the selected profile's playlists and guide. */
+    fun onProfileChanged() {
+        if (!hasLoaded) return
+        val reloadChannels = channelsRequested
+        refreshJob?.cancel()
+        epgJob?.cancel()
+        addonRefreshJob?.cancel()
+        addonObserverJob?.cancel()
+        refreshJob = null
+        epgJob = null
+        addonRefreshJob = null
+        addonObserverJob = null
+        channelsRequested = false
+        channelsSignature = null
+        restoredEpg = null
+        detectedEpgUrls = emptyList()
+        epgGuideCache.clear()
+        addonChannelSources.value = emptyList()
+        hasLoaded = false
+        _uiState.value = LiveTvUiState()
+        ensureLoaded()
+        if (reloadChannels) ensureChannelsLoaded()
+    }
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -1188,6 +1214,7 @@ object LiveTvRepository {
             finalUrl = download.finalUrl
             download.body
         }
+        currentCoroutineContext().ensureActive()
         if (result.usedFallback) rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
         return result.body to finalUrl
     }

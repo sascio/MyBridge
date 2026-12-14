@@ -103,7 +103,7 @@ project scope forbids.
 | Parental controls / PIN for channel groups | ported | `features/livetv/LiveTvParental.kt` — PIN locks named groups and optionally adult-looking ones, enforced at the single place a channel can start, session-scoped unlock, managed in Live TV settings (11 tests) |
 | Crash reporting / report server | inapplicable | StreamBridge has Sentry-based reporting |
 | Add-from-phone / restore servers | inapplicable | TV-only companion device pairing |
-| Profile handling inside Live TV | partial | Some settings use profile-scoped storage. Parental settings and session unlocks are reset on profile selection, but the main Live TV and recordings repositories still need profile-switch isolation and device verification. |
+| Profile handling inside Live TV | partial | Some settings use profile-scoped storage. Playlist, guide, parental settings and session unlocks are reset on profile selection. The recordings repository still needs profile-switch isolation, and all of this needs device verification. |
 | Sync of settings between devices | blocked | Would need a StreamBridge-side sync design, not a port |
 | Channel thumbnails pipeline | blocked | Depends on the logo corpus above |
 
