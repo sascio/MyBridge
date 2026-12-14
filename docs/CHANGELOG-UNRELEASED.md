@@ -8,6 +8,14 @@ release for these entries.
 > the eventual release notes are assembled from one place instead of being
 > reconstructed from commit history.
 
+## Pending profile and Live TV fixes (not released)
+
+- Refuse profile creation when the authoritative account profile read fails; refresh
+  before choosing a slot, serialize local creation requests, and display errors instead
+  of closing the editor on failure. This adapts NuvioMobile's profile-overwrite fix.
+- Preserve playlist channel numbers in the Live TV disk cache and invalidate older
+  cached channel lists so those numbers can be repopulated from the source.
+
 ## Status at merge
 
 - Merged into `main`; no release, no tag, no published APK/IPA, no announcement.
