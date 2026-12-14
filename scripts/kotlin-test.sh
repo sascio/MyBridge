@@ -54,6 +54,13 @@ if second > 0:
 open(path, "w").write(text)
 PYEOF
 
+# Same trick for the one serializer() call in the recording schedule model: the generated
+# serializer does not exist, so it is replaced with the stub.
+sed -e 's/RecordingSchedule\.serializer()/recordingScheduleSerializer()/' \
+    -e 's/SeriesRule\.serializer()/seriesRuleSerializer()/' \
+    -e 's/RepeatRule\.serializer()/repeatRuleSerializer()/' \
+    "$MAIN/recording/LiveTvRecordingScheduleModel.kt" > "$WORK/LiveTvRecordingScheduleModel.kt"
+
 # The two expect declarations cannot coexist with actuals in one module, so their JVM actuals in
 # scripts/compile-stubs/livetv-jvm.kt stand in for them and the expect files are left out. The
 # behaviour is the same as the Android actuals, so the day and cache tests test the real logic.
@@ -63,6 +70,8 @@ mapfile -t FILES < <(
     find "$MAIN/sports" -name '*.kt' ! -name 'LiveTvSportsSettings.kt' ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt'
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
+    echo "$MAIN/LiveTvTitleMarks.kt"
+    echo "$WORK/LiveTvRecordingScheduleModel.kt"
     find "$TEST" -name '*.kt'
     echo "$STUBS/kotlin-test.kt"
     echo "$WORK/LiveTvSportsSettings.kt"

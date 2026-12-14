@@ -27,6 +27,14 @@ fi
 TARGET="${1:---sports}"
 SRC="$ROOT/composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv"
 
+# The serialization plugin cannot be loaded here either, so the recording schedule model is
+# compiled with its three serializer() calls pointed at stubs, the same way kotlin-test.sh does.
+WORK="$(mktemp -d)"
+sed -e 's/RecordingSchedule\.serializer()/recordingScheduleSerializer()/' \
+    -e 's/SeriesRule\.serializer()/seriesRuleSerializer()/' \
+    -e 's/RepeatRule\.serializer()/repeatRuleSerializer()/' \
+    "$SRC/recording/LiveTvRecordingScheduleModel.kt" > "$WORK/LiveTvRecordingScheduleModel.kt"
+
 STUBS="$ROOT/scripts/compile-stubs"
 # The filter package is model-side and small; it goes in so LiveTvModels resolves.
 FILTER="$SRC/filter"
@@ -35,18 +43,24 @@ case "$TARGET" in
     --all)    FILES=$(find "$SRC" "$STUBS" -name '*.kt' | grep -v '/iosMain/') ;;
     --sports) FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
                           ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
-                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt'
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' \
+                          ! -name 'LiveTvRecordingScheduleModel.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
-                      echo "$SRC/LiveTvModels.kt") ;;
+                      echo "$SRC/LiveTvModels.kt"
+                      echo "$SRC/LiveTvTitleMarks.kt"
+                      echo "$WORK/LiveTvRecordingScheduleModel.kt") ;;
     *)        FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
                           ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
-                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt'
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' \
+                          ! -name 'LiveTvRecordingScheduleModel.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
-                      echo "$SRC/LiveTvModels.kt") ;;
+                      echo "$SRC/LiveTvModels.kt"
+                      echo "$SRC/LiveTvTitleMarks.kt"
+                      echo "$WORK/LiveTvRecordingScheduleModel.kt") ;;
 esac
 
 OUT="$(mktemp -d)"
-trap 'rm -rf "$OUT"' EXIT
+trap 'rm -rf "$OUT" "$WORK"' EXIT
 
 # The stdlib plus the serialization jar the models use. Compose is stubbed only where the port
 # needs it, which is nowhere: these files are model, parser and pure-function code.
