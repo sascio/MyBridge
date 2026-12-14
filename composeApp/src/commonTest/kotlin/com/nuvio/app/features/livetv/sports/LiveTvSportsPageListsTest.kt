@@ -181,10 +181,14 @@ class LiveTvSportsPageListsTest {
         assertEquals(setOf(Sport.FOOTBALL, Sport.BASKETBALL), all.allSports.toSet())
 
         val football = build(listOf(ball, basket), now, SportsPageQuery(0, CHIP_ALL, Sport.FOOTBALL.name, null))
-        assertEquals(listOf("a"), football.dayEvents.map { it.id })
+        // The day itself is not narrowed - only what the sections show is - because the day's
+        // events also decide the sport row, and narrowing them would remove the row's own source.
+        assertEquals(listOf("a", "b"), football.dayEvents.map { it.id })
+        assertEquals(listOf("a"), football.sections.upcoming.map { it.id })
 
         val byChip = build(listOf(ball, basket), now, SportsPageQuery(0, Sport.FOOTBALL.label, null, null))
-        assertEquals(listOf("a"), byChip.dayEvents.map { it.id })
+        assertEquals(listOf("a", "b"), byChip.dayEvents.map { it.id })
+        assertEquals(listOf("a"), byChip.sections.upcoming.map { it.id })
     }
 
     @Test
@@ -291,7 +295,9 @@ class LiveTvSportsPageListsTest {
         assertEquals(null, build(listOf(game), now, follows = follows).rows)
         val mine = build(listOf(game), now, SportsPageQuery(0, CHIP_MINE, null, null), follows = follows)
         assertTrue(mine.rows != null)
+        // The day itself still holds the game, and the row that shows it is My Teams' sections.
         assertEquals(listOf("g"), mine.dayEvents.map { it.id })
+        assertEquals(listOf("g"), mine.sections.upcoming.map { it.id })
     }
 
     @Test
