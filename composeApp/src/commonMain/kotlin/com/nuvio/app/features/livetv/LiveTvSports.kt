@@ -128,7 +128,26 @@ data class LiveTvSportsUiState(
 // Repository
 // ---------------------------------------------------------------------------------------------
 
-object LiveTvSportsRepository {
+/**
+ * The Sports page's own source of leagues, days and games.
+ *
+ * [SportsPageSource] is what the ported page builder asks for; implementing it here keeps the
+ * repository the single thing the page talks to, and keeps the builder free of this object's
+ * coroutines and clock.
+ */
+object LiveTvSportsRepository : com.nuvio.app.features.livetv.sports.SportsPageSource {
+
+    override fun dayStart(offset: Int): Long =
+        com.nuvio.app.features.livetv.sports.LiveTvSportsDays.dayStart(offset)
+
+    override fun activeLeagues(
+        settings: com.nuvio.app.features.livetv.sports.LiveTvSportsSettings,
+        follows: com.nuvio.app.features.livetv.sports.LiveTvSportsFollows,
+    ): List<com.nuvio.app.features.livetv.sports.League> =
+        com.nuvio.app.features.livetv.sports.LiveTvSportsCatalog.activeLeagues(settings, follows)
+
+    override val daysAhead: Int get() = DAYS_AHEAD
+
     private val log = Logger.withTag("LiveTvSports")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -307,6 +326,9 @@ object LiveTvSportsRepository {
 }
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L
+
+/** Days of games ahead the page's day strip covers, as the reference's `DAYS_AHEAD`. */
+private const val DAYS_AHEAD = 7
 private const val SPORTS_LOG_TAG = "LiveTvSports"
 
 private val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->

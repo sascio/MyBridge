@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.mapLatest
 
 /** Page preparation stays off the screen thread, including the first day/filter selection. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal fun <T> Flow<T>.prepareSportsPages(build: (T) -> SportsPageData): Flow<SportsPageData> =
+fun <T> Flow<T>.prepareSportsPages(build: (T) -> SportsPageData): Flow<SportsPageData> =
     mapLatest { build(it) }.flowOn(Dispatchers.Default)
 
 /**
@@ -27,14 +27,14 @@ internal fun <T> Flow<T>.prepareSportsPages(build: (T) -> SportsPageData): Flow<
  * the old ones. Showing those under the new heading is a page that appears to have the wrong
  * games for a beat, so a list is only used once its query is the one on screen.
  */
-internal fun sportsPageFor(query: SportsPageQuery, latest: SportsPageData?): SportsPageData? =
+fun sportsPageFor(query: SportsPageQuery, latest: SportsPageData?): SportsPageData? =
     latest?.takeIf { it.query == query }
 
 /**
  * What the Sports page shows: the day, the filter (My Teams, All Events, a sport…), the sport
  * picked under All Events, and My Teams' sport (null: all of them). Set by the screen.
  */
-internal data class SportsPageQuery(
+data class SportsPageQuery(
     val day: Int,
     val chip: String,
     val allSportPick: String?,
@@ -45,7 +45,7 @@ internal data class SportsPageQuery(
 }
 
 /** The day's games split the way the page shows them. */
-internal class DaySections(
+class DaySections(
     /** Live in the feed all week (golf, tennis, a race weekend) but not on a channel yet. */
     val weekLong: List<SportsEvent>,
     val live: List<SportsEvent>,
@@ -56,7 +56,7 @@ internal class DaySections(
 )
 
 /** The page's lists for one [query]: the day's games, its sports, its sections, and My Teams' rows. */
-internal class SportsPageData(
+class SportsPageData(
     val query: SportsPageQuery,
     val dayEvents: List<SportsEvent>,
     val allSports: List<Sport>,
@@ -74,7 +74,7 @@ internal class SportsPageData(
  * tested against a table of games without a network, a disk cache or a clock. The repository
  * implements it; nothing else needs to.
  */
-internal interface SportsPageSource {
+interface SportsPageSource {
     /** Local midnight of [offset] days from today. */
     fun dayStart(offset: Int): Long
 
@@ -101,7 +101,7 @@ internal interface SportsPageSource {
  *  * Golf and tennis say "in progress" all week in the feed. They count as live only while one of
  *    the viewer's channels is actually showing them, or the Live Now row would never empty.
  */
-internal object LiveTvSportsPageLists {
+object LiveTvSportsPageLists {
 
     fun build(
         source: SportsPageSource,
@@ -227,7 +227,7 @@ internal object LiveTvSportsPageLists {
 }
 
 /** The chips the page's filter row carries. */
-internal const val CHIP_MINE = "mine"
-internal const val CHIP_LIVE = "live"
-internal const val CHIP_ALL = "all"
-internal const val CHIP_LEAGUE = "league:"
+const val CHIP_MINE = "mine"
+const val CHIP_LIVE = "live"
+const val CHIP_ALL = "all"
+const val CHIP_LEAGUE = "league:"
