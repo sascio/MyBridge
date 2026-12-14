@@ -47,8 +47,42 @@ Integrating the remaining range is the only thing that makes these closable.
 That is a reviewed, one-commit-at-a-time effort; the ordered shortlist is in
 [`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md#remaining-integration-work-recorded-not-silently-dropped).
 
+## Re-resolved against the sources (2026-12-12)
+
+The pins above were re-checked rather than trusted, and the current tips were
+resolved at execution time:
+
+| Repository | Tip | Note |
+|---|---|---|
+| `NuvioMobile` (`cmp-rewrite` / `main`) | `d0241f2b` | 32 commits past `af12a561`, the newest notice |
+| `NuvioMobile-Enhanced` | `8471cc08` | one store-publish commit past `02378b6ff` |
+
+So the newest notice (`af12a561`, #424) is itself 32 commits behind the source it
+tracks, and every notice older than it describes a superset of the same work.
+
+### Commits from that range integrated in this pass
+
+| Commit | Subject | What it changed here |
+|---|---|---|
+| `a3dee56a` | ignore outro timestamps past the end of the file | the next-episode card no longer pins itself to an unreachable position |
+| `1f94fa45` | preload before the post-credits skip button | preloading keys off the skip jump, not the later card |
+| `b5fb8cc2` | styled subtitle line height | installed fonts lay out their lines at the font's own metrics |
+
+Each was verified to apply to code that still had the defect, and carries tests.
+Three commits out of a few hundred is not a source sync, which is why the notices
+remain open.
+
+### Commits examined and found not applicable
+
+| Commit | Why not |
+|---|---|
+| `770e68ca`, `d431a7de` | fix a percentage-resume first-frame flaw in a resume path this app does not use (it resumes by absolute position) |
+| `8d2834a1` | iOS test engine framework wiring, specific to that project's Gradle setup |
+| `1749b49d` | profile-unlock routing; applied in substance rather than copied (see below), because this app had the same defect in a different shape |
+
 ## Discipline
 
 No issue was closed, and none will be, on the strength of code existing in an
-unmerged branch. The two issues that would auto-close from a merged PR are none,
-because no open issue describes a defect that was fixed.
+unmerged branch. No open issue describes a defect that was fixed, so nothing here
+auto-closes: the notices close only when the pin advances past the commit they
+report.

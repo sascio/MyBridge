@@ -1,5 +1,9 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
+import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
+import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
+
 data class LiveTvChannel(
     val id: String,
     val name: String,
@@ -13,6 +17,14 @@ data class LiveTvChannel(
     val stalkerCommand: String? = null,
     val epgId: String? = null,
     /**
+     * The channel's own number from the playlist (`tvg-chno` / `channel-number` / `tvg-num`).
+     *
+     * Null when the playlist does not say, which is the common case. Absent numbers sort
+     * last rather than being treated as zero, so an unnumbered playlist keeps its declared
+     * order instead of collapsing into a block at the top.
+     */
+    val channelNumber: Int? = null,
+    /**
      * Archive metadata from the playlist's `catchup*` / `timeshift` attributes.
      * Null for the majority of playlists, which carry no archive.
      */
@@ -25,6 +37,12 @@ data class LiveTvEpgProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    /** XMLTV `<sub-title>`: the episode's own name, under the show title in the guide. */
+    val subTitle: String? = null,
+    /** The guide's short episode label ("S2 E14"), already cleaned by [LiveTvEpisodeLabel]. */
+    val episode: String? = null,
+    /** The guide's `<new/>` tag: a first-run episode. */
+    val isNew: Boolean = false,
 ) {
     fun isAiringAt(timeMillis: Long): Boolean = timeMillis in startMillis until endMillis
 
@@ -92,6 +110,35 @@ data class LiveTvUiState(
     val epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
+    /**
+     * Per-addon reasons Live TV contributed nothing, already written for a viewer.
+     *
+     * Kept separate from [errorMessage] because the two call for different fixes: a
+     * playlist failure means the playlists are wrong, an addon failure means one addon
+     * is, and the rest of the grid is still perfectly usable.
+     */
+    val addonChannelErrors: List<String> = emptyList(),
+    /** Addon channels that were showing and are no longer offered, by name. */
+    val vanishedAddonChannelNames: List<String> = emptyList(),
+    /**
+     * Groups the viewer hid. Holds scoped ids and bare names alike, because older stored
+     * settings and cloud backups keep plain group names.
+     */
+    val hiddenGroupIds: Set<String> = emptySet(),
+    /** Individually hidden channels, by id. */
+    val hiddenChannelIds: Set<String> = emptySet(),
+    /** Playlists hidden for this profile; their channels never reach the grid. */
+    val hiddenPlaylistIds: Set<String> = emptySet(),
+    /** Group-title tags (country, language) the viewer asked to hide. */
+    val hiddenGroupTags: Set<String> = emptySet(),
+    /** Channels kept despite matching a hidden tag. */
+    val keptChannelIds: Set<String> = emptySet(),
+    /** The viewer's own names, numbers, group names and logos. */
+    val displayOverrides: ChannelDisplayOverrides = ChannelDisplayOverrides(),
+    /** Provider decoration to strip from names the viewer did not choose. */
+    val nameCleaning: ChannelNameCleaning = ChannelNameCleaning(),
+    /** How the all-channels list is ordered. */
+    val channelSort: LiveTvChannelSort = LiveTvChannelSort.PLAYLIST,
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||

@@ -102,13 +102,20 @@ internal fun parseXmltvGuide(
         if (startMillis > windowEndMillis) continue
         if (stopMillis != null && stopMillis < windowStartMillis) continue
         val body = xml.substring(tagEnd + 1, close)
-        val title = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: continue
+        val rawTitle = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: continue
+        val isNew = hasXmlElement(body, "new")
+        // `<new/>` is carried in the title as " (New)", exactly as the reference does, so the
+        // one NEW rule in the guide covers both the tag and guides that only write it in text.
+        val title = if (isNew && !liveTvTitleSaysNew(rawTitle)) "$rawTitle (New)" else rawTitle
         programs.getOrPut(liveTvEpgKey(channel)) { mutableListOf() } += LiveTvEpgProgram(
             title = title,
             startMillis = startMillis,
             endMillis = stopMillis ?: -1L,
             description = readXmlElementTexts(body, "desc", limit = 1).firstOrNull(),
             category = readXmlElementTexts(body, "category", limit = 1).firstOrNull(),
+            subTitle = readXmlElementTexts(body, "sub-title", limit = 1).firstOrNull(),
+            episode = readEpisodeLabel(body),
+            isNew = isNew,
         )
     }
 
@@ -318,6 +325,54 @@ private fun readXmlElementTexts(
         index = end + close.length
     }
     return results
+}
+
+/**
+ * Picks the one `<episode-num>` worth showing, with the reference's exact rule:
+ * walk the tags in document order and apply `if (system == "onscreen" || episode == null)
+ * episode = format(...)`. An on-screen label therefore replaces anything already taken,
+ * while a tag that formats to nothing leaves the slot open for the next one.
+ */
+private fun readEpisodeLabel(body: String): String? {
+    val open = "<episode-num"
+    var index = 0
+    var episode: String? = null
+    while (true) {
+        val start = body.indexOf(open, index)
+        if (start < 0) break
+        if (!isXmlTagBoundary(body.getOrNull(start + open.length))) {
+            index = start + open.length
+            continue
+        }
+        val tagEnd = body.indexOf('>', start)
+        if (tagEnd < 0) break
+        if (body[tagEnd - 1] == '/') {
+            index = tagEnd + 1
+            continue
+        }
+        val end = body.indexOf("</episode-num>", tagEnd)
+        if (end < 0) break
+        index = end + 1
+        val openTag = body.substring(start, tagEnd)
+        val system = readXmlAttribute(openTag, "system")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotEmpty)
+        val label = LiveTvEpisodeLabel.fromXmltv(system, decodeXmlText(body.substring(tagEnd + 1, end)))
+        if (system == "onscreen" || episode == null) episode = label
+    }
+    return episode
+}
+
+/** True when the body contains a bare element such as `<new/>` or `<new></new>`. */
+private fun hasXmlElement(body: String, name: String): Boolean {
+    val open = "<$name"
+    var index = 0
+    while (true) {
+        val start = body.indexOf(open, index)
+        if (start < 0) return false
+        index = start + open.length
+        if (!isXmlTagBoundary(body.getOrNull(index))) continue
+        val rest = body.substring(index).trimStart()
+        return rest.startsWith("/>") || rest.startsWith(">")
+    }
 }
 
 private fun decodeXmlText(raw: String): String {

@@ -57,6 +57,9 @@ private data class CachedLiveTvProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    val subTitle: String? = null,
+    val episode: String? = null,
+    val isNew: Boolean = false,
 )
 
 @Serializable
@@ -161,6 +164,9 @@ internal object LiveTvCacheStore {
                         endMillis = program.endMillis,
                         description = program.description,
                         category = program.category,
+                        subTitle = program.subTitle,
+                        episode = program.episode,
+                        isNew = program.isNew,
                     )
                 }
             },
@@ -180,6 +186,9 @@ internal object LiveTvCacheStore {
                             endMillis = program.endMillis,
                             description = program.description,
                             category = program.category,
+                            subTitle = program.subTitle,
+                            episode = program.episode,
+                            isNew = program.isNew,
                         )
                     }
                 },

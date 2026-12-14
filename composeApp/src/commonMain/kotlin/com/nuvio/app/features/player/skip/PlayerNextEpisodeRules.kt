@@ -34,7 +34,14 @@ object PlayerNextEpisodeRules {
         thresholdMinutesBeforeEnd: Float,
     ): Boolean {
         if (isShortPlaceholderDuration(durationMs)) return false
-        val outroSegments = skipIntervals.filter { it.type in OUTRO_SEGMENT_TYPES }
+        // An outro whose start lies past the end of the file is a provider error
+        // (or a timestamp for a longer cut). Treating it as a real outro pins the
+        // next-episode card to a position the viewer can never reach, so the
+        // threshold falls through to the percentage/minutes rule instead.
+        val outroSegments = skipIntervals.filter {
+            it.type in OUTRO_SEGMENT_TYPES &&
+                (durationMs <= 0L || it.startTime * 1_000.0 < durationMs)
+        }
 
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false
@@ -131,6 +138,24 @@ object PlayerNextEpisodeRules {
     const val MOVIE_RECOMMENDATION_STAGE_ENDED = 3
     private const val MOVIE_RECOMMENDATION_FIRST_MS = 4L * 60_000L
     private const val MOVIE_RECOMMENDATION_FINAL_MS = 30_000L
+
+    /**
+     * Where the skip button starts jumping past the credits to a post-credits scene.
+     *
+     * The next episode card only appears after that scene, so it is much later
+     * than the credits. Preloading from the card's threshold leaves the fetch
+     * starting while the scene is already playing, which is too late to hide it.
+     */
+    fun postCreditsSkipStartMs(
+        skipIntervals: List<SkipInterval>,
+        durationMs: Long,
+    ): Long? =
+        skipIntervals
+            .filter {
+                it.startTime.isFinite() &&
+                    it.internalSkipAction(skipIntervals, durationMs)?.skipsToPostCredits == true
+            }
+            .minOfOrNull { (it.startTime * 1_000.0).toLong() }
 
     fun hasEpisodeAired(raw: String?): Boolean {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return true

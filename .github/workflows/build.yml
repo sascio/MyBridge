@@ -211,6 +211,12 @@ jobs:
         run: |
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
+          # Stamped into About so an installed APK can be matched to this run.
+          # A CI APK and a published release share versionName/versionCode, so
+          # without this a test build cannot be told apart on the device.
+          # Short sha keeps the About footer readable; the run id makes it unique.
+          export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
           ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
 
       # Fail before uploading anything if a credential leaked into the build tree.
@@ -437,6 +443,47 @@ jobs:
             androidApp/build/outputs/apk/full/release/*.apk
             signing-status/CI-NOT-PRODUCTION.txt
           if-no-files-found: error
+
+      # A verification-only run (the default for a manual dispatch) deliberately
+      # publishes no issue, no artifact and no log, which leaves a failure with no
+      # readable evidence anywhere except the check annotation. Read the JUnit XML
+      # and emit the failing tests as annotations, which the API can read back.
+      - name: Surface failing unit tests as annotations (verification runs)
+        if: ${{ always() && env.CI_VERIFICATION_ONLY == 'true' }}
+        run: |
+          set -uo pipefail
+          python3 .github/report-failing-tests.py composeApp/build/test-results || true
+
+      - name: Surface compile errors as annotations (verification runs)
+        if: ${{ always() && env.CI_VERIFICATION_ONLY == 'true' }}
+        run: |
+          # No `pipefail`: `grep ... | head` closes the pipe early and grep exits on
+          # SIGPIPE, which would fail this step and hide the very output it exists
+          # to publish.
+          set -u
+          # A compile failure leaves no test XML at all, so the annotations above
+          # would be empty. The `e: ` lines carry the file, line and reason.
+          found=0
+          for log in gradle-build.log composeApp/gradle-build.log; do
+            [ -f "$log" ] || continue
+            found=1
+            # Kotlin errors first: they carry file, line and reason.
+            grep -E '^e: ' "$log" | head -10 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            # Then anything Gradle-level, which produces no `e:` line at all and is
+            # otherwise invisible in a verification-only run. Annotations are capped,
+            # so these are the last ten matching lines before the final tail.
+            grep -nE 'FAILURE:|What went wrong|Caused by|error:|^> Task .* FAILED|Could not|Unable to' "$log" \
+              | tail -10 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            # Finally, the literal end of the log: whatever it was, it is in there.
+            tail -12 "$log" | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          done
+          [ "$found" = 1 ] || echo "::error::No gradle-build.log found; compile errors unavailable."
 
       - name: Close resolved CI-failure issues
         if: ${{ success() && (env.CI_VERIFICATION_ONLY != 'true') }}

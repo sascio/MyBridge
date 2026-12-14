@@ -50,6 +50,7 @@ fun PlayerScreen(
     stream: com.nuvio.app.features.streams.StreamItem? = null,
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
+    fallbackSourceUrls: List<String> = emptyList(),
 ) {
     PlayerScreenContent(
         PlayerScreenArgs(
@@ -97,6 +98,7 @@ fun PlayerScreen(
             stream = stream,
             sourceFromLinkCache = sourceFromLinkCache,
             sourceAutoSelected = sourceAutoSelected,
+            fallbackSourceUrls = fallbackSourceUrls,
         )
     )
 }

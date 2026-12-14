@@ -52,6 +52,11 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             subclass(StreamRoute::class, StreamRoute.serializer())
             subclass(CatalogRoute::class, CatalogRoute.serializer())
             subclass(PlayerRoute::class, PlayerRoute.serializer())
+            // Live TV sub-screens: without these, dying while a recording list or a
+            // multiview grid is open restores a route the saved-state module cannot
+            // resolve, which crashes instead of returning to Live TV.
+            subclass(LiveTvRecordingsRoute::class, LiveTvRecordingsRoute.serializer())
+            subclass(LiveTvMultiviewRoute::class, LiveTvMultiviewRoute.serializer())
         }
     }
 }

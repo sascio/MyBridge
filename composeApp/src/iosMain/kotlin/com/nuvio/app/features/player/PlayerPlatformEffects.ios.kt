@@ -160,3 +160,18 @@ private class IOSPlayerGestureController : PlayerGestureController {
         UIScreen.mainScreen.brightness = originalBrightness
     }
 }
+
+/**
+ * Display refresh-rate matching is not available on iOS.
+ *
+ * `UIScreen.maximumFramesPerSecond` is read-only, and the only way to express a preferred rate
+ * range is `CADisplayLink.preferredFrameRateRange` on a link the app itself drives - which does
+ * not affect the panel the system is compositing to. iOS picks the rate from the content and
+ * the user's Low Power Mode, so there is nothing here for the app to override.
+ *
+ * Declared and left empty rather than omitted so the shared player does not need a platform
+ * conditional, and so this file states plainly that the gap is real instead of implying the
+ * feature works on both platforms.
+ */
+@Composable
+internal actual fun ApplyDisplayRefreshRate(framesPerSecond: Float) = Unit

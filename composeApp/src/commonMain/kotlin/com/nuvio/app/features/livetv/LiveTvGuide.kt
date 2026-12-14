@@ -214,6 +214,10 @@ private fun LiveTvGuideRow(
                     if (width <= 0.dp) return@forEach
                     val airing = program.isAiringAt(nowMillis)
                     val past = program.endMillis <= nowMillis
+                    val marks = liveTvTitleMarks(program.title)
+                    // A run that started before the visible window gets a chevron, as the
+                    // reference does, so it's clear the programme isn't beginning here.
+                    val title = (if (program.startMillis < windowStart) "\u2039 " else "") + marks.title
                     Column(
                         modifier = Modifier
                             .offset(x = minutesToDp(start - windowStart))
@@ -225,18 +229,33 @@ private fun LiveTvGuideRow(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            text = program.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = when {
-                                airing -> tokens.colors.accent
-                                past -> tokens.colors.textMuted
-                                else -> tokens.colors.textPrimary
-                            },
-                            fontWeight = if (airing) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LiveTvGuideBadges(
+                                width = width,
+                                // A finished programme isn't "on live" any more.
+                                live = marks.live && !past,
+                                episode = program.episode?.takeIf { it.length <= 12 },
+                                isNew = marks.isNew,
+                                recording = false,
+                            )
+                            Text(
+                                text = title,
+                                // fill = false: a short title keeps its natural width instead of
+                                // stretching, so the badges stay beside it (as in the reference).
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = if (marks.live || marks.isNew) 6.dp else 0.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = when {
+                                    airing -> tokens.colors.accent
+                                    past -> tokens.colors.textMuted
+                                    else -> tokens.colors.textPrimary
+                                },
+                                fontWeight = if (airing) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = liveTvEpgTimeRange(program),
                             style = MaterialTheme.typography.labelSmall,

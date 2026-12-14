@@ -56,6 +56,15 @@ data class PlayerLaunch(
     val sourceFromLinkCache: Boolean = false,
     /** The source was picked by auto source selection (or reused from the link cache). */
     val sourceAutoSelected: Boolean = false,
+    /**
+     * Other URLs to try, in order, if [sourceUrl] fails to play.
+     *
+     * An IPTV panel often refuses one way of asking for an archive programme while
+     * accepting another, and the playlist cannot say which. Carrying the alternatives on
+     * the launch keeps the retry next to the player, where the failure is observed,
+     * rather than requiring the user to go back to the guide and guess.
+     */
+    val fallbackSourceUrls: List<String> = emptyList(),
 )
 
 object PlayerLaunchStore {

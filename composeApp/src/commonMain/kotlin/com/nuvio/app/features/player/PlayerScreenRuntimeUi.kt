@@ -60,6 +60,7 @@ import com.nuvio.app.features.ratings.toUserRatingTarget
 import com.nuvio.app.features.tracking.TrackingRatingTarget
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.currentProgram
+import com.nuvio.app.features.livetv.player.liveFrameRateForSession
 import com.nuvio.app.features.livetv.rememberLiveTvEpgNowMillis
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -366,6 +367,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                        // Cheapest first: an alternative archive request the launch
+                        // already carries needs no network re-resolution at all.
+                        if (message != null && tryFallbackUrlAfterError()) {
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
@@ -517,6 +523,28 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
     val playerBadges = rememberPlayerBadges()
+    // Match the panel to a live channel's real rate. Film and episodes already carry a rate
+    // the player is happy to leave the screen on; a live channel does not, and its 25 or 50
+    // fps content on a 60 Hz panel judders for the whole programme. The measured rate wins
+    // over the declared one, and "no opinion" (negative) leaves the screen untouched.
+    ControlledDisplayRefreshRate(
+        framesPerSecond = if (isLiveTvPlayback) {
+            liveFrameRateForSession(
+                active = !playbackSnapshot.isLoading,
+                measured = -1f,
+                metadata = streamMediaInfo.videoFrameRate ?: -1f,
+            )
+        } else {
+            -1f
+        },
+        // Only asked for when a rate is actually wanted, so ordinary playback never pays for
+        // a call into the engine.
+        // `suspend { }` is required: `getMediaInfo` suspends, and a plain lambda here would
+        // be inferred as a non-suspending type and fail to compile.
+        measure = playerController?.let { controller ->
+            suspend { controller.getMediaInfo().videoFrameRate }
+        },
+    )
     // Live TV channel artwork is not a title logo; retain the program title text instead.
     val playerTitleLogo = if (isLiveTvPlayback) null else logo
     val showPlayerTitleLogo = playerSettingsUiState.showPlayerTitleLogo && !isLiveTvPlayback
