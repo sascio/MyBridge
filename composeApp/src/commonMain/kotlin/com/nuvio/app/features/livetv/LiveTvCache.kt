@@ -26,6 +26,7 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    val channelNumber: Int? = null,
     /**
      * Archive metadata. Optional with a null default so a cache written before
      * catch-up support still decodes; the channel simply has no archive until the
@@ -103,6 +104,7 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
+                    channelNumber = channel.channelNumber,
                     catchup = channel.catchup?.let {
                         LiveTvCatchup(
                             type = it.type,
@@ -135,6 +137,7 @@ internal object LiveTvCacheStore {
                         streamType = channel.streamType,
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
+                        channelNumber = channel.channelNumber,
                         catchup = channel.catchup?.let {
                             CachedLiveTvCatchup(
                                 type = it.type,
@@ -200,9 +203,9 @@ internal object LiveTvCacheStore {
 
 /**
  * Bumped when the channel list is read differently, so lists saved by an older version are
- * loaded again (3: VLC's user agent by default, Xtream panel links in the account's format).
+ * loaded again (4: channel numbers are retained when restoring a cached playlist).
  */
-private const val ChannelsCacheFormat = 3
+private const val ChannelsCacheFormat = 4
 
 internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildString {
     append("v").append(ChannelsCacheFormat).append(';')
