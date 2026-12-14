@@ -96,6 +96,22 @@ internal object LiveTvSportsTime {
         return epochSeconds * 1000L + millis
     }
 
+    /** Days since 1970-01-01 for a plain `yyyy-MM-dd`, or null when it is not one. */
+    fun parseEpochDays(value: String): Long? {
+        if (value.length != 10) return null
+        val year = value.substring(0, 4).toIntOrNull() ?: return null
+        if (value[4] != '-' || value[7] != '-') return null
+        val month = value.substring(5, 7).toIntOrNull()?.takeIf { it in 1..12 } ?: return null
+        val day = value.substring(8, 10).toIntOrNull()?.takeIf { it in 1..31 } ?: return null
+        return daysFromCivil(year, month, day)
+    }
+
+    /** Floor division: for a negative dividend `/` truncates toward zero, which is not a day count. */
+    fun floorDiv(a: Long, b: Long): Long {
+        val q = a / b
+        return if ((a xor b) < 0 && q * b != a) q - 1 else q
+    }
+
     /**
      * Days since 1970-01-01 for a proleptic Gregorian date.
      *
