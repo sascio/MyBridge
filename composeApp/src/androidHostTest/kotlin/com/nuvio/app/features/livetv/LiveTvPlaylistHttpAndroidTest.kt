@@ -1,6 +1,10 @@
 package com.nuvio.app.features.livetv
 
 import kotlinx.coroutines.runBlocking
+import com.nuvio.app.features.livetv.m3u.M3uParser
+import okio.Buffer
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.Test
@@ -9,6 +13,53 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvPlaylistHttpAndroidTest {
+    @Test
+    fun redirectedGzipPlaylistCarriesHeadersAndResolvesItsMetadata() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/catalog/list.m3u?ticket=two%2Fthree"))
+            val body = "#EXTM3U url-tvg=\"guide.xml\"\n" +
+                "#EXTINF:-1 tvg-logo=\"logo.png\" group-title=\"News\",Café\n" +
+                "../live.m3u8?stream=one\n"
+            val gzip = ByteArrayOutputStream().use { output ->
+                GZIPOutputStream(output).use { it.write(body.encodeToByteArray()) }
+                output.toByteArray()
+            }
+            server.enqueue(MockResponse().setHeader("Content-Encoding", "gzip")
+                .setHeader("Content-Type", "audio/x-mpegurl; charset=utf-8")
+                .setBody(Buffer().write(gzip)))
+            server.start()
+            val download = LiveTvPlaylistHttp.fetch(
+                url = server.url("/start?ticket=one%2Ftwo").toString(),
+                userAgent = "FixturePlayer/1.0",
+                referer = "https://example.test/ref",
+            )
+            val first = server.takeRequest()
+            val second = server.takeRequest()
+            assertEquals("/start?ticket=one%2Ftwo", first.path)
+            assertEquals("/catalog/list.m3u?ticket=two%2Fthree", second.path)
+            assertEquals("FixturePlayer/1.0", second.getHeader("User-Agent"))
+            assertEquals("https://example.test/ref", second.getHeader("Referer"))
+            val parsed = M3uParser.parse(download.body, baseUrl = download.finalUrl)
+            assertEquals(listOf(server.url("/catalog/guide.xml").toString()), parsed.epgUrls)
+            assertEquals("Café", parsed.channels.single().name)
+            assertEquals("News", parsed.channels.single().group)
+            assertEquals(server.url("/catalog/logo.png").toString(), parsed.channels.single().logoUrl)
+            assertEquals(server.url("/live.m3u8?stream=one").toString(), parsed.channels.single().streamUrl)
+        }
+    }
+
+    @Test
+    fun declaredLegacyCharsetIsUsedForPlaylistNames() = runBlocking {
+        MockWebServer().use { server ->
+            val bytes = "#EXTM3U\n#EXTINF:-1,Caf".encodeToByteArray() + byteArrayOf(0xe9.toByte()) + "\nhttps://example.test/live\n".encodeToByteArray()
+            server.enqueue(MockResponse().setHeader("Content-Type", "audio/x-mpegurl; charset=iso-8859-1")
+                .setBody(Buffer().write(bytes)))
+            server.start()
+            val result = LiveTvPlaylistHttp.fetch(server.url("/list").toString())
+            assertEquals("Café", M3uParser.parse(result.body).channels.single().name)
+        }
+    }
+
     @Test
     fun redirectDoesNotSendHostOnlyCookiesToAnotherHost() = runBlocking {
         MockWebServer().use { server ->

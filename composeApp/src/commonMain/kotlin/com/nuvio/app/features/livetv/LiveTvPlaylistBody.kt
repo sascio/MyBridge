@@ -32,13 +32,56 @@ internal fun liveTvPlaylistRejection(body: String): String? {
  * before decoding. A byte-order mark is stripped, since a BOM would otherwise sit in
  * front of `#EXTM3U` and hide the file's first line.
  */
-internal fun decodeLiveTvPlaylistBytes(bytes: ByteArray): String {
+internal fun decodeLiveTvPlaylistBytes(bytes: ByteArray, contentType: String? = null): String {
     val decoded = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
         runCatching { liveTvGunzip(bytes, LIVE_TV_PLAYLIST_GUNZIP_MAX_BYTES) }.getOrNull() ?: bytes
-    } else {
-        bytes
+    } else bytes
+    val charset = contentType?.split(';')?.drop(1)?.firstNotNullOfOrNull { parameter ->
+        val parts = parameter.split('=', limit = 2)
+        if (parts.size == 2 && parts[0].trim().equals("charset", ignoreCase = true)) {
+            parts[1].trim().trim('\"', '\'').lowercase()
+        } else null
     }
-    return decoded.decodeToString().removePrefix("\uFEFF")
+    fun startsWith(a: Int, b: Int) = decoded.size >= 2 &&
+        decoded[0].toInt() and 0xff == a && decoded[1].toInt() and 0xff == b
+    val text = when {
+        startsWith(0xff, 0xfe) -> decodeLiveTvUtf16(decoded, littleEndian = true, start = 2)
+        startsWith(0xfe, 0xff) -> decodeLiveTvUtf16(decoded, littleEndian = false, start = 2)
+        charset == "utf-16le" -> decodeLiveTvUtf16(decoded, littleEndian = true, start = 0)
+        charset == "utf-16" || charset == "utf-16be" -> decodeLiveTvUtf16(decoded, littleEndian = false, start = 0)
+        charset in setOf("iso-8859-1", "iso8859-1", "latin1", "latin-1") -> decodeLiveTvSingleByte(decoded, windows = false)
+        charset in setOf("windows-1252", "cp1252") -> decodeLiveTvSingleByte(decoded, windows = true)
+        else -> runCatching { decoded.decodeToString(throwOnInvalidSequence = true) }
+            .getOrElse { decodeLiveTvSingleByte(decoded, windows = true) }
+    }
+    return text.removePrefix("\uFEFF")
+}
+
+private fun decodeLiveTvUtf16(bytes: ByteArray, littleEndian: Boolean, start: Int): String = buildString {
+    var index = start
+    while (index + 1 < bytes.size) {
+        val first = bytes[index].toInt() and 0xff
+        val second = bytes[index + 1].toInt() and 0xff
+        append((if (littleEndian) first or (second shl 8) else (first shl 8) or second).toChar())
+        index += 2
+    }
+    if (index < bytes.size) append('\uFFFD')
+}
+
+private fun decodeLiveTvSingleByte(bytes: ByteArray, windows: Boolean): String {
+    // Windows-1252 differs from Latin-1 only at 0x80-0x9F.
+    val special = charArrayOf(
+        '\u20AC', '\u0081', '\u201A', '\u0192', '\u201E', '\u2026', '\u2020', '\u2021',
+        '\u02C6', '\u2030', '\u0160', '\u2039', '\u0152', '\u008D', '\u017D', '\u008F',
+        '\u0090', '\u2018', '\u2019', '\u201C', '\u201D', '\u2022', '\u2013', '\u2014',
+        '\u02DC', '\u2122', '\u0161', '\u203A', '\u0153', '\u009D', '\u017E', '\u0178',
+    )
+    return buildString(bytes.size) {
+        bytes.forEach { byte ->
+            val value = byte.toInt() and 0xff
+            append(if (windows && value in 0x80..0x9f) special[value - 0x80] else value.toChar())
+        }
+    }
 }
 
 /** An HLS media or master manifest is one playable stream, not a channel catalogue. */

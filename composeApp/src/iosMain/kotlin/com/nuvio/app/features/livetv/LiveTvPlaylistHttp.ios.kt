@@ -66,7 +66,7 @@ internal actual suspend fun liveTvFetchPlaylist(
         throw LiveTvPlaylistHttpException(response.status.value)
     }
     return LiveTvPlaylistDownload(
-        body = decodeLiveTvPlaylistBytes(bytes),
+        body = decodeLiveTvPlaylistBytes(bytes, response.headers["Content-Type"]),
         status = response.status.value,
         finalUrl = response.call.request.url.toString(),
         etag = response.headers["ETag"],

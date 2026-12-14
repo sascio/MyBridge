@@ -131,7 +131,7 @@ internal object LiveTvPlaylistHttp {
                     buffer.toByteArray()
                 }
                 LiveTvPlaylistDownload(
-                    body = decodeLiveTvPlaylistBytes(bytes),
+                    body = decodeLiveTvPlaylistBytes(bytes, response.headers["Content-Type"]),
                     status = status,
                     finalUrl = response.request.url.toString(),
                     etag = response.header("ETag"),

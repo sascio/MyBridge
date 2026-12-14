@@ -104,6 +104,32 @@ class LiveTvPlaylistFetchTest {
     }
 
     @Test
+    fun utf16PlaylistByteOrderMarksAndDeclaredEncodingAreSupported() {
+        val source = "#EXTM3U\n#EXTINF:-1,Café\nhttps://example.test/live\n"
+        fun utf16(little: Boolean, bom: Boolean): ByteArray {
+            val result = ArrayList<Byte>()
+            if (bom) result.addAll(if (little) listOf(0xff.toByte(), 0xfe.toByte()) else listOf(0xfe.toByte(), 0xff.toByte()))
+            source.forEach { c ->
+                val lo = (c.code and 0xff).toByte()
+                val hi = (c.code shr 8).toByte()
+                if (little) { result.add(lo); result.add(hi) } else { result.add(hi); result.add(lo) }
+            }
+            return result.toByteArray()
+        }
+        assertEquals(source, decodeLiveTvPlaylistBytes(utf16(true, true)))
+        assertEquals(source, decodeLiveTvPlaylistBytes(utf16(false, true)))
+        assertEquals(source, decodeLiveTvPlaylistBytes(utf16(true, false), "text/plain; charset=UTF-16LE"))
+    }
+
+    @Test
+    fun singleByteContentTypesAndUnlabelledLegacyBodiesKeepTheirNames() {
+        val latin = "#EXTM3U\n#EXTINF:-1,Caf".encodeToByteArray() + byteArrayOf(0xe9.toByte()) + "\n".encodeToByteArray()
+        assertEquals("#EXTM3U\n#EXTINF:-1,Café\n", decodeLiveTvPlaylistBytes(latin, "text/plain; charset=\"ISO-8859-1\""))
+        assertEquals("#EXTM3U\n#EXTINF:-1,Café\n", decodeLiveTvPlaylistBytes(latin))
+        assertEquals("€", decodeLiveTvPlaylistBytes(byteArrayOf(0x80.toByte()), "text/plain; charset=windows-1252"))
+    }
+
+    @Test
     fun aGzipBodyIsRecognisedWithoutAHeaderSayingSo() {
         // Curl-mode panels serve a gzip stream with no Content-Encoding. Checking the
         // magic bytes is what makes that work; the header cannot be relied on.

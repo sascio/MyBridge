@@ -17,6 +17,9 @@ release for these entries.
   cached channel lists so those numbers can be repopulated from the source.
 - Decode UTF-8 percent-encoded playlist request headers correctly while tolerating
   malformed escapes and legacy single-byte values.
+- Decode declared Latin-1, Windows-1252 and UTF-16 playlist bodies, including BOMs,
+  while retaining UTF-8 as the default. Added HTTP fixture coverage for redirects,
+  gzip, request headers and relative channel/guide metadata.
 - Retain a failed add-on's previously loaded channels independently of successful
   add-on refreshes; distinguish failed catalogues from removed or disabled sources.
 - Preserve configured playlist channels when only one source fails and retain add-on
