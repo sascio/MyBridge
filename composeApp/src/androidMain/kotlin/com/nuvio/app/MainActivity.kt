@@ -12,6 +12,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
+import com.nuvio.app.core.credentials.IntegrationCredentialStorage
+import com.nuvio.app.core.credentials.IntegrationCredentials
 import com.nuvio.app.core.network.ServerConfigurationStorage
 import com.nuvio.app.core.diagnostics.SentryInitializer
 import com.nuvio.app.core.deeplink.handleAppUrl
@@ -175,6 +177,13 @@ open class MainActivity : AppCompatActivity() {
         ServerStorage.initialize(applicationContext)
         PlatformMdbListSyncStorage.initialize(applicationContext)
         PlatformAniListAuthPersistence.initialize(applicationContext)
+        // Developer credentials (Trakt client id, MDBList key, AniList client id,
+        // …) typed on this device. Encrypted with an AndroidKeyStore key and kept
+        // in their own file so they survive sign-out and profile switches.
+        IntegrationCredentialStorage.initialize(applicationContext)
+        // Copy the build-time credential map into the resolver so Settings can show
+        // which values this build carries. Presence only: nothing is logged.
+        IntegrationCredentials.registerBuildConfig()
         PlatformAniListSyncStorage.initialize(applicationContext)
         PlatformWeTrakrAuthPersistence.initialize(applicationContext)
         PlatformWeTrakrSyncStorage.initialize(applicationContext)

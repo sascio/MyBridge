@@ -33,11 +33,13 @@ They exist so the app can point at a "StreamBridge" registration without a code
 edit; see [OAUTH-BRANDING.md](OAUTH-BRANDING.md). Leave them unset to keep the
 current behaviour.
 
-Trakt requires **both** the client id and the client secret; a partially
-configured Trakt is treated as not configured. Simkl uses PKCE and only needs a
-client id. MDBList uses the OAuth 2.0 device-authorization grant and only needs a
-client id — **there is no `MDBLIST_CLIENT_SECRET`**, because a device-flow client
-is a public client. Do not add one.
+**Since 0.1.22 Trakt requires only the client id.** Trakt issues no client
+secret to applications created since 2026-10-01 and signs those in with PKCE
+(`S256`); a secret from an older registration is optional, deprecated, and sent
+only when present. Simkl uses PKCE and only needs a client id. MDBList uses the
+OAuth 2.0 device-authorization grant and only needs a client id — **there is no
+`MDBLIST_CLIENT_SECRET`**, because a device-flow client is a public client. Do
+not add one.
 
 ### Trakt: current flow vs Trakt's current documentation
 
@@ -47,14 +49,15 @@ authorization-code flow with a **client secret**: authorize at
 `https://api.trakt.tv/oauth/*`, and no `code_challenge` anywhere. Only Simkl uses
 PKCE (S256, `features/simkl/SimklPkce.kt`).
 
-Trakt's documentation has moved on: apps created today receive a Client ID only,
-PKCE is the recommended sign-in, the client secret is optional and deprecated for
-user sign-in, and OAuth calls should target `auth.trakt.tv`. An ID-only PKCE
-rewrite is deferred to a future release; the approved 0.1.13 build still expects
-a Trakt registration with a secret. Do not add a secret that you do not have —
-an unconfigured build says so instead of starting an OAuth request that cannot
-succeed. The full comparison is in
-[upstream-parity-0.6.3.md](upstream-parity-0.6.3.md) (section "Trakt").
+**Resolved in 0.1.22.** The ID-only PKCE rewrite is implemented
+(`features/trakt/TraktOAuth.kt`): every OAuth route now targets
+`auth.trakt.tv`, the authorize URL carries `code_challenge` +
+`code_challenge_method=S256`, the code exchange sends `code_verifier`,
+`client_secret` is sent only when one was configured, and the rotated refresh
+token is persisted after every refresh (Trakt refresh tokens are single-use).
+See [INTEGRATION_CREDENTIAL_SETUP.md](INTEGRATION_CREDENTIAL_SETUP.md) for the
+registration walkthrough and the development-app redirect limitation. The older
+comparison is preserved in [upstream-parity-0.6.3.md](upstream-parity-0.6.3.md).
 
 ## Sources and precedence
 

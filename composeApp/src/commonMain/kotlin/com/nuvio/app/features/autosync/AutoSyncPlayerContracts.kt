@@ -4,6 +4,7 @@ internal data class AutoSyncSubtitleCandidate(
     val url: String,
     val language: String,
     val name: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -12,6 +13,7 @@ internal data class AutoSyncSubtitleCandidate(
  */
 internal interface AutoSyncPlayerController {
     fun cancelForManualSubtitleDelay()
+    fun setAutoSyncContent(contentType: String?, videoId: String?) {}
     fun setAutoSyncSubtitleCandidates(candidates: List<AutoSyncSubtitleCandidate>)
     fun setSubtitleUriWithAutoSync(url: String)
     fun setSubtitleUriWithSelectedAutoSync(url: String)

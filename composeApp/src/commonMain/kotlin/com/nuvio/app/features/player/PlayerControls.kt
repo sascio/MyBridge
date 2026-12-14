@@ -150,7 +150,7 @@ internal fun PlayerControlsShell(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
-    nightModeEnabled: Boolean = false,
+    nightMode: NightMode = NightMode.OFF,
     onNightModeClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -401,7 +401,7 @@ internal fun PlayerControlsShell(
                     speedPickerVisible = speedPickerVisible,
                     onSpeedSelected = onSpeedSelected,
                     onSpeedPickerDismiss = onSpeedPickerDismiss,
-                    nightModeEnabled = nightModeEnabled,
+                    nightMode = nightMode,
                     onNightModeClick = onNightModeClick,
                     onSubtitleClick = onSubtitleClick,
                     onAudioClick = onAudioClick,
@@ -501,7 +501,7 @@ internal fun PlayerControlsShell(
                         speedPickerVisible = speedPickerVisible,
                         onSpeedSelected = onSpeedSelected,
                         onSpeedPickerDismiss = onSpeedPickerDismiss,
-                        nightModeEnabled = nightModeEnabled,
+                        nightMode = nightMode,
                         onNightModeClick = onNightModeClick,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
@@ -986,7 +986,7 @@ private fun ProgressControls(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
-    nightModeEnabled: Boolean = false,
+    nightMode: NightMode = NightMode.OFF,
     onNightModeClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -1133,9 +1133,7 @@ private fun ProgressControls(
                                     LegacyBottomButton.NIGHT_MODE -> {
                                         if (onNightModeClick != null) {
                                             PlayerActionPillButton(
-                                                label = stringResource(
-                                                    if (nightModeEnabled) Res.string.player_night_mode_on else Res.string.player_night_mode_off,
-                                                ),
+                                                label = nightModeLabel(nightMode),
                                                 icon = Icons.Rounded.NightsStay,
                                                 onClick = onNightModeClick,
                                             )

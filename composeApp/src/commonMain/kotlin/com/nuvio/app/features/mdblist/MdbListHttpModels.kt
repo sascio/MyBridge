@@ -5,6 +5,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/**
+ * Credentials and endpoints for one MDBList request.
+ *
+ * Kept as a plain data class: call sites rely on `copy()` and on value equality.
+ * The client id is a developer credential that can change at runtime, so nothing
+ * should hold on to an instance expecting it to stay current — see
+ * [MdbListNetworkEngine], which re-resolves the configuration for every request.
+ */
 data class MdbListConfiguration(
     val clientId: String,
     val appVersion: String,

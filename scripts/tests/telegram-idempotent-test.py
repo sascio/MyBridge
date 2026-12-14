@@ -868,11 +868,49 @@ class ChecksumAndCutoverTests(unittest.TestCase):
 
 class BranchPolicyAndContextTests(unittest.TestCase):
     def setUp(self):
+        # publish.main branches on GITHUB_EVENT_NAME: a workflow_dispatch run is the
+        # reviewed-manual case, which refuses before the state, fence or secret code
+        # any of these tests assert about. The runner's own event therefore decided
+        # which branch was tested, and the same suite passed on a push while failing
+        # on a manual dispatch. Pin it to a release event so every test here exercises
+        # the path it names, wherever the suite runs.
+        patcher = mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "release"}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         # This group exercises the older explicit timestamp gate. Ledger-mode
         # activation and automatic polling have their own dedicated tests.
         patcher = mock.patch.object(ledger, "publishing_ledger_mode", return_value=False)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def release_file(self) -> str:
+        """A real, absolute release payload for publish.main.
+
+        publish.main loads the release from disk before it consults the disabled
+        state or the activation fence, so a relative "fixture.json" only worked
+        when the test process happened to be started from a directory containing
+        one. That made the outcome depend on the caller's working directory and on
+        which test ran first. Writing the GitHub release object into a temporary
+        file keeps these tests independent of both.
+        """
+        now = dt.datetime.now(dt.timezone.utc)
+        payload = {
+            "id": 123,
+            "tag_name": "v9.9.9",
+            "name": "StreamBridge v9.9.9",
+            "body": "## What's new\n- A new player feature.",
+            "html_url": "https://github.com/example/releases/tag/v9.9.9",
+            "draft": False,
+            "prerelease": False,
+            "created_at": utc(now - dt.timedelta(minutes=3)),
+            "published_at": utc(now - dt.timedelta(minutes=2)),
+            "assets": [],
+        }
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        with handle:
+            json.dump(payload, handle)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
 
     def test_effective_rules_require_both_force_push_and_deletion_restrictions(self):
         def runner(stdout, returncode=0):
@@ -910,6 +948,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
         capture = io.StringIO()
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "release", "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "10001", "GITHUB_RUN_ATTEMPT": "1"}), \
              mock.patch.object(publish.identity, "resolve_tag_commit", return_value="a" * 40), \
+             mock.patch.object(publish, "tooling_commit", return_value="b" * 40), \
              mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
              mock.patch.object(ledger, "publishing_not_before", return_value=dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)), \
              mock.patch.object(state, "load_config", return_value=STATE_CONFIG), \
@@ -919,7 +958,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
              mock.patch.object(state, "verify_state") as branch_rules, \
              mock.patch.object(state, "require_disabled_legacy") as legacy_check, \
              mock.patch.object(publish, "publish") as publisher, contextlib.redirect_stdout(capture):
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 0)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 0)
             publisher.call_args.kwargs["policy_check"]()
             branch_rules.assert_called_once_with(STATE_CONFIG, "/tmp/state-checkout", "sascio/MyBridge")
             legacy_check.assert_called_once_with("sascio/MyBridge")
@@ -930,19 +969,24 @@ class BranchPolicyAndContextTests(unittest.TestCase):
         with mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
              mock.patch.object(publish, "require_secret") as secrets_read, \
              mock.patch.object(ledger, "GitLedger") as store, contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
             self.assertIn("configuration is disabled", output.getvalue())
             secrets_read.assert_not_called()
             store.assert_not_called()
 
     def test_disabled_state_configuration_blocks_before_telegram_secrets(self):
         fence = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=10)
-        with mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
+        # This path only exists while publishing is a tracked timestamp gate. The
+        # repository's committed config turns the ledger mode on, and setUp patches
+        # it off for this class; patching it here as well keeps the test honest on
+        # its own rather than only when a sibling test set the class up first.
+        with mock.patch.object(ledger, "publishing_ledger_mode", return_value=False), \
+             mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
              mock.patch.object(ledger, "publishing_not_before", return_value=fence), \
              mock.patch.object(state, "load_config", side_effect=ledger.LedgerError("state storage is disabled")), \
              mock.patch.object(publish, "require_secret") as secrets_read, \
              mock.patch.object(ledger, "GitLedger") as store, contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
             self.assertIn("state storage is disabled", output.getvalue())
             secrets_read.assert_not_called()
             store.assert_not_called()
@@ -953,7 +997,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
              mock.patch.object(ledger, "publishing_not_before", return_value=fence), \
              mock.patch.object(publish, "require_secret") as secrets_read, \
              mock.patch.object(ledger, "GitLedger") as store, contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
             self.assertIn("not yet effective", output.getvalue())
             secrets_read.assert_not_called()
             store.assert_not_called()
@@ -971,7 +1015,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
              mock.patch.object(publish.announce, "load_release", return_value=release), \
              mock.patch.object(ledger, "GitLedger") as store, \
              mock.patch.object(publish, "publish") as publisher, contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
             self.assertIn("before the reviewed activation fence", output.getvalue())
             store.assert_not_called()
             publisher.assert_not_called()
@@ -981,6 +1025,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
                   "TELEGRAM_API_ID": "12345", "TELEGRAM_API_HASH": API_HASH}
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "10001", "GITHUB_RUN_ATTEMPT": "1"}), \
              mock.patch.object(publish.identity, "resolve_tag_commit", return_value="a" * 40), \
+             mock.patch.object(publish, "tooling_commit", return_value="b" * 40), \
              mock.patch.object(publish, "require_workflow_context", return_value=("sascio/MyBridge", 123, "v9.9.9")), \
              mock.patch.object(ledger, "publishing_not_before", return_value=dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)), \
              mock.patch.object(state, "load_config", return_value=STATE_CONFIG), \
@@ -988,10 +1033,10 @@ class BranchPolicyAndContextTests(unittest.TestCase):
              mock.patch.object(publish.announce, "load_release", return_value=sample_release()), \
              mock.patch.object(ledger, "GitLedger", return_value=MemoryStore()), \
              mock.patch.object(publish, "publish") as publisher, contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout"]), 1)
             secrets_read.assert_not_called()
             publisher.assert_not_called()
-            self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout", "--resume-unsent"]), 0)
+            self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout", "--resume-unsent"]), 0)
             self.assertFalse(publisher.call_args.kwargs["allow_new_release"])
 
     def test_live_cli_rejects_release_or_tag_that_does_not_match_event(self):
@@ -1007,7 +1052,7 @@ class BranchPolicyAndContextTests(unittest.TestCase):
                  mock.patch.object(publish.announce, "load_release", return_value=sample_release()), \
                  mock.patch.object(ledger, "GitLedger") as store, \
                  mock.patch.object(publish, "publish") as publisher, contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(publish.main(["--release-json", "fixture.json", "--branch", "main", "--state-dir", "/tmp/state-checkout", *extra]), 1)
+                self.assertEqual(publish.main(["--release-json", self.release_file(), "--branch", "main", "--state-dir", "/tmp/state-checkout", *extra]), 1)
                 store.assert_not_called()
                 publisher.assert_not_called()
 

@@ -178,6 +178,31 @@ internal enum class SettingsPage(
         category = SettingsCategory.System,
         parentPage = Root,
     ),
+    Integrations(
+        titleRes = Res.string.compose_settings_page_integrations,
+        category = SettingsCategory.Services,
+        parentPage = Root,
+    ),
+    Usenet(
+        titleRes = Res.string.compose_settings_page_usenet,
+        category = SettingsCategory.Services,
+        parentPage = Integrations,
+    ),
+    UsenetSorting(
+        titleRes = Res.string.compose_settings_page_usenet_sorting,
+        category = SettingsCategory.Services,
+        parentPage = Usenet,
+    ),
+    UsenetDiagnostics(
+        titleRes = Res.string.compose_settings_page_usenet_diagnostics,
+        category = SettingsCategory.Services,
+        parentPage = Usenet,
+    ),
+    UsenetStats(
+        titleRes = Res.string.compose_settings_page_usenet_stats,
+        category = SettingsCategory.Services,
+        parentPage = Usenet,
+    ),
     DebugLogs(
         titleRes = Res.string.compose_settings_page_debug_logs,
         category = SettingsCategory.System,
@@ -245,11 +270,6 @@ internal enum class SettingsPage(
         category = SettingsCategory.Look,
         parentPage = Layout,
     ),
-    Integrations(
-        titleRes = Res.string.compose_settings_page_integrations,
-        category = SettingsCategory.Services,
-        parentPage = Root,
-    ),
     TmdbEnrichment(
         titleRes = Res.string.compose_settings_page_tmdb_enrichment,
         category = SettingsCategory.Services,
@@ -311,6 +331,10 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.About -> Icons.Default.Info
         SettingsPage.Streams -> Icons.AutoMirrored.Filled.ViewList
         SettingsPage.Advanced -> Icons.Default.Build
+        SettingsPage.Usenet -> Icons.Default.Dns
+        SettingsPage.UsenetSorting -> Icons.Default.Dns
+        SettingsPage.UsenetDiagnostics -> Icons.Default.Dns
+        SettingsPage.UsenetStats -> Icons.Default.Dns
         SettingsPage.Notifications -> Icons.Rounded.Notifications
         SettingsPage.ContinueWatching -> Icons.Default.History
         SettingsPage.PosterCustomization -> Icons.Default.RoundedCorner

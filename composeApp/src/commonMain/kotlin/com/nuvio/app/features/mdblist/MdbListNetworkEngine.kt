@@ -17,11 +17,29 @@ import io.ktor.utils.io.errors.IOException
 import io.ktor.utils.io.readAvailable
 
 internal class MdbListNetworkEngine(
-    private val configuration: MdbListConfiguration,
+    /**
+     * Resolved on every request rather than captured once.
+     *
+     * The client id is a mutable developer credential: the user can replace it in
+     * Settings, and the build can supply one from CI. Holding a snapshot here meant
+     * a value entered after startup was silently ignored until the process was
+     * killed, so a "MDBList connection is unavailable in this build" card could not
+     * be cured from inside the app. Resolving per request costs two cheap reads.
+     */
+    private val currentConfiguration: () -> MdbListConfiguration,
     private val client: HttpClient = createMdbListHttpClient(),
 ) : MdbListHttpEngine {
-    override suspend fun execute(request: MdbListHttpRequest): MdbListHttpResponse =
-        client.prepareRequest(mdbListRequestUrl(configuration, request)) {
+    /** Fixed configuration, for callers that never see a credential change. */
+    constructor(
+        configuration: MdbListConfiguration,
+        client: HttpClient = createMdbListHttpClient(),
+    ) : this({ configuration }, client)
+
+    override suspend fun execute(request: MdbListHttpRequest): MdbListHttpResponse {
+        // One read per request, so the URL, User-Agent and any future header all
+        // come from the same credential generation.
+        val configuration = currentConfiguration()
+        val prepared = client.prepareRequest(mdbListRequestUrl(configuration, request)) {
             method = HttpMethod.parse(request.method.name)
             header("Accept", "application/json")
             header("User-Agent", "Nuvio/${configuration.appVersion}")
@@ -30,13 +48,15 @@ internal class MdbListNetworkEngine(
                 header("Content-Type", if (request.form == null) "application/json" else "application/x-www-form-urlencoded")
                 setBody(request.form?.toList()?.formUrlEncode() ?: request.body)
             }
-        }.execute { response ->
+        }
+        return prepared.execute { response ->
             MdbListHttpResponse(
                 response.status.value,
                 readMdbListResponseBody(response.bodyAsChannel(), response.contentLength()),
                 response.headers.entries().associate { (key, values) -> key to values.joinToString(",") },
             )
         }
+    }
 }
 
 internal fun mdbListRequestUrl(configuration: MdbListConfiguration, request: MdbListHttpRequest): String {

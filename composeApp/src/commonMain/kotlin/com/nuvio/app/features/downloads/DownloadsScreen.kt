@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -39,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioStatusModal
@@ -54,6 +54,7 @@ import org.jetbrains.compose.resources.stringResource
 fun DownloadsScreen(
     onBack: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
+    onOpenDetails: (DownloadItem) -> Unit,
     initialShowId: String? = null,
     onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
     onBackFromShow: (() -> Unit)? = null,
@@ -144,6 +145,7 @@ fun DownloadsScreen(
             downloadsRootContent(
                 uiState = uiState,
                 onOpenDownload = onOpenDownload,
+                onOpenDetails = onOpenDetails,
                 onOpenShow = { showId, title ->
                     onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
                 },
@@ -154,6 +156,7 @@ fun DownloadsScreen(
                 showId = selectedShowId.orEmpty(),
                 episodes = completedEpisodes,
                 onOpenDownload = onOpenDownload,
+                onOpenDetails = onOpenDetails,
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
         }
@@ -180,6 +183,7 @@ fun DownloadsScreen(
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
     onOpenDownload: (DownloadItem) -> Unit,
+    onOpenDetails: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
@@ -206,6 +210,7 @@ private fun LazyListScope.downloadsRootContent(
             DownloadRow(
                 item = item,
                 onOpen = { onOpenDownload(item) },
+                onOpenDetails = { onOpenDetails(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
                 onRetry = { DownloadsRepository.retryDownload(item.id) },
@@ -225,6 +230,7 @@ private fun LazyListScope.downloadsRootContent(
             DownloadRow(
                 item = item,
                 onOpen = { onOpenDownload(item) },
+                onOpenDetails = { onOpenDetails(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
                 onRetry = { DownloadsRepository.retryDownload(item.id) },
@@ -305,6 +311,7 @@ private fun LazyListScope.downloadsShowContent(
     showId: String,
     episodes: List<DownloadItem>,
     onOpenDownload: (DownloadItem) -> Unit,
+    onOpenDetails: (DownloadItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
     val showEpisodes = episodes
@@ -358,6 +365,7 @@ private fun LazyListScope.downloadsShowContent(
             DownloadRow(
                 item = item,
                 onOpen = { onOpenDownload(item) },
+                onOpenDetails = { onOpenDetails(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
                 onRetry = { DownloadsRepository.retryDownload(item.id) },
@@ -371,6 +379,7 @@ private fun LazyListScope.downloadsShowContent(
 private fun DownloadRow(
     item: DownloadItem,
     onOpen: () -> Unit,
+    onOpenDetails: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRetry: () -> Unit,
@@ -462,6 +471,12 @@ private fun DownloadRow(
                             }
                         }
                     }
+                    IconButton(onClick = onOpenDetails) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = stringResource(Res.string.cw_action_go_to_details),
+                        )
+                    }
                     IconButton(onClick = onDelete) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
@@ -547,16 +562,3 @@ private fun statusText(item: DownloadItem): String {
     }
 }
 
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 ${localizedByteUnit("B")}"
-    val kib = 1024.0
-    val mib = kib * 1024.0
-    val gib = mib * 1024.0
-    val value = bytes.toDouble()
-    return when {
-        value >= gib -> "${((value / gib) * 10.0).toInt() / 10.0} ${localizedByteUnit("GB")}"
-        value >= mib -> "${((value / mib) * 10.0).toInt() / 10.0} ${localizedByteUnit("MB")}"
-        value >= kib -> "${((value / kib) * 10.0).toInt() / 10.0} ${localizedByteUnit("KB")}"
-        else -> "$bytes ${localizedByteUnit("B")}"
-    }
-}

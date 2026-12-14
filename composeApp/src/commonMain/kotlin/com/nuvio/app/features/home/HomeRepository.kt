@@ -65,10 +65,14 @@ object HomeRepository {
         preloadedSnapshot = HomeSnapshotStore.load(profileKey)
     }
 
-    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+    fun refresh(
+        addons: List<ManagedAddon>,
+        force: Boolean = false,
+        definitions: List<HomeCatalogDefinition>? = null,
+    ) {
         val activeAddons = addons.enabledAddons()
         lastRefreshAddonSignature = buildAddonCatalogRefreshSignature(addons)
-        val requests = buildHomeCatalogDefinitions(activeAddons)
+        val requests = definitions ?: buildHomeCatalogDefinitions(activeAddons)
         currentDefinitions = requests
         val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)
@@ -299,6 +303,16 @@ object HomeRepository {
             lastPublishedEntries = entries
         }
         val sections = entries.map { (_, section) -> section }
+
+        if (snapshot.heroEnabled && !heroSourcesResolved) {
+            _uiState.value = HomeUiState(
+                isLoading = isLoading,
+                heroItems = _uiState.value.heroItems,
+                sections = sections,
+                errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
+            )
+            return
+        }
 
         if (snapshot.heroEnabled && !heroSourcesResolved) {
             _uiState.value = HomeUiState(

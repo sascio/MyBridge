@@ -591,6 +591,19 @@ private fun downloadsDirectoryPath(): String {
 
 private var downloadsExcludedFromBackup = false
 
+/**
+ * Downloads can be many GB and can be downloaded again, so they must not be part of iCloud or
+ * computer backups. The flag is set on the folder and covers everything inside it, files that
+ * were downloaded before this change included.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private fun excludeFromBackupOnce(path: String) {
+    if (downloadsExcludedFromBackup) return
+    val excluded = NSURL.fileURLWithPath(path)
+        .setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+    if (excluded) downloadsExcludedFromBackup = true
+}
+
 /** Only the app-owned download directory is changed, not a user-selected folder. */
 @OptIn(ExperimentalForeignApi::class)
 private fun excludeDownloadsFromBackupOnce(path: String) {

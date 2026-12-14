@@ -369,6 +369,22 @@ private fun SimklProviderCard(
     )
 }
 
+/**
+ * Whether the Connect control is tappable, and whether the card must explain why
+ * it is not.
+ *
+ * These are the two halves of one condition, and they were once both wrong for
+ * PublicMetaDB because its card derived the flag from "already connected". Kept
+ * as plain functions so the rule can be tested on every target, including
+ * Kotlin/Native where an earlier version of this test could not even compile.
+ */
+internal fun trackingConnectEnabled(credentialsConfigured: Boolean, isLoading: Boolean): Boolean =
+    credentialsConfigured && !isLoading
+
+/** True when the card should show its "not configured in this build" message. */
+internal fun trackingShouldExplainMissingCredentials(credentialsConfigured: Boolean): Boolean =
+    !credentialsConfigured
+
 @Composable
 internal fun TrackingProviderCard(
     brand: TrackingBrand,
@@ -572,13 +588,13 @@ internal fun TrackingProviderCard(
                             TrackingBrandPrimaryButton(
                                 label = connectLabel,
                                 loading = isLoading,
-                                enabled = credentialsConfigured && !isLoading,
+                                enabled = trackingConnectEnabled(credentialsConfigured, isLoading),
                                 onClick = { actionScope.launch { openUrl(onConnectRequested()) } },
                             )
                             onConnectWithCodeRequested?.let { connectWithCode ->
                                 OutlinedButton(
                                     onClick = connectWithCode,
-                                    enabled = credentialsConfigured && !isLoading,
+                                    enabled = trackingConnectEnabled(credentialsConfigured, isLoading),
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = Color.White,
@@ -589,7 +605,7 @@ internal fun TrackingProviderCard(
                                     )
                                 }
                             }
-                            if (!credentialsConfigured) {
+                            if (trackingShouldExplainMissingCredentials(credentialsConfigured)) {
                                 TrackingBrandMessage(
                                     text = missingCredentialsMessage,
                                     isError = true,

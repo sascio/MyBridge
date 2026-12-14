@@ -3,6 +3,7 @@ package com.nuvio.app.features.addons
 import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
+import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.SharedOkHttpClient
@@ -133,7 +134,7 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
 
 private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-private data class LimitedReadResult(
+internal data class LimitedReadResult(
     val bytes: ByteArray,
     val truncated: Boolean,
 )
@@ -152,7 +153,7 @@ private fun Map<String, String>.withoutAcceptEncoding(): Map<String, String> =
 private fun Map<String, String>.getHeaderIgnoreCase(name: String): String? =
     entries.firstOrNull { (key, _) -> key.equals(name, ignoreCase = true) }?.value
 
-private fun readAtMostBytes(stream: InputStream, maxBytes: Int): LimitedReadResult {
+internal fun readAtMostBytes(stream: InputStream, maxBytes: Int): LimitedReadResult {
     val out = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
     val buffer = ByteArray(8 * 1024)
     var remaining = maxBytes
@@ -172,7 +173,7 @@ private fun readAtMostBytes(stream: InputStream, maxBytes: Int): LimitedReadResu
     return LimitedReadResult(out.toByteArray(), truncated)
 }
 
-private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String {
+internal fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String {
     if (body == null) return ""
     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
     val readResult = body.byteStream().use { stream ->
@@ -188,16 +189,8 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
     return if (readResult.truncated) "$decoded\n...[truncated]" else decoded
 }
 
-private fun readResponseBody(body: ResponseBody?): String {
-    if (body == null) return ""
-    val bytes = body.bytes()
-    return runCatching {
-        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-        String(bytes, charset)
-    }.getOrElse {
-        String(bytes, Charsets.UTF_8)
-    }
-}
+private fun readResponseBody(body: ResponseBody?): String =
+    readResponseBodyLimited(body, API_RESPONSE_MAX_BYTES)
 
 private suspend fun executeTextRequest(
     method: String,

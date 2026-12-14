@@ -14,12 +14,34 @@ class MdbListAuthRepository(
     private val store: MdbListAuthStore,
     private val nowEpochMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() }
 ) {
+    /**
+     * Where the client id comes from. Defaults to the configuration handed to the
+     * constructor, which keeps the fixed-configuration call sites unchanged.
+     *
+     * MDBList's client id is a developer credential the user can replace in
+     * Settings while the app is running, so production replaces this with a
+     * resolver that reads `MdbListConfig.CLIENT_ID` on demand. [MdbListTracker] does
+     * that through `withClientIdResolver` during construction.
+     *
+     * Assignment replaces the whole box in one step, so a caller cannot observe a
+     * half-updated value.
+     */
+    private var resolveClientId: () -> String = { configuration.clientId }
+
+    /** Uses [resolver] for the client id from now on. Called once at wiring time. */
+    internal fun withClientIdResolver(resolver: () -> String): MdbListAuthRepository {
+        resolveClientId = resolver
+        return this
+    }
+
+    /** The client id to use for the next request. Read fresh every time. */
+    private fun clientId(): String = resolveClientId().trim()
     private val deviceMutex = Mutex()
     private val refreshMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     val state = store.state
 
-    fun hasRequiredCredentials(): Boolean = configuration.clientId.isNotBlank()
+    fun hasRequiredCredentials(): Boolean = clientId().isNotBlank()
 
     suspend fun startDeviceAuthorization(scope: MdbListAuthScope = store.scope()): MdbListDeviceSession = deviceMutex.withLock {
         store.checkScope(scope)
@@ -136,7 +158,7 @@ class MdbListAuthRepository(
                     method = MdbListHttpMethod.POST,
                     path = "/oauth/revoke_token/",
                     form = mapOf(
-                        "client_id" to configuration.clientId,
+                        "client_id" to clientId(),
                         "token" to current.tokens.refreshToken,
                         "token_type_hint" to "refresh_token"
                     )
@@ -155,7 +177,7 @@ class MdbListAuthRepository(
             MdbListHttpRequest(
                 method = MdbListHttpMethod.POST,
                 path = path,
-                form = fields + ("client_id" to configuration.clientId),
+                form = fields + ("client_id" to clientId()),
                 limitKey = "oauth:${scope.profileId}"
             ),
             checkScope = { store.checkScope(scope) }

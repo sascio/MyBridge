@@ -131,6 +131,20 @@ def verify(args):
         print('IPA SHA-256', digest.hexdigest())
 
 
+def tree_version():
+    """The app version this tree declares, used when --version is omitted."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'streambridge.version.properties')
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('STREAMBRIDGE_VERSION_NAME='):
+                    return line.split('=', 1)[1].strip()
+    except OSError:
+        pass
+    raise SystemExit('error: --version was not given and %s could not be read' % path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
@@ -139,7 +153,10 @@ def main():
         prep.add_argument('--' + opt, required=True)
     check = sub.add_parser('verify')
     check.add_argument('--ipa', required=True)
-    check.add_argument('--version', default='0.1.21')
+    # Default to the tree's own version rather than a literal. A hardcoded default
+    # silently rejects a correctly built IPA as soon as the version is bumped, and
+    # says the wrong thing about why.
+    check.add_argument('--version', default=tree_version())
     check.add_argument('--build')
     for p in (prep, check):
         p.add_argument('--team', required=True)

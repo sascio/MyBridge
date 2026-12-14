@@ -87,6 +87,8 @@ internal fun AppEnvironment(
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .components {
+                    add(com.nuvio.app.features.servers.plex.PlexArtworkInterceptor())
+                    add(com.nuvio.app.features.servers.silo.SiloArtworkInterceptor())
                     add(CustomPosterFallbackInterceptor())
                     add(SvgDecoder.Factory())
                     add(

@@ -1,6 +1,8 @@
 package com.nuvio.app.features.wetrakr
 
 import com.nuvio.app.core.build.TrackingClientOverrides
+import com.nuvio.app.core.credentials.CredentialKey
+import com.nuvio.app.core.credentials.IntegrationCredentials
 
 object WeTrakrConfig {
     /**
@@ -14,13 +16,36 @@ object WeTrakrConfig {
     private const val DEFAULT_CLIENT_ID = "193cadea493eaf3f7f4cdcbba020f577"
 
     /**
-     * Effective WeTrakr client id: `WETRAKR_CLIENT_ID` from `local.properties` /
-     * environment / `-P` when supplied at build time, otherwise the compiled-in
-     * client above. Switching clients does not change the device-authorization
-     * grant, the `wetrakr-api-key` header or the token handling.
+     * Effective WeTrakr client id: a value entered in Settings wins, then a
+     * build-time override, then the compiled-in client above. Switching clients
+     * does not change the device-authorization grant, the `wetrakr-api-key`
+     * header or the token handling.
+     *
+     * This is a getter, not a `val`. As a `val` it was evaluated once when the
+     * object was first touched, which happens during startup
+     * (`ensureTrackingProvidersRegistered`). In a build with no compiled-in
+     * WETRAKR_CLIENT_ID that froze the value as the built-in default, so a client
+     * id saved at runtime (through `IntegrationCredentials`, which is also what a
+     * build-time override is mirrored into) was ignored until the process was
+     * killed — and because [API_KEY_HEADER_VALUE] falls back to the client id, the
+     * same stale value was sent as the `wetrakr-api-key` header.
      */
-    val CLIENT_ID: String =
-        TrackingClientOverrides.WETRAKR_CLIENT_ID.ifBlank { DEFAULT_CLIENT_ID }
+    val CLIENT_ID: String
+        get() = IntegrationCredentials.value(CredentialKey.WETRAKR_CLIENT_ID)
+            .ifBlank { TrackingClientOverrides.WETRAKR_CLIENT_ID }
+            .ifBlank { DEFAULT_CLIENT_ID }
+
+    /**
+     * Optional API key sent as the `wetrakr-api-key` header. When blank the
+     * client id is used for that header, which is what WeTrakr's device client
+     * expects.
+     */
+    val API_KEY: String
+        get() = IntegrationCredentials.value(CredentialKey.WETRAKR_API_KEY)
+
+    /** The value sent in the `wetrakr-api-key` header. */
+    val API_KEY_HEADER_VALUE: String
+        get() = API_KEY.ifBlank { CLIENT_ID }
 
     const val API_BASE_URL = "https://api.wetrakr.com"
     const val API_VERSION = "1"

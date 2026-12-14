@@ -6,6 +6,7 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
 import com.nuvio.app.features.profiles.MAX_PROFILES
+import com.nuvio.app.features.trakt.TraktAuthStorage
 
 internal actual object PlatformLocalAccountDataCleaner {
     private val plainKeys = listOf(
@@ -76,6 +77,13 @@ internal actual object PlatformLocalAccountDataCleaner {
         val defaults = NSUserDefaults.standardUserDefaults
 
         plainKeys.forEach(defaults::removeObjectForKey)
+
+        // Since 0.1.22 the Trakt session lives in the Keychain rather than in the
+        // profile-scoped defaults keys below, so clearing defaults alone would leave
+        // a live, bearer-equivalent token behind after an account wipe. Remove the
+        // whole Trakt session store explicitly, and the per-profile defaults keys
+        // still clear any plaintext leftover from an older build.
+        runCatching { TraktAuthStorage.clear() }
 
         (1..MAX_PROFILES).forEach { profileId ->
             profileIndexedPrefixes.forEach { prefix ->

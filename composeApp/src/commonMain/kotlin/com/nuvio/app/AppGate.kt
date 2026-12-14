@@ -46,6 +46,8 @@ import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.ProfileBiometricAuth
 import com.nuvio.app.features.profiles.ProfileBiometricResult
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.rememberedStartup
+import com.nuvio.app.features.profiles.RememberedStartup
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
@@ -348,18 +350,25 @@ internal fun AppGate(
         }
     }
 
+    /**
+     * The profile a relaunch should open directly, or null when selection or a
+     * PIN is needed. The decision itself lives in [rememberedStartup] so it can be
+     * tested without a running gate.
+     */
     fun rememberedStartupProfile(profiles: List<NuvioProfile>): NuvioProfile? {
         val currentProfileState = ProfileRepository.state.value
-        if (
-            !currentProfileState.rememberLastProfileEnabled ||
-            !currentProfileState.hasEverSelectedProfile
+        return when (
+            val startup = rememberedStartup(
+                profiles = profiles,
+                rememberLastProfileEnabled = currentProfileState.rememberLastProfileEnabled,
+                hasEverSelectedProfile = currentProfileState.hasEverSelectedProfile,
+                activeProfileIndex = ProfileRepository.activeProfileId,
+            )
         ) {
-            return null
+            RememberedStartup.None -> null
+            is RememberedStartup.Unlock -> null
+            is RememberedStartup.Enter -> startup.profile
         }
-
-        return profiles
-            .find { it.profileIndex == ProfileRepository.activeProfileId }
-            ?.takeUnless { it.pinEnabled }
     }
 
     fun selectProfile(profile: NuvioProfile, sync: Boolean) {
@@ -375,6 +384,10 @@ internal fun AppGate(
         }
     }
 
+    suspend fun preloadProfile(profileIndex: Int) {
+        runCatching { ProfileRepository.preload(profileIndex) }
+    }
+
     suspend fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
         profileSelectionLoading = false
         profileSelectionTransitionActive = false
@@ -385,6 +398,7 @@ internal fun AppGate(
         }
 
         rememberedStartupProfile(profiles)?.let { profile ->
+            preloadProfile(profile.profileIndex)
             selectProfile(profile, sync = syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false
@@ -399,14 +413,17 @@ internal fun AppGate(
             val rememberedLockedProfile = profiles.find {
                 it.profileIndex == ProfileRepository.activeProfileId
             }
-            if (
-                rememberedLockedProfile?.pinEnabled == true &&
-                rememberedLockedProfile.profileIndex == 1
-            ) {
+            // Any PIN-protected profile can be resumed biometrically, not only the
+            // first one: the credential is stored per profile index, so gating on
+            // index 1 dropped every other profile to the PIN screen on relaunch.
+            if (rememberedLockedProfile?.pinEnabled == true) {
                 startupBiometricInProgress = true
                 try {
                     val biometricResult = try {
-                        ProfileBiometricAuth.authenticate(1, rememberedLockedProfile.userId)
+                        ProfileBiometricAuth.authenticate(
+                            rememberedLockedProfile.profileIndex,
+                            rememberedLockedProfile.userId,
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -416,6 +433,7 @@ internal fun AppGate(
                     }
                     when (biometricResult) {
                         ProfileBiometricResult.Success -> {
+                            preloadProfile(rememberedLockedProfile.profileIndex)
                             selectProfile(rememberedLockedProfile, sync = syncOnEnter)
                             gateScreen = AppGateScreen.Main.name
                             autoSkipProfileSelection = false
@@ -442,6 +460,7 @@ internal fun AppGate(
                 gateScreen = AppGateScreen.ProfileSelection.name
                 return
             }
+            preloadProfile(onlyProfile.profileIndex)
             selectProfile(onlyProfile, sync = syncOnEnter)
             gateScreen = AppGateScreen.Main.name
             autoSkipProfileSelection = false

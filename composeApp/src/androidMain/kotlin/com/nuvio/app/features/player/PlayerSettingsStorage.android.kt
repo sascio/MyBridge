@@ -122,8 +122,9 @@ actual object PlayerSettingsStorage {
     private const val nextEpisodeThresholdMinutesBeforeEndKey = "next_episode_threshold_minutes_before_end_v2"
     private const val nextEpisodeThresholdModeKey = "next_episode_threshold_mode"
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
-    private const val nightModeButtonEnabledKey = "night_mode_button_enabled"
-    private const val nightModeEnabledKey = "night_mode_enabled"
+    private const val nightModeKey = "night_mode"
+    private const val legacyNightModeButtonEnabledKey = "night_mode_button_enabled"
+    private const val legacyNightModeEnabledKey = "night_mode_enabled"
     private const val playbackBackBufferSecondsKey = "playback_back_buffer_seconds"
     private const val playbackMaxBufferSecondsKey = "playback_max_buffer_seconds"
     private const val playbackMinBufferSecondsKey = "playback_min_buffer_seconds"
@@ -1226,37 +1227,21 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
-    actual fun loadNightModeButtonEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(nightModeButtonEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, true)
-            } else {
-                null
-            }
-        }
-
-    actual fun saveNightModeButtonEnabled(enabled: Boolean) {
-        preferences
-            ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(nightModeButtonEnabledKey), enabled)
-            ?.apply()
+    actual fun loadNightMode(): String? {
+        val sharedPreferences = preferences ?: return null
+        sharedPreferences.getString(ProfileScopedKey.of(nightModeKey), null)?.let { return it }
+        // Earlier builds stored night mode as an on/off switch behind a separate button
+        // toggle; an enabled switch becomes the medium level so the setting is not lost.
+        if (!sharedPreferences.contains(ProfileScopedKey.of(legacyNightModeButtonEnabledKey))) return null
+        val buttonEnabled = sharedPreferences.getBoolean(ProfileScopedKey.of(legacyNightModeButtonEnabledKey), true)
+        val enabled = sharedPreferences.getBoolean(ProfileScopedKey.of(legacyNightModeEnabledKey), false)
+        return if (buttonEnabled && enabled) NightMode.MEDIUM.settingValue else NightMode.OFF.settingValue
     }
 
-    actual fun loadNightModeEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(nightModeEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, false)
-            } else {
-                null
-            }
-        }
-
-    actual fun saveNightModeEnabled(enabled: Boolean) {
+    actual fun saveNightMode(value: String) {
         preferences
             ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(nightModeEnabledKey), enabled)
+            ?.putString(ProfileScopedKey.of(nightModeKey), value)
             ?.apply()
     }
 

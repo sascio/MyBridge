@@ -1628,7 +1628,8 @@ class CiVerificationWorkflowTests(unittest.TestCase):
                    if "actions/upload-artifact@" in step.get("uses", "")]
         issue_updates = [step for step in build if step.get("name") in
                          {"Close resolved CI-failure issues", "Report failure log as an issue"}]
-        self.assertEqual(len(uploads), 3)
+        # debug APK, release APK, unit-test report, APK identity report
+        self.assertEqual(len(uploads), 4)
         self.assertEqual(len(issue_updates), 2)
         for step in uploads + issue_updates:
             self.assertIn("env.CI_VERIFICATION_ONLY != 'true'", step["if"])

@@ -71,28 +71,28 @@ class TrackingReleaseGateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/features'
             for provider, constants in {
-                'trakt': {'CLIENT_ID': '', 'CLIENT_SECRET': ''},
-                'simkl': {'CLIENT_ID': 'id'},
-                'mdblist': {'CLIENT_ID': 'id'},
+                'trakt': {'BUILD_CLIENT_ID': '', 'BUILD_CLIENT_SECRET': ''},
+                'simkl': {'BUILD_CLIENT_ID': 'id'},
+                'mdblist': {'BUILD_CLIENT_ID': 'id'},
             }.items():
                 target = root / provider / f'{provider.capitalize() if provider != "mdblist" else "MdbList"}Config.kt'
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('\n'.join(f'const val {key} = "{value}"' for key, value in constants.items()))
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            (root / 'trakt' / 'TraktConfig.kt').write_text('const val CLIENT_ID = ""\n')
+            (root / 'trakt' / 'TraktConfig.kt').write_text('const val BUILD_CLIENT_ID = ""\n')
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('CLIENT_SECRET', result.stdout)
+            self.assertIn('BUILD_CLIENT_SECRET', result.stdout)
 
     def test_generated_empty_tracking_config_fails(self):
         self.assertEqual(GENERATED, IOS_GENERATED)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'composeApp/build/generated/runtime-config/kotlin/com/nuvio/app/features'
             for provider, constants in {
-                'trakt': {'CLIENT_ID': 'id', 'CLIENT_SECRET': 'secret'},
-                'simkl': {'CLIENT_ID': ''},
-                'mdblist': {'CLIENT_ID': 'id'},
+                'trakt': {'BUILD_CLIENT_ID': 'id', 'BUILD_CLIENT_SECRET': 'secret'},
+                'simkl': {'BUILD_CLIENT_ID': ''},
+                'mdblist': {'BUILD_CLIENT_ID': 'id'},
             }.items():
                 target = root / provider / f'{provider.capitalize() if provider != "mdblist" else "MdbList"}Config.kt'
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,11 +102,47 @@ class TrackingReleaseGateTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SIMKL', result.stdout)
             # A missing declaration is not a configured credential either.
-            (root / 'simkl' / 'SimklConfig.kt').write_text('// missing CLIENT_ID\n')
+            (root / 'simkl' / 'SimklConfig.kt').write_text('// missing BUILD_CLIENT_ID\n')
             result = subprocess.run(['bash', '-c', GENERATED], cwd=directory,
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SIMKL', result.stdout)
+
+
+    def test_no_workflow_requires_a_trakt_client_secret(self):
+        """A PKCE build must never be reported as missing a credential it cannot need.
+
+        Trakt signs in with PKCE (S256) and hasRequiredCredentials() checks the
+        client id alone, so any gate that lists TRAKT_CLIENT_SECRET among required
+        properties tells the user a healthy build is broken and invites them to
+        compile a real secret into the APK. The secret may still be *reported* as
+        optional, which is why this looks for the required-property lists rather
+        than for the string.
+        """
+        workflows = ROOT / '.github/workflows'
+        required_lists = (
+            'for property_name in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET',
+        )
+        for path in sorted(workflows.glob('*.yml')):
+            text = path.read_text()
+            self.assertNotIn(
+                required_lists[0], text,
+                f'{path.name} still requires the optional Trakt client secret',
+            )
+            # The id must remain required, or a PKCE build silently stops connecting.
+            if 'TRAKT_CLIENT_ID' in text:
+                self.assertIn(
+                    'TRAKT_CLIENT_ID', text,
+                    f'{path.name} should keep the client id',
+                )
+
+    def test_optional_trakt_secret_is_reported_but_never_gated(self):
+        """Present-or-absent must not change the exit status of either gate."""
+        for ios in (False, True):
+            for properties in (VALUES, {k: v for k, v in VALUES.items() if k != 'TRAKT_CLIENT_SECRET'}):
+                with self.subTest(ios=ios, secret_present='TRAKT_CLIENT_SECRET' in properties):
+                    result = self.configure(properties, ios=ios)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

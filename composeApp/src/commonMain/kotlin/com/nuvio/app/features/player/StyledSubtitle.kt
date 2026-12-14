@@ -30,11 +30,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sqrt
+
+/** Top and side insets for a cue the subtitle file anchors away from the bottom centre. */
+private const val TOP_SUBTITLE_INSET_FRACTION = 0.08f
+private const val SIDE_SUBTITLE_INSET_FRACTION = 0.05f
 
 @Composable
 internal fun StyledSubtitleOverlay(
@@ -76,6 +82,66 @@ internal fun StyledSubtitleOverlay(
     }
 }
 
+/**
+ * Draws parsed cues, one block per alignment ASS asked for. The plain-text overload above
+ * lays a single line out itself; this one only places already-parsed blocks, so it keeps
+ * each block's own vertical and horizontal anchor.
+ */
+@Composable
+internal fun StyledSubtitleOverlay(
+    cues: StyledSubtitleCues,
+    style: SubtitleStyleState,
+    modifier: Modifier = Modifier,
+) {
+    val fontFamily = rememberSubtitleFontFamily(style.appearance.fontId)
+    if (cues.isEmpty) return
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val layoutScale = (maxHeight / 360.dp).coerceAtMost(1f)
+        val bottomInset = maxHeight * (0.0533f + style.bottomOffset.coerceIn(0, 200) / 1000f)
+        val topInset = maxHeight * TOP_SUBTITLE_INSET_FRACTION
+        val sideInset = maxWidth * SIDE_SUBTITLE_INSET_FRACTION
+        cues.blocks.forEach { block ->
+            if (block.text.isEmpty()) return@forEach
+            val horizontalInset =
+                16.dp * layoutScale + if (block.horizontal == SubtitleHorizontalPosition.CENTER) 0.dp else sideInset
+            Box(
+                Modifier.fillMaxSize().padding(
+                    start = horizontalInset,
+                    end = horizontalInset,
+                    top = if (block.vertical == SubtitleVerticalPosition.TOP) topInset else 0.dp,
+                    bottom = if (block.vertical == SubtitleVerticalPosition.BOTTOM) bottomInset else 0.dp,
+                ),
+                contentAlignment = block.overlayAlignment(),
+            ) {
+                StyledSubtitleText(
+                    text = block.text.text,
+                    style = style,
+                    scale = layoutScale,
+                    fontFamily = fontFamily,
+                )
+            }
+        }
+    }
+}
+
+private fun StyledSubtitleBlock.overlayAlignment(): Alignment = when (vertical) {
+    SubtitleVerticalPosition.TOP -> when (horizontal) {
+        SubtitleHorizontalPosition.START -> Alignment.TopStart
+        SubtitleHorizontalPosition.CENTER -> Alignment.TopCenter
+        SubtitleHorizontalPosition.END -> Alignment.TopEnd
+    }
+    SubtitleVerticalPosition.MIDDLE -> when (horizontal) {
+        SubtitleHorizontalPosition.START -> Alignment.CenterStart
+        SubtitleHorizontalPosition.CENTER -> Alignment.Center
+        SubtitleHorizontalPosition.END -> Alignment.CenterEnd
+    }
+    SubtitleVerticalPosition.BOTTOM -> when (horizontal) {
+        SubtitleHorizontalPosition.START -> Alignment.BottomStart
+        SubtitleHorizontalPosition.CENTER -> Alignment.BottomCenter
+        SubtitleHorizontalPosition.END -> Alignment.BottomEnd
+    }
+}
+
 @Composable
 internal fun StyledSubtitleText(
     text: String,
@@ -88,6 +154,9 @@ internal fun StyledSubtitleText(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // A wrapped subtitle should space its lines the way the font intends, which for
+    // an installed custom font is not the text engine's default leading.
+    val lineHeightEm = rememberSubtitleLineHeightEm(style.appearance.fontId)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val paddingX = with(density) { (8.dp * scale).toPx() }
         val paddingY = with(density) { (4.dp * scale).toPx() }
@@ -120,6 +189,13 @@ internal fun StyledSubtitleText(
                 fontFamily = fontFamily,
                 fontSize = (style.fontSizeSp * scale).sp,
                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = lineHeightEm
+                    ?.let { (style.fontSizeSp * scale * it).sp }
+                    ?: TextUnit.Unspecified,
+                lineHeightStyle = LineHeightStyle(
+                    LineHeightStyle.Alignment.Proportional,
+                    LineHeightStyle.Trim.None,
+                ),
                 textAlign = TextAlign.Center,
                 textDirection = TextDirection.ContentOrLtr,
             ),
@@ -250,3 +326,6 @@ internal fun StyledSubtitleText(
         }
     }
 }
+
+internal fun subtitleFileColor(color: Color, textAlpha: Float): Color =
+    color.copy(alpha = color.alpha * textAlpha)

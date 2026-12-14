@@ -6,6 +6,22 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
+# Read the expected identity from the tree's version file so a version bump does
+# not require editing this verifier.
+_PROPERTIES = Path(__file__).resolve().parent.parent / 'streambridge.version.properties'
+
+
+def _property(name: str) -> str:
+    values = [line.split('=', 1)[1].strip() for line in _PROPERTIES.read_text(encoding='utf-8').splitlines()
+              if line.startswith(name + '=')]
+    if len(values) != 1 or not values[0]:
+        raise SystemExit(f'Expected exactly one {name} in {_PROPERTIES}')
+    return values[0]
+
+
+DEFAULT_VERSION_NAME = _property('STREAMBRIDGE_VERSION_NAME')
+DEFAULT_VERSION_CODE = _property('STREAMBRIDGE_VERSION_CODE')
+
 
 def verify(path: Path) -> None:
     with zipfile.ZipFile(path) as archive:
@@ -30,14 +46,15 @@ def verify(path: Path) -> None:
                                    (widget, 'com.streambridge.app.DownloadsWidgetExtension')):
             info = plistlib.loads(archive.read(prefix + 'Info.plist'))
             if (info.get('CFBundleIdentifier'), info.get('CFBundleShortVersionString'),
-                    str(info.get('CFBundleVersion'))) != (identifier, '0.1.21', '121'):
+                    str(info.get('CFBundleVersion'))) != (identifier, DEFAULT_VERSION_NAME, DEFAULT_VERSION_CODE):
                 raise ValueError('bundle identity or version mismatch: ' + identifier)
             executable = info.get('CFBundleExecutable')
             if not isinstance(executable, str) or '/' in executable or not executable or prefix + executable not in names:
                 raise ValueError('missing bundle executable: ' + identifier)
     with path.open('rb') as file:
         digest = hashlib.file_digest(file, 'sha256').hexdigest()
-    print(f'::notice title=Verified unsigned IPA::{path.name} SHA-256 {digest}; app com.streambridge.app; version 0.1.21 (121); unsigned')
+    print(f'::notice title=Verified unsigned IPA::{path.name} SHA-256 {digest}; app com.streambridge.app; '
+          f'version {DEFAULT_VERSION_NAME} ({DEFAULT_VERSION_CODE}); unsigned')
 
 
 if __name__ == '__main__':

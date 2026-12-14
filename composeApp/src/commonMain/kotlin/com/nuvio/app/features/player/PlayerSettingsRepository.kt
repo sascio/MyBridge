@@ -91,8 +91,7 @@ data class PlayerSettingsUiState(
     val mapDV7ToHevc: Boolean = false,
     val tunnelingEnabled: Boolean = false,
     val androidAudioPassthroughEnabled: Boolean = false,
-    val nightModeButtonEnabled: Boolean = true,
-    val nightModeEnabled: Boolean = false,
+    val nightMode: NightMode = NightMode.OFF,
     val exoNativeMemoryEnabled: Boolean = false,
     val customPlaybackBuffersEnabled: Boolean = false,
     val vodDiskCacheEnabled: Boolean = false,
@@ -228,8 +227,7 @@ object PlayerSettingsRepository {
     private var mapDV7ToHevc = false
     private var tunnelingEnabled = false
     private var androidAudioPassthroughEnabled = false
-    private var nightModeButtonEnabled = true
-    private var nightModeEnabled = false
+    private var nightMode = NightMode.OFF
     private var exoNativeMemoryEnabled = false
     private var customPlaybackBuffersEnabled = false
     private var vodDiskCacheEnabled = false
@@ -352,8 +350,7 @@ object PlayerSettingsRepository {
         mapDV7ToHevc = false
         tunnelingEnabled = false
         androidAudioPassthroughEnabled = false
-        nightModeButtonEnabled = true
-        nightModeEnabled = false
+        nightMode = NightMode.OFF
         exoNativeMemoryEnabled = false
         customPlaybackBuffersEnabled = false
         vodDiskCacheEnabled = false
@@ -516,8 +513,7 @@ object PlayerSettingsRepository {
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
         tunnelingEnabled = PlayerSettingsStorage.loadTunnelingEnabled() ?: false
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
-        nightModeButtonEnabled = PlayerSettingsStorage.loadNightModeButtonEnabled() ?: true
-        nightModeEnabled = PlayerSettingsStorage.loadNightModeEnabled() ?: false
+        nightMode = NightMode.fromSettingValue(PlayerSettingsStorage.loadNightMode())
         exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: false
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
@@ -1086,20 +1082,12 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveAndroidAudioPassthroughEnabled(enabled)
     }
 
-    fun setNightModeButtonEnabled(enabled: Boolean) {
+    fun setNightMode(mode: NightMode) {
         ensureLoaded()
-        if (nightModeButtonEnabled == enabled) return
-        nightModeButtonEnabled = enabled
+        if (nightMode == mode) return
+        nightMode = mode
         publish()
-        PlayerSettingsStorage.saveNightModeButtonEnabled(enabled)
-    }
-
-    fun setNightModeEnabled(enabled: Boolean) {
-        ensureLoaded()
-        if (nightModeEnabled == enabled) return
-        nightModeEnabled = enabled
-        publish()
-        PlayerSettingsStorage.saveNightModeEnabled(enabled)
+        PlayerSettingsStorage.saveNightMode(mode.settingValue)
     }
 
     fun setExoNativeMemoryEnabled(value: Boolean) {
@@ -1641,8 +1629,7 @@ object PlayerSettingsRepository {
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
-            nightModeButtonEnabled = nightModeButtonEnabled,
-            nightModeEnabled = nightModeEnabled,
+            nightMode = nightMode,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,
             customPlaybackBuffersEnabled = customPlaybackBuffersEnabled,
             vodDiskCacheEnabled = vodDiskCacheEnabled,

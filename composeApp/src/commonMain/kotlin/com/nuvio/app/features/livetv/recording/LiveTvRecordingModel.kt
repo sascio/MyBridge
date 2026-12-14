@@ -1,0 +1,205 @@
+package com.nuvio.app.features.livetv.recording
+
+import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvEpgProgram
+
+/** Where a recording has got to. */
+enum class LiveTvRecordingStatus {
+    /** Scheduled, not started yet. */
+    SCHEDULED,
+
+    /** Capturing right now. */
+    RECORDING,
+
+    /** Finished; the file is playable. */
+    DONE,
+
+    /** Stopped early; whatever was captured is still playable. */
+    PARTIAL,
+
+    /** Nothing usable was captured. */
+    FAILED,
+    ;
+
+    val isTerminal: Boolean get() = this == DONE || this == PARTIAL || this == FAILED
+}
+
+/**
+ * How a recording was asked for.
+ *
+ * A manual recording has no programme, which is the common case when a viewer is
+ * watching something and decides halfway through to keep it.
+ */
+enum class LiveTvRecordingSource {
+    /** Started by hand from the player. */
+    MANUAL,
+
+    /** Scheduled from a guide listing. */
+    PROGRAMME,
+
+    /** Downloaded from the provider's archive rather than captured live. */
+    CATCHUP,
+}
+
+/**
+ * One recording.
+ *
+ * [fileId] is the download-system item id the bytes live under, so recording
+ * reuses the existing storage, retention and playback path rather than keeping a
+ * second store of files.
+ */
+data class LiveTvRecording(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val channelLogoUrl: String? = null,
+    val title: String,
+    val subtitle: String? = null,
+    val description: String? = null,
+    val source: LiveTvRecordingSource = LiveTvRecordingSource.MANUAL,
+    val status: LiveTvRecordingStatus = LiveTvRecordingStatus.RECORDING,
+    val startedAtMillis: Long,
+    /** When capture should stop. Zero for an open-ended manual recording. */
+    val stopAtMillis: Long = 0L,
+    val endedAtMillis: Long? = null,
+    val sizeBytes: Long = 0L,
+    /** Plain-words reason for a partial or failed recording. */
+    val problem: String? = null,
+    /** The download item holding the bytes, once there is one. */
+    val fileId: String? = null,
+    /** Guide times, kept so a scheduled recording can be matched to its programme. */
+    val programmeStartMillis: Long = 0L,
+    val programmeEndMillis: Long = 0L,
+) {
+    /** Whether the user can play what was captured. */
+    val isPlayable: Boolean
+        get() = fileId != null && sizeBytes > 0L &&
+            (status == LiveTvRecordingStatus.DONE || status == LiveTvRecordingStatus.PARTIAL)
+
+    val isInProgress: Boolean
+        get() = status == LiveTvRecordingStatus.RECORDING || status == LiveTvRecordingStatus.SCHEDULED
+}
+
+/**
+ * How much padding to add around a scheduled recording.
+ *
+ * Broadcasters routinely overrun by a minute or two, and a recording that cuts off
+ * the last scene is worse than one with a spare minute at the front.
+ */
+internal const val LiveTvRecordingPaddingMillis = 2 * 60_000L
+
+/** Minimum recording worth keeping; below this the file is treated as failed. */
+internal const val LiveTvMinimumRecordingBytes = 1024L
+
+/** A stable id for the recording of one programme on one channel. */
+internal fun liveTvRecordingId(channelId: String, startMillis: Long): String =
+    "rec-$channelId-$startMillis"
+
+/** Builds the scheduled recording for a guide programme. */
+internal fun planLiveTvRecording(
+    channel: LiveTvChannel,
+    program: LiveTvEpgProgram,
+    nowMillis: Long,
+): LiveTvRecording {
+    val start = (program.startMillis - LiveTvRecordingPaddingMillis).coerceAtLeast(nowMillis)
+    return LiveTvRecording(
+        id = liveTvRecordingId(channel.id, program.startMillis),
+        channelId = channel.id,
+        channelName = channel.name,
+        channelLogoUrl = channel.logoUrl,
+        title = program.title,
+        subtitle = program.description,
+        source = LiveTvRecordingSource.PROGRAMME,
+        // A programme that has already started is recorded from now, so the state
+        // says "recording" rather than promising something that cannot happen.
+        status = if (program.startMillis <= nowMillis) {
+            LiveTvRecordingStatus.RECORDING
+        } else {
+            LiveTvRecordingStatus.SCHEDULED
+        },
+        startedAtMillis = start,
+        stopAtMillis = program.endMillis + LiveTvRecordingPaddingMillis,
+        programmeStartMillis = program.startMillis,
+        programmeEndMillis = program.endMillis,
+    )
+}
+
+/** A recording of whatever is on [channel] right now, with no fixed end. */
+internal fun startManualLiveTvRecording(
+    channel: LiveTvChannel,
+    nowMillis: Long,
+): LiveTvRecording = LiveTvRecording(
+    id = "rec-manual-${channel.id}-$nowMillis",
+    channelId = channel.id,
+    channelName = channel.name,
+    channelLogoUrl = channel.logoUrl,
+    title = channel.name,
+    source = LiveTvRecordingSource.MANUAL,
+    status = LiveTvRecordingStatus.RECORDING,
+    startedAtMillis = nowMillis,
+)
+
+/** Which scheduled recordings should begin capturing at [nowMillis]. */
+internal fun liveTvRecordingsToStart(
+    recordings: List<LiveTvRecording>,
+    nowMillis: Long,
+): List<LiveTvRecording> = recordings.filter {
+    it.status == LiveTvRecordingStatus.SCHEDULED && nowMillis >= it.startedAtMillis
+}
+
+/** Which capturing recordings have reached their scheduled end. */
+internal fun liveTvRecordingsToStop(
+    recordings: List<LiveTvRecording>,
+    nowMillis: Long,
+): List<LiveTvRecording> = recordings.filter {
+    it.status == LiveTvRecordingStatus.RECORDING &&
+        it.stopAtMillis > 0L &&
+        nowMillis >= it.stopAtMillis
+}
+
+/**
+ * Settles a recording that stopped being captured.
+ *
+ * A capture that produced a usable file is kept even when it stopped early — the
+ * viewer still wants the ninety minutes that did record. Only a capture with
+ * nothing usable in it is failed.
+ */
+internal fun finishLiveTvRecording(
+    recording: LiveTvRecording,
+    endedAtMillis: Long,
+    sizeBytes: Long,
+    problem: String? = null,
+): LiveTvRecording {
+    val usable = sizeBytes >= LiveTvMinimumRecordingBytes
+    val status = when {
+        !usable -> LiveTvRecordingStatus.FAILED
+        problem != null || endedAtMillis < recording.stopAtMillis && recording.stopAtMillis > 0L ->
+            LiveTvRecordingStatus.PARTIAL
+        else -> LiveTvRecordingStatus.DONE
+    }
+    return recording.copy(
+        status = status,
+        endedAtMillis = endedAtMillis,
+        sizeBytes = sizeBytes,
+        problem = problem,
+    )
+}
+
+/** Whether a scheduled recording is far enough in the past to drop entirely. */
+internal fun isStaleLiveTvRecording(recording: LiveTvRecording, nowMillis: Long): Boolean =
+    recording.status == LiveTvRecordingStatus.SCHEDULED &&
+        recording.stopAtMillis > 0L &&
+        nowMillis > recording.stopAtMillis + 24 * 60 * 60_000L
+
+/** Adds a recording, replacing one with the same id so re-scheduling is idempotent. */
+internal fun upsertLiveTvRecording(
+    recordings: List<LiveTvRecording>,
+    recording: LiveTvRecording,
+): List<LiveTvRecording> = recordings.filterNot { it.id == recording.id } + recording
+
+/** True when the programme already has a recording scheduled or finished. */
+internal fun hasLiveTvRecording(
+    recordings: List<LiveTvRecording>,
+    channelId: String,
+    program: LiveTvEpgProgram,
+): Boolean = recordings.any { it.id == liveTvRecordingId(channelId, program.startMillis) }

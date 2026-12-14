@@ -1,6 +1,8 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.build.TrackingClientOverrides
+import com.nuvio.app.core.credentials.CredentialKey
+import com.nuvio.app.core.credentials.IntegrationCredentials
 
 object AniListConfig {
     /**
@@ -19,8 +21,21 @@ object AniListConfig {
      * client above. Switching clients does not change the redirect URI, the
      * implicit-token grant or the token handling below.
      */
-    val CLIENT_ID: String =
-        TrackingClientOverrides.ANILIST_CLIENT_ID.ifBlank { DEFAULT_CLIENT_ID }
+    val CLIENT_ID: String
+        get() {
+            // A user-entered id wins over the compiled-in one, matching Trakt, Simkl
+            // and WeTrakr. This used to be evaluated once at class initialisation,
+            // so replacing the id in Settings had no effect until the process died.
+            // A non-numeric value would fail AniList's registration check below, so
+            // it is ignored rather than silently breaking the working default.
+            val stored = IntegrationCredentials.value(CredentialKey.ANILIST_CLIENT_ID)
+            if (stored.isNotBlank() && stored.all(Char::isDigit)) return stored
+            return TrackingClientOverrides.ANILIST_CLIENT_ID.ifBlank { DEFAULT_CLIENT_ID }
+        }
+
+    /** True when a build-time or on-device client id replaced the compiled-in default. */
+    val isOverridden: Boolean
+        get() = CLIENT_ID != DEFAULT_CLIENT_ID
 
     const val REDIRECT_URI = "nuvio://auth/anilist"
     const val AUTHORIZE_URL = "https://anilist.co/api/v2/oauth/authorize"

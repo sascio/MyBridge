@@ -5,10 +5,11 @@ NuvioMobile and its Enhanced feature overlay. The current verified pins are:
 
 | Project | Clone URL | Ref | Commit | License | In this repo |
 |---|---|---|---|---|---|
-| NuvioMobile | https://github.com/NuvioMedia/NuvioMobile | latest verified release tag `0.6.12-beta` (`cmp-rewrite`) | `4135f96cd29f235b7c412f78dcfc13164c4b1e80` | GPL-3.0 | Official core baseline in `composeApp/`, `androidApp/`, `iosApp/`, `gradle/` |
+| NuvioMobile | https://github.com/NuvioMedia/NuvioMobile | latest verified release tag `1.1.0-beta.4` (`cmp-rewrite`) | `6a4c781f4a901a0c7488f5f8a4c9ac08357dc0ce` | GPL-3.0 | Official core baseline in `composeApp/`, `androidApp/`, `iosApp/`, `gradle/` |
 | NuvioMobile-Enhanced | https://github.com/luqmanfadlli/NuvioMobile-Enhanced | tag `0.6.13-beta` | `cdab5d66183ddfb927992d2715f3c12231fa2ceb` | GPL-3.0 | additional fixes/features reconciled on top of Official-derived core |
+| NuvioMobile-Enhanced (reviewed, not yet integrated) | https://github.com/luqmanfadlli/NuvioMobile-Enhanced | tag `1.1.0-beta.4` | `f2c471d4e11cc764393534112b1c941c8fcc2927` | GPL-3.0 | the correct Enhanced lineage; `yesnt10/NuvioMobile-Enhanced` is a divergent, older branch and is not a source |
 | NuvioTV | https://github.com/NuvioMedia/NuvioTV | `dev` | `e7a335ebb38f41fe95e69a7592520d404c1326ae` | GPL-3.0 | not copied (TV-only) |
-| nuvio-engine | https://github.com/NuvioMedia/nuvio-engine | Apple artifact `0.1.6` (SHA-256 checked by preparation script) | release artifact pin in `scripts/prepare-ios-dependencies.sh` | GPL-3.0-or-later | Android AAR and iOS Apple XCFramework |
+| nuvio-engine | https://github.com/NuvioMedia/nuvio-engine | artifact `0.1.7` (reviewed pin; Apple checksum checked by preparation script) | Android AAR `lib-nuvio-engine-android-0.1.7.aar` in `composeApp/libs/`, iOS pin (`engine_version=0.1.7`) in `scripts/prepare-ios-dependencies.sh` | GPL-3.0-or-later | Android AAR and iOS Apple XCFramework |
 | MPVKit (Official base) | https://github.com/NuvioMedia/MPVKit | Official `0.6.12-beta` gitlink | `da4b7da256a5d67dee74f576762ceb9067fc7a71` | LGPL-3.0 | fetched locally by iOS dependency preparation |
 | MPVKit (Enhanced delta) | https://github.com/luqmanfadlli/MPVKit | Enhanced `0.6.13-beta` gitlink | `359a885342d4eeda757f8e1d2c24fb01fe6d39c2` | LGPL-3.0 | three reviewed package/build/PiP changes applied over Official base |
 

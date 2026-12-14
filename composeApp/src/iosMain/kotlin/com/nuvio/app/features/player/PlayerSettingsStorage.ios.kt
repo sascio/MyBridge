@@ -114,8 +114,9 @@ actual object PlayerSettingsStorage {
     private const val nextEpisodeThresholdMinutesBeforeEndKey = "next_episode_threshold_minutes_before_end_v2"
     private const val nextEpisodeThresholdModeKey = "next_episode_threshold_mode"
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
-    private const val nightModeButtonEnabledKey = "night_mode_button_enabled"
-    private const val nightModeEnabledKey = "night_mode_enabled"
+    private const val nightModeKey = "night_mode"
+    private const val legacyNightModeButtonEnabledKey = "night_mode_button_enabled"
+    private const val legacyNightModeEnabledKey = "night_mode_enabled"
     private const val preloadNextEpisodeSourcesKey = "preload_next_episode_sources"
     private const val privateViewingEnabledKey = "private_viewing_enabled"
     private const val skipIntroEnabledKey = "skip_intro_enabled"
@@ -961,32 +962,20 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(androidAudioPassthroughEnabledKey))
     }
 
-    actual fun loadNightModeButtonEnabled(): Boolean? {
+    actual fun loadNightMode(): String? {
         val defaults = NSUserDefaults.standardUserDefaults
-        val key = ProfileScopedKey.of(nightModeButtonEnabledKey)
-        return if (defaults.objectForKey(key) != null) {
-            defaults.boolForKey(key)
-        } else {
-            null
-        }
+        (defaults.stringForKey(ProfileScopedKey.of(nightModeKey)))?.let { return it }
+        // Earlier builds stored night mode as an on/off switch behind a separate button
+        // toggle; an enabled switch becomes the medium level so the setting is not lost.
+        val buttonKey = ProfileScopedKey.of(legacyNightModeButtonEnabledKey)
+        if (defaults.objectForKey(buttonKey) == null) return null
+        val buttonEnabled = defaults.boolForKey(buttonKey)
+        val enabled = defaults.boolForKey(ProfileScopedKey.of(legacyNightModeEnabledKey))
+        return if (buttonEnabled && enabled) NightMode.MEDIUM.settingValue else NightMode.OFF.settingValue
     }
 
-    actual fun saveNightModeButtonEnabled(enabled: Boolean) {
-        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(nightModeButtonEnabledKey))
-    }
-
-    actual fun loadNightModeEnabled(): Boolean? {
-        val defaults = NSUserDefaults.standardUserDefaults
-        val key = ProfileScopedKey.of(nightModeEnabledKey)
-        return if (defaults.objectForKey(key) != null) {
-            defaults.boolForKey(key)
-        } else {
-            null
-        }
-    }
-
-    actual fun saveNightModeEnabled(enabled: Boolean) {
-        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(nightModeEnabledKey))
+    actual fun saveNightMode(value: String) {
+        NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(nightModeKey))
     }
 
     actual fun loadMapDV7ToHevc(): Boolean? {

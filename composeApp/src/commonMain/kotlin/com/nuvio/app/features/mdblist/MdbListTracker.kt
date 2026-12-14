@@ -19,9 +19,22 @@ object MdbListTracker : TrackingAuthProvider {
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeProfile = MutableStateFlow(ProfileRepository.activeProfileId)
     internal val store = MdbListAuthStore(PlatformMdbListAuthPersistence, activeProfile.value)
-    private val configuration = MdbListConfiguration(MdbListConfig.CLIENT_ID, AppVersionConfig.VERSION_NAME)
-    private val http = MdbListHttpClient(MdbListNetworkEngine(configuration))
-    val auth = MdbListAuthRepository(http, configuration, store)
+    /**
+     * Reads the effective client id on every call instead of snapshotting it here.
+     *
+     * The credential can change after this object is initialised: the user may type
+     * one on Settings → Integrations → Credentials, and `MdbListConfig.CLIENT_ID`
+     * already resolves the user value over the build value. A snapshot taken at
+     * class-initialisation time is what made that page appear to do nothing for
+     * MDBList, so the configured client must be resolved lazily.
+     */
+    private fun currentConfiguration(): MdbListConfiguration =
+        MdbListConfiguration(MdbListConfig.CLIENT_ID, AppVersionConfig.VERSION_NAME)
+
+    private val http = MdbListHttpClient(MdbListNetworkEngine(::currentConfiguration))
+    val auth = MdbListAuthRepository(http, currentConfiguration(), store).withClientIdResolver {
+        currentConfiguration().clientId
+    }
     internal val api = MdbListApiClient(http, auth, store)
     internal val ratings = MdbListRatingsClient(api, store)
     val sync = MdbListSyncRepository(PlatformMdbListSyncStorage, store, api, activeProfile, coroutineScope)

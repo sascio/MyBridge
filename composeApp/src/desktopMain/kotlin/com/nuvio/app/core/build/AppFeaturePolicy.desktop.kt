@@ -3,9 +3,12 @@ package com.nuvio.app.core.build
 actual object AppFeaturePolicy {
     actual val pluginsEnabled: Boolean = false
     actual val supportersContributorsPageEnabled: Boolean = true
+    actual val donationActionsEnabled: Boolean = false
+    actual val donationProgressEnabled: Boolean = false
     actual val accountDeletionEnabled: Boolean = false
     actual val personalMediaAddonCopyEnabled: Boolean = false
     actual val p2pEnabled: Boolean = false
+    actual val usenetEnabled: Boolean = false
     actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.EXTERNAL
     actual val heroTrailerPlaybackSupported: Boolean = false
     actual val inAppUpdaterEnabled: Boolean = false

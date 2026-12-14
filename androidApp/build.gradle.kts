@@ -172,12 +172,31 @@ android {
     // Subtitle playback/settings instrumented tests read these fixtures.
     sourceSets.getByName("androidTest").assets.directories.add("../testFixtures")
 
+    // The Usenet engine executable, downloaded and verified by native/usenet/android.gradle.kts,
+    // and its license notices.
+    sourceSets.getByName("main") {
+        jniLibs.directories.add("build/generated/usenet/jniLibs")
+        assets.directories.add("../native/usenet/licenses")
+    }
+    // The committed baseline profiles below are what the release build compiles
+    // into the APK; without this directory they would be silently ignored.
+    sourceSets.getByName("main").baselineProfiles.directories.add("src/main/generated/baselineProfiles")
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
+            // Also extracts the Usenet engine to nativeLibraryDir, where it can be executed.
             useLegacyPackaging = true
+            // Packaged exactly as published, so its checksum stays verifiable.
+            keepDebugSymbols += "**/libnuvio_usenet.so"
+            // Audio Sync uses the JNI API (com.k2fsa.sherpa.onnx loads
+            // "sherpa-onnx-jni"); these unused native APIs duplicate runtime code.
+            // Both link sherpa-onnx-core statically, so they are siblings of the JNI
+            // library rather than dependencies of it and nothing here can load them.
+            // Matches Nuvio Official 1.1.0-beta.4 androidApp/build.gradle.kts.
+            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so",
                 "lib/*/libavcodec.so",
@@ -349,6 +368,7 @@ baselineProfile {
     mergeIntoMain = true
     saveInSrc = true
     automaticGenerationDuringBuild = false
+    baselineProfileOutputDir = "generated/baselineProfiles"
 }
 
 dependencies {
@@ -391,3 +411,9 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
     debugImplementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
 }
+
+// The Usenet engine is a prebuilt PIE executable per ABI, downloaded and verified at build time,
+// or built from source with -PbuildUsenetFromSource=true.
+extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
+extra["usenetNdkVersion"] = android.ndkVersion
+apply(from = rootProject.file("native/usenet/android.gradle.kts"))

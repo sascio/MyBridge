@@ -2,6 +2,8 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,9 +15,12 @@ import com.nuvio.app.features.player.AudioLanguageOption
 import com.nuvio.app.features.player.AudioOutputChannels
 import com.nuvio.app.features.player.AvailableLanguageOptions
 import com.nuvio.app.features.player.IosAudioOutputMode
+import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.effectiveDownmixEnabled
 import com.nuvio.app.features.player.languageLabelForCode
+import com.nuvio.app.features.player.nightModeLabel
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -27,6 +32,7 @@ internal fun PlaybackAudioSettings(
     settings: PlayerSettingsUiState,
 ) {
     var showPreferredAudioDialog by remember { mutableStateOf(false) }
+    var showNightModeDialog by remember { mutableStateOf(false) }
     var showSecondaryAudioDialog by remember { mutableStateOf(false) }
     var showIosAudioOutputDialog by remember { mutableStateOf(false) }
     var showDownmixChannelsDialog by remember { mutableStateOf(false) }
@@ -57,13 +63,21 @@ internal fun PlaybackAudioSettings(
                     onClick = { showSecondaryAudioDialog = true },
                 )
                 SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_night_mode_button),
-                    description = stringResource(Res.string.settings_playback_night_mode_button_description),
-                    checked = settings.nightModeButtonEnabled,
-                    enabled = !settings.externalPlayerEnabled,
+                // The night mode processor sits in ExoPlayer's audio sink.
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_night_mode),
+                    description = stringResource(Res.string.settings_playback_night_mode_description),
+                    enabled = !settings.externalPlayerEnabled &&
+                        settings.androidPlaybackEngine != AndroidPlaybackEngine.Libmpv,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setNightModeButtonEnabled,
+                    trailingContent = {
+                        Text(
+                            text = nightModeLabel(settings.nightMode),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.nuvio.colors.textSecondary,
+                        )
+                    },
+                    onClick = { showNightModeDialog = true },
                 )
                 if (!isIos) {
                     SettingsGroupDivider(isTablet = isTablet)
@@ -148,6 +162,28 @@ internal fun PlaybackAudioSettings(
                 showDownmixChannelsDialog = false
             },
             onDismiss = { showDownmixChannelsDialog = false },
+        )
+    }
+
+    if (showNightModeDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_playback_night_mode),
+            options = NightMode.entries,
+            selected = settings.nightMode,
+            label = { nightModeLabel(it) },
+            description = {
+                when (it) {
+                    NightMode.OFF -> null
+                    NightMode.LIGHT -> stringResource(Res.string.settings_playback_night_mode_light_desc)
+                    NightMode.MEDIUM -> stringResource(Res.string.settings_playback_night_mode_medium_desc)
+                    NightMode.STRONG -> stringResource(Res.string.settings_playback_night_mode_strong_desc)
+                }
+            },
+            onSelect = {
+                PlayerSettingsRepository.setNightMode(it)
+                showNightModeDialog = false
+            },
+            onDismiss = { showNightModeDialog = false },
         )
     }
 

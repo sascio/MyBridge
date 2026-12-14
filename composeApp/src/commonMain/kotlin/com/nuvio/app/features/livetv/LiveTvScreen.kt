@@ -1,5 +1,11 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
+import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
+import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
+import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
+import com.nuvio.app.features.livetv.filter.sortLiveTvChannels
+
 import com.nuvio.app.core.ui.nuvioScreenSideBleed
 import androidx.compose.ui.input.pointer.pointerInput
 import com.nuvio.app.core.ui.background.appBackgroundCover
@@ -79,6 +85,8 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -108,6 +116,7 @@ import nuvio.composeapp.generated.resources.live_tv_action_list_view
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -137,6 +146,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
+import nuvio.composeapp.generated.resources.live_tv_multiview_open
+import nuvio.composeapp.generated.resources.live_tv_recordings_title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -148,9 +159,25 @@ fun LiveTvScreen(
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onChannelClick: (LiveTvChannel) -> Unit,
     onVodClick: (LiveTvVodPlayback) -> Unit = {},
+    /**
+     * Opens an archived (catch-up) programme. Receives the channel, the programme
+     * and the already-built archive URL, so the caller only has to launch the
+     * player. Defaulted so existing call sites keep compiling.
+     */
+    onCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
+    /**
+     * Adds a channel to the multiview grid, or starts one with it. Null hides the
+     * affordance on hosts that cannot decode several streams at once.
+     */
+    onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
+    /** Opens the grid once it has at least two channels. */
+    onOpenMultiview: (() -> Unit)? = null,
+    /** Opens recordings management. Null hides the action on hosts without it. */
+    onOpenRecordings: (() -> Unit)? = null,
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
+        LiveTvParentalAndRemindersRepository.ensureLoaded()
         LiveTvRepository.uiState
     }.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -198,6 +225,14 @@ fun LiveTvScreen(
         selectedCategoryName,
         searchQuery,
         uncategorizedLabel,
+        uiState.hiddenGroupIds,
+        uiState.hiddenChannelIds,
+        uiState.hiddenPlaylistIds,
+        uiState.hiddenGroupTags,
+        uiState.keptChannelIds,
+        uiState.displayOverrides,
+        uiState.nameCleaning,
+        uiState.channelSort,
     ) {
         filterLiveTvChannels(
             channels = uiState.channels,
@@ -207,6 +242,7 @@ fun LiveTvScreen(
             selectedCategoryName = selectedCategoryName,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            rules = uiState.visibilityRules(),
         )
     }
 
@@ -280,9 +316,52 @@ fun LiveTvScreen(
         }
     }
 
+    // Parental controls -----------------------------------------------------------------------
+    val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+    val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
+    val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
+    // A channel whose group is locked cannot start until the PIN dialog succeeds.
+    var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+
     val playChannel: (LiveTvChannel) -> Unit = { channel ->
-        LiveTvRepository.markChannelWatched(channel)
-        onChannelClick(channel)
+        if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
+            pendingLockedChannel = channel
+        } else {
+            LiveTvRepository.markChannelWatched(channel)
+            onChannelClick(channel)
+        }
+    }
+
+    // Starting multiview needs two channels: adding the second opens the grid, and
+    // later additions stay on the Live TV screen so the user keeps their place.
+    val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
+        { channel ->
+            add(channel)
+            if (LiveTvMultiviewRepository.canOpen) onOpenMultiview?.invoke()
+        }
+    }
+
+    // Reminders due while watching live TV are offered here; Watch tunes the channel.
+    LiveTvReminderHost(
+        onWatch = { reminder ->
+            uiState.channels.firstOrNull { it.id == reminder.channelId }?.let { channel ->
+                playChannel(channel)
+            }
+        },
+    )
+
+    pendingLockedChannel?.let { locked ->
+        LiveTvPinDialog(
+            groupName = locked.group.orEmpty(),
+            settings = parentalSettings,
+            onUnlocked = {
+                pendingLockedChannel = null
+                LiveTvRepository.markChannelWatched(locked)
+                onChannelClick(locked)
+            },
+            onDismiss = { pendingLockedChannel = null },
+        )
     }
 
     // Guide ------------------------------------------------------------------------------------
@@ -474,6 +553,13 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
+                            if (onOpenRecordings != null && recordings.isNotEmpty()) {
+                                NuvioIconActionButton(
+                                    icon = Icons.Rounded.FiberManualRecord,
+                                    contentDescription = stringResource(Res.string.live_tv_recordings_title),
+                                    onClick = onOpenRecordings,
+                                )
+                            }
                             if (uiState.hasPlaylist) {
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.Refresh,
@@ -593,7 +679,22 @@ fun LiveTvScreen(
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
                         onProgramClick = { channel, program ->
-                            if (program.isAiringAt(epgNowMillis)) playChannel(channel) else guideChannelId = channel.id
+                            // A finished programme replays from the provider's archive
+                            // when the playlist offers one; without an archive there
+                            // is nothing to play, so fall through to the channel
+                            // details as before.
+                            val catchupUrl = if (program.isAiringAt(epgNowMillis)) {
+                                null
+                            } else {
+                                runCatching {
+                                    buildLiveTvCatchupUrl(channel, program, epgNowMillis)
+                                }.getOrNull()
+                            }
+                            when {
+                                program.isAiringAt(epgNowMillis) -> playChannel(channel)
+                                catchupUrl != null -> onCatchupClick(channel, program, catchupUrl)
+                                else -> guideChannelId = channel.id
+                            }
                         },
                     )
 
@@ -766,6 +867,7 @@ fun LiveTvScreen(
                             epgPrograms = uiState.epgPrograms,
                             nowMillis = epgNowMillis,
                             onGuideClick = { channel -> guideChannelId = channel.id },
+                            onMultiviewClick = addToMultiview,
                         )
                     }
                 }
@@ -783,6 +885,14 @@ fun LiveTvScreen(
                     playChannel(guideChannel)
                 },
                 onDismiss = { guideChannelId = null },
+                reminderKeys = reminders.map { it.key }.toSet(),
+                onToggleReminder = { program ->
+                    LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
+                },
+                recordedKeys = recordings.map { it.id }.toSet(),
+                onRecord = { program ->
+                    LiveTvRecorder.schedule(guideChannel, program)
+                },
             )
         }
 
@@ -1424,6 +1534,7 @@ private fun LazyListScope.liveTvChannelList(
     epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     nowMillis: Long = 0L,
     onGuideClick: (LiveTvChannel) -> Unit = {},
+    onMultiviewClick: ((LiveTvChannel) -> Unit)? = null,
 ) {
     items(
         items = channels,
@@ -1438,6 +1549,7 @@ private fun LazyListScope.liveTvChannelList(
             programs = epgPrograms[channel.id].orEmpty(),
             nowMillis = nowMillis,
             onGuideClick = { onGuideClick(channel) },
+            onMultiviewClick = onMultiviewClick?.let { action -> { action(channel) } },
         )
     }
 }
@@ -1453,6 +1565,7 @@ private fun LiveTvChannelCard(
     programs: List<LiveTvEpgProgram> = emptyList(),
     nowMillis: Long = 0L,
     onGuideClick: () -> Unit = {},
+    onMultiviewClick: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
@@ -1494,6 +1607,23 @@ private fun LiveTvChannelCard(
                     contentDescription = null,
                     tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
                 )
+            }
+            if (onMultiviewClick != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(tokens.shapes.avatar)
+                        .background(tokens.colors.overlaySelected)
+                        .clickable(onClick = onMultiviewClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = stringResource(Res.string.live_tv_multiview_open),
+                        tint = tokens.colors.textMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier
@@ -1598,7 +1728,7 @@ private data class LiveTvChannelChipCounts(
     val categories: Map<String, Int>,
 )
 
-private enum class LiveTvChannelFilterMode {
+internal enum class LiveTvChannelFilterMode {
     All,
     Recents,
     Favorites,
@@ -1637,7 +1767,25 @@ private fun buildLiveTvCategoryFilterOptions(
     }
 }
 
-private fun filterLiveTvChannels(
+/**
+ * The hiding and naming rules this state implies.
+ *
+ * Parental lock groups are not folded in here: they are enforced at playback, and a locked
+ * group must remain *visible with a lock* in the guide rather than silently disappearing,
+ * which is what a viewer would read as the channel being broken.
+ */
+internal fun LiveTvUiState.visibilityRules(): LiveTvVisibilityRules = LiveTvVisibilityRules(
+    hiddenPlaylists = hiddenPlaylistIds,
+    hiddenChannels = hiddenChannelIds,
+    hiddenGroups = hiddenGroupIds,
+    groupTagFilters = hiddenGroupTags,
+    keptChannelIds = keptChannelIds,
+    channelSort = channelSort,
+    overrides = displayOverrides,
+    cleaning = nameCleaning,
+)
+
+internal fun filterLiveTvChannels(
     channels: List<LiveTvChannel>,
     favoriteChannelIds: Set<String>,
     recentChannelIds: List<String>,
@@ -1645,10 +1793,16 @@ private fun filterLiveTvChannels(
     selectedCategoryName: String?,
     searchQuery: String,
     uncategorizedGroupName: String,
+    rules: LiveTvVisibilityRules = LiveTvVisibilityRules(),
 ): List<LiveTvChannel> {
+    // Hiding first, then naming: the viewer searches and sorts by the name they see, not by
+    // the provider's decoration. Doing it the other way round means typing "ESPN" fails on a
+    // channel displayed as "ESPN".
+    val named = applyChannelDisplayOverrides(channels, rules.overrides, rules.cleaning)
+    val visible = liveTvChannelVisibility(named, rules).visible
     val normalizedQuery = searchQuery.trim().lowercase()
     val recentOrder = recentChannelIds.withIndex().associate { (index, id) -> id to index }
-    val filtered = channels
+    val filtered = visible
         .asSequence()
         .filter { channel ->
             when (filterMode) {
@@ -1668,7 +1822,7 @@ private fun filterLiveTvChannels(
     return if (filterMode == LiveTvChannelFilterMode.Recents) {
         filtered.sortedBy { recentOrder[it.id] ?: Int.MAX_VALUE }.toList()
     } else {
-        filtered.sortedBy { it.name.lowercase() }.toList()
+        sortLiveTvChannels(filtered.toList(), rules.channelSort)
     }
 }
 

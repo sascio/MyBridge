@@ -24,4 +24,21 @@ internal expect object LiveTvStorage {
     fun saveEpgSourcesBlob(blob: String)
     fun loadEpgAutoDetectEnabled(): Boolean?
     fun saveEpgAutoDetectEnabled(enabled: Boolean)
+    fun loadParentalSettingsBlob(): String?
+    fun saveParentalSettingsBlob(blob: String)
+    fun loadRemindersBlob(): String?
+    fun saveRemindersBlob(blob: String)
+    fun loadRecordingsBlob(): String?
+    fun saveRecordingsBlob(blob: String)
+
+    /**
+     * Which addon Live TV sources the viewer switched off.
+     *
+     * Stored, not derived: an addon offering Live TV is not the same as a viewer wanting
+     * its channels in their grid, and the choice has to survive the app being closed.
+     * Kept as ids (`<manifestUrl>#<catalogId>`) so it stays valid when an addon is
+     * reordered or gains a catalog.
+     */
+    fun loadAddonChannelSourceStatesBlob(): String?
+    fun saveAddonChannelSourceStatesBlob(blob: String)
 }
