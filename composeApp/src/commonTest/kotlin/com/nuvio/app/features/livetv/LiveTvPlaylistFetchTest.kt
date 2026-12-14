@@ -51,6 +51,16 @@ class LiveTvPlaylistFetchTest {
     }
 
     @Test
+    fun errorTextFromFallbackDoesNotGetRememberedAsAPlaylist() = runBlocking {
+        assertFailsWith<LiveTvPlaylistHttpException> {
+            fetchLiveTvPlaylistWithFallback("browser", "player") { agent ->
+                if (agent == "browser") throw LiveTvPlaylistHttpException(403) else "Access denied"
+            }
+        }
+        Unit
+    }
+
+    @Test
     fun typedPlaylistAddressesAreCompletedWithoutChangingExplicitSchemes() {
         assertEquals("http://example.test/list?key=a%2Fb", completeLiveTvPlaylistAddress("example.test/list?key=a%2Fb"))
         assertEquals("http://example.test/list", completeLiveTvPlaylistAddress("//example.test/list"))

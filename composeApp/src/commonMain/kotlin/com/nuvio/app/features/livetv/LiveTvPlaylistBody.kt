@@ -69,6 +69,14 @@ internal suspend fun fetchLiveTvPlaylistWithFallback(
     } catch (_: Exception) {
         throw failure
     }
-    if (liveTvPlaylistRejection(fallback) != null || fallback.isBlank()) throw failure
+    val hasPlaylistContent = fallback.lineSequence().any { line ->
+        val trimmed = line.trim()
+        trimmed.startsWith("#EXTM3U", ignoreCase = true) ||
+            trimmed.startsWith("#EXTINF", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("rtsp://", ignoreCase = true)
+    }
+    if (liveTvPlaylistRejection(fallback) != null || !hasPlaylistContent) throw failure
     return LiveTvPlaylistFetchResult(fallback, true)
 }
