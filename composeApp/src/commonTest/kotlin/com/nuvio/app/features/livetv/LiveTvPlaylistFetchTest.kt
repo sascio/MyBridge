@@ -62,6 +62,13 @@ class LiveTvPlaylistFetchTest {
     }
 
     @Test
+    fun hlsManifestIsDistinguishedFromChannelPlaylist() {
+        assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nsegment.ts"))
+        assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8"))
+        assertEquals(false, isLiveTvHlsManifest("#EXTM3U\n#EXTINF:-1,News\nhttps://example.test/live.m3u8"))
+    }
+
+    @Test
     fun typedPlaylistAddressesAreCompletedWithoutChangingExplicitSchemes() {
         assertEquals("http://example.test/list?key=a%2Fb", completeLiveTvPlaylistAddress("example.test/list?key=a%2Fb"))
         assertEquals("http://example.test/list", completeLiveTvPlaylistAddress("//example.test/list"))

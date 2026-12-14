@@ -17,6 +17,7 @@ import com.nuvio.app.features.livetv.filter.ChannelDisplayOverridesCodec
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
+import com.nuvio.app.features.livetv.m3u.ParsedM3uChannel
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
 import com.nuvio.app.features.livetv.recovery.restoreChannelIds
 import com.nuvio.app.features.livetv.recovery.LostChannels
@@ -502,9 +503,9 @@ object LiveTvRepository {
             val playlistResults = enabledPlaylists.map { playlist ->
                 async {
                     runCatching {
-                        val payload = when (playlist.type) {
+                        val (payload, finalUrl) = when (playlist.type) {
                             LiveTvPlaylistType.Url -> downloadPlaylistPayload(playlist)
-                            LiveTvPlaylistType.LocalFile -> playlist.source
+                            LiveTvPlaylistType.LocalFile -> playlist.source to null
                         }
                         // A download that needed the fallback agent has stored it on the
                         // playlist by now; the channels it yields must open with that agent,
@@ -512,7 +513,13 @@ object LiveTvRepository {
                         val resolved = _uiState.value.playlists
                             .firstOrNull { it.id == playlist.id } ?: playlist
                         withContext(Dispatchers.Default) {
-                            val parsed = M3uParser.parse(payload)
+                            val parsed = if (finalUrl != null && isLiveTvHlsManifest(payload)) {
+                                // HLS #EXTINF lines describe segments, not TV channels. Give
+                                // the player the manifest itself so it can select and refresh them.
+                                ParsedM3uPlaylist(emptyList(), listOf(ParsedM3uChannel(name = resolved.name, streamUrl = finalUrl)))
+                            } else {
+                                M3uParser.parse(payload)
+                            }
                             parsed.epgUrls to parsed.toChannels(resolved)
                         }
                     }
@@ -1175,14 +1182,19 @@ object LiveTvRepository {
      * agent is set to is always tried first and never replaced; the fallback only applies
      * when the playlist has no agent of its own, so a viewer who typed one keeps it.
      */
-    private suspend fun downloadPlaylistPayload(playlist: LiveTvPlaylist): String {
+    private suspend fun downloadPlaylistPayload(playlist: LiveTvPlaylist): Pair<String, String> {
+        var finalUrl = playlist.source
         val firstAgent = playlist.userAgent.trim().ifBlank { LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT }
         val result = fetchLiveTvPlaylistWithFallback(
             firstAgent = firstAgent,
             fallbackAgent = LIVE_TV_PLAYER_USER_AGENT.takeIf { playlist.userAgent.isBlank() },
-        ) { agent -> liveTvFetchPlaylist(url = playlist.source, userAgent = agent).body }
+        ) { agent ->
+            val download = liveTvFetchPlaylist(url = playlist.source, userAgent = agent)
+            finalUrl = download.finalUrl
+            download.body
+        }
         if (result.usedFallback) rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
-        return result.body
+        return result.body to finalUrl
     }
 
     /** Stores the agent a playlist's provider turned out to accept. */

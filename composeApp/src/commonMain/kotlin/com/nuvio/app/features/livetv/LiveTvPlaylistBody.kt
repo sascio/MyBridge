@@ -41,6 +41,14 @@ internal fun decodeLiveTvPlaylistBytes(bytes: ByteArray): String {
     return decoded.decodeToString().removePrefix("\uFEFF")
 }
 
+/** An HLS media or master manifest is one playable stream, not a channel catalogue. */
+internal fun isLiveTvHlsManifest(body: String): Boolean = body.lineSequence().any { line ->
+    val tag = line.trim()
+    tag.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true) ||
+        tag.startsWith("#EXT-X-TARGETDURATION:", ignoreCase = true) ||
+        tag.startsWith("#EXT-X-MEDIA-SEQUENCE:", ignoreCase = true)
+}
+
 /** HTTP status without a URL: playlist URLs commonly contain credentials. */
 internal class LiveTvPlaylistHttpException(val status: Int) : IllegalStateException("HTTP $status while downloading playlist")
 
