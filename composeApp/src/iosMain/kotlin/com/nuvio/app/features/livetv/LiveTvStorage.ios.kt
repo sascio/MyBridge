@@ -16,6 +16,8 @@ actual object LiveTvStorage {
     private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
     private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
     private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
+    private const val hiddenGroupTagsBlobKey = "hidden_group_tags_blob"
+    private const val channelSortKey = "channel_sort"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -217,6 +219,30 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setObject(
             blob,
             forKey = ProfileScopedKey.of(channelNameCleaningBlobKey),
+        )
+    }
+
+    actual fun loadHiddenGroupTagsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(hiddenGroupTagsBlobKey),
+        )
+
+    actual fun saveHiddenGroupTagsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(hiddenGroupTagsBlobKey),
+        )
+    }
+
+    actual fun loadChannelSort(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelSortKey),
+        )
+
+    actual fun saveChannelSort(sort: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            sort,
+            forKey = ProfileScopedKey.of(channelSortKey),
         )
     }
 }

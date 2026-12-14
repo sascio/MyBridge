@@ -68,4 +68,12 @@ internal expect object LiveTvStorage {
     /** How provider decoration is stripped from displayed names. */
     fun loadChannelNameCleaningBlob(): String?
     fun saveChannelNameCleaningBlob(blob: String)
+
+    /** Group-name tags the viewer chose to hide, one per line. */
+    fun loadHiddenGroupTagsBlob(): String?
+    fun saveHiddenGroupTagsBlob(blob: String)
+
+    /** How the channel list is ordered: playlist order, number, or name. */
+    fun loadChannelSort(): String?
+    fun saveChannelSort(sort: String)
 }

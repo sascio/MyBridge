@@ -1149,6 +1149,15 @@
     <string name="live_tv_channel_number_hint">Number to dial (blank to clear)</string>
     <string name="live_tv_rename_group">Rename group</string>
     <string name="live_tv_rename_group_hint">Group name shown in the grid (blank for the provider's)</string>
+    <string name="live_tv_settings_section_list">CHANNEL LIST</string>
+    <string name="live_tv_settings_sort_title">Order</string>
+    <string name="live_tv_settings_sort_playlist">Playlist</string>
+    <string name="live_tv_settings_sort_number">Number</string>
+    <string name="live_tv_settings_sort_name">Name</string>
+    <string name="live_tv_settings_group_tags_title">Group tags</string>
+    <string name="live_tv_settings_group_tags_description">Turn a tag off to hide every group whose name carries it.</string>
+    <string name="live_tv_settings_group_tags_clear">Show all tags again</string>
+    <string name="live_tv_settings_group_tag_count">%1$s (%2$d)</string>
     <string name="live_tv_settings_section_hidden">Hidden</string>
     <string name="live_tv_settings_hidden_description">Channels and groups you hid from the grid. Show one to bring it back.</string>
     <string name="live_tv_settings_hidden_empty">Nothing is hidden.</string>

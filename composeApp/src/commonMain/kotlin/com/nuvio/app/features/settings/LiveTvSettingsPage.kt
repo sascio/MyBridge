@@ -16,11 +16,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,10 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.features.livetv.addon.AddonChannelSettings
-import com.nuvio.app.features.livetv.addon.AddonChannelSource
-import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
-import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
@@ -43,22 +39,30 @@ import com.nuvio.app.features.livetv.LiveTvStalkerSettings
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelSettings
+import com.nuvio.app.features.livetv.addon.AddonChannelSource
+import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
+import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
+import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
+import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
 import com.nuvio.app.features.livetv.tidyLiveTvLink
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_remove
+import nuvio.composeapp.generated.resources.live_tv_connect
+import nuvio.composeapp.generated.resources.live_tv_disconnect
 import nuvio.composeapp.generated.resources.live_tv_parental_cancel
 import nuvio.composeapp.generated.resources.live_tv_parental_clear_pin
+import nuvio.composeapp.generated.resources.live_tv_parental_lock_adult
 import nuvio.composeapp.generated.resources.live_tv_parental_pin_label
 import nuvio.composeapp.generated.resources.live_tv_parental_set_pin
 import nuvio.composeapp.generated.resources.live_tv_parental_settings_description
 import nuvio.composeapp.generated.resources.live_tv_parental_settings_title
-import nuvio.composeapp.generated.resources.live_tv_parental_lock_adult
-import nuvio.composeapp.generated.resources.action_remove
-import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_sources
-import nuvio.composeapp.generated.resources.live_tv_settings_addon_source_channel_count
-import nuvio.composeapp.generated.resources.live_tv_settings_addon_channels_unavailable
+import nuvio.composeapp.generated.resources.live_tv_password
 import nuvio.composeapp.generated.resources.live_tv_settings_add_local_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_add_url_playlist
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_channels_unavailable
+import nuvio.composeapp.generated.resources.live_tv_settings_addon_source_channel_count
 import nuvio.composeapp.generated.resources.live_tv_settings_cancel_edit
 import nuvio.composeapp.generated.resources.live_tv_settings_configured_playlists
 import nuvio.composeapp.generated.resources.live_tv_settings_description
@@ -75,6 +79,14 @@ import nuvio.composeapp.generated.resources.live_tv_settings_epg_none
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_refresh
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_status
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_url_placeholder
+import nuvio.composeapp.generated.resources.live_tv_settings_group_tag_count
+import nuvio.composeapp.generated.resources.live_tv_settings_group_tags_clear
+import nuvio.composeapp.generated.resources.live_tv_settings_group_tags_description
+import nuvio.composeapp.generated.resources.live_tv_settings_group_tags_title
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_channels_title
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_description
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_empty
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_groups_title
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_description
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_title
 import nuvio.composeapp.generated.resources.live_tv_settings_no_playlists
@@ -89,29 +101,28 @@ import nuvio.composeapp.generated.resources.live_tv_settings_playlist_source_loc
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_local
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_url
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_url_label
-import nuvio.composeapp.generated.resources.live_tv_settings_section_hidden
-import nuvio.composeapp.generated.resources.live_tv_settings_hidden_description
-import nuvio.composeapp.generated.resources.live_tv_settings_hidden_empty
-import nuvio.composeapp.generated.resources.live_tv_settings_hidden_channels_title
-import nuvio.composeapp.generated.resources.live_tv_settings_hidden_groups_title
-import nuvio.composeapp.generated.resources.live_tv_show_channel
-import nuvio.composeapp.generated.resources.live_tv_show_all_hidden
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_hint
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_label
+import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels
+import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels_loading
+import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels_status
+import nuvio.composeapp.generated.resources.live_tv_settings_reload_description
+import nuvio.composeapp.generated.resources.live_tv_settings_reload_epg
 import nuvio.composeapp.generated.resources.live_tv_settings_save_playlist
+import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_sources
 import nuvio.composeapp.generated.resources.live_tv_settings_section_epg
+import nuvio.composeapp.generated.resources.live_tv_settings_section_hidden
+import nuvio.composeapp.generated.resources.live_tv_settings_section_list
 import nuvio.composeapp.generated.resources.live_tv_settings_section_navigation
 import nuvio.composeapp.generated.resources.live_tv_settings_section_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_section_providers
 import nuvio.composeapp.generated.resources.live_tv_settings_section_reload
-import nuvio.composeapp.generated.resources.live_tv_settings_reload_description
-import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels
-import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels_loading
-import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels_status
-import nuvio.composeapp.generated.resources.live_tv_settings_reload_epg
-import nuvio.composeapp.generated.resources.live_tv_connect
-import nuvio.composeapp.generated.resources.live_tv_disconnect
-import nuvio.composeapp.generated.resources.live_tv_password
+import nuvio.composeapp.generated.resources.live_tv_settings_sort_name
+import nuvio.composeapp.generated.resources.live_tv_settings_sort_number
+import nuvio.composeapp.generated.resources.live_tv_settings_sort_playlist
+import nuvio.composeapp.generated.resources.live_tv_settings_sort_title
+import nuvio.composeapp.generated.resources.live_tv_show_all_hidden
+import nuvio.composeapp.generated.resources.live_tv_show_channel
 import nuvio.composeapp.generated.resources.live_tv_stalker_description
 import nuvio.composeapp.generated.resources.live_tv_stalker_mac
 import nuvio.composeapp.generated.resources.live_tv_stalker_portal
@@ -228,6 +239,22 @@ internal fun LazyListScope.liveTvSettingsContent(
         }
     }
 
+    if (uiState.hasPlaylist) {
+        item {
+            SettingsSection(
+                title = stringResource(Res.string.live_tv_settings_section_list),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    LiveTvListSettingsRow(
+                        isTablet = isTablet,
+                        uiState = uiState,
+                    )
+                }
+            }
+        }
+    }
+
     if (uiState.hiddenChannelIds.isNotEmpty() || uiState.hiddenGroupIds.isNotEmpty()) {
         item {
             SettingsSection(
@@ -266,6 +293,104 @@ internal fun LazyListScope.liveTvSettingsContent(
  * user locks groups that actually exist rather than typing names. Nothing here is
  * destructive: removing the PIN unlocks everything rather than hiding controls.
  */
+/**
+ * How the channel list is ordered, and whole families of groups switched off at once.
+ *
+ * The tag list is scanned from the loaded channels rather than stored: it is a property of
+ * the playlist, and a tag left over from a playlist the viewer removed would be a filter
+ * that hides nothing and cannot be explained.
+ */
+@Composable
+private fun LiveTvListSettingsRow(
+    isTablet: Boolean,
+    uiState: LiveTvUiState,
+) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    val tags = remember(uiState.channels) { LiveTvGroupTags.scan(uiState.channels) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.live_tv_settings_sort_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LiveTvChannelSort.entries.forEach { sort ->
+                val selected = sort == uiState.channelSort
+                if (selected) {
+                    Button(onClick = { LiveTvRepository.setChannelSort(sort) }) {
+                        Text(stringResource(sort.label()))
+                    }
+                } else {
+                    OutlinedButton(onClick = { LiveTvRepository.setChannelSort(sort) }) {
+                        Text(stringResource(sort.label()))
+                    }
+                }
+            }
+        }
+
+        if (tags.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Text(
+                text = stringResource(Res.string.live_tv_settings_group_tags_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(Res.string.live_tv_settings_group_tags_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            tags.forEach { tag ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.live_tv_settings_group_tag_count,
+                            tag.label,
+                            tag.channelCount,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = tag.label !in uiState.hiddenGroupTags,
+                        onCheckedChange = { shown ->
+                            LiveTvRepository.setGroupTagHidden(tag.label, hidden = !shown)
+                        },
+                    )
+                }
+            }
+            if (uiState.hiddenGroupTags.isNotEmpty()) {
+                TextButton(onClick = { LiveTvRepository.clearGroupTagFilters() }) {
+                    Text(stringResource(Res.string.live_tv_settings_group_tags_clear))
+                }
+            }
+        }
+    }
+}
+
+private fun LiveTvChannelSort.label(): org.jetbrains.compose.resources.StringResource = when (this) {
+    LiveTvChannelSort.PLAYLIST -> Res.string.live_tv_settings_sort_playlist
+    LiveTvChannelSort.NUMBER -> Res.string.live_tv_settings_sort_number
+    LiveTvChannelSort.NAME -> Res.string.live_tv_settings_sort_name
+}
+
 /**
  * What the viewer has hidden, and the way back.
  *

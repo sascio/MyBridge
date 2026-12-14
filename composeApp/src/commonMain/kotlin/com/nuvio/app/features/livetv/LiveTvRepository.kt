@@ -14,6 +14,7 @@ import com.nuvio.app.features.livetv.addon.mergeAddonChannels
 import com.nuvio.app.features.livetv.addon.vanishedAddonChannels
 import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
 import com.nuvio.app.features.livetv.filter.ChannelDisplayOverridesCodec
+import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
@@ -97,6 +98,8 @@ object LiveTvRepository {
             // first frame already shows them.
             displayOverrides = ChannelDisplayOverridesCodec.decode(LiveTvStorage.loadChannelDisplayOverridesBlob().orEmpty()),
             nameCleaning = ChannelDisplayOverridesCodec.decodeCleaning(LiveTvStorage.loadChannelNameCleaningBlob().orEmpty()),
+            hiddenGroupTags = readStoredLineSet(LiveTvStorage.loadHiddenGroupTagsBlob()),
+            channelSort = decodeChannelSort(LiveTvStorage.loadChannelSort()),
             // Read once here, so the section is present from the first frame for a
             // viewer whose channels come from an addon. The observer below keeps it
             // current from then on.
@@ -1054,6 +1057,42 @@ object LiveTvRepository {
         saveDisplayOverrides(ChannelDisplayOverrides())
     }
 
+    /**
+     * Hides every group whose name carries [tag] - "US", "4K", "NEWS" - or shows it again.
+     *
+     * One switch for many groups: a playlist with a hundred regional variants is not
+     * something a viewer wants to hide group by group.
+     */
+    fun setGroupTagHidden(tag: String, hidden: Boolean) {
+        ensureLoaded()
+        val key = tag.trim()
+        if (key.isBlank()) return
+        val current = _uiState.value.hiddenGroupTags
+        val updated = if (hidden) current + key else current - key
+        if (updated == current) return
+        LiveTvStorage.saveHiddenGroupTagsBlob(updated.sorted().joinToString("\n"))
+        _uiState.value = _uiState.value.copy(hiddenGroupTags = updated)
+    }
+
+    /** Shows every group tag again. */
+    fun clearGroupTagFilters() {
+        ensureLoaded()
+        if (_uiState.value.hiddenGroupTags.isEmpty()) return
+        LiveTvStorage.saveHiddenGroupTagsBlob("")
+        _uiState.value = _uiState.value.copy(hiddenGroupTags = emptySet())
+    }
+
+    /**
+     * How the list is ordered. Playlist order is the provider's own, which is the only
+     * one that is not a guess about what the viewer meant.
+     */
+    fun setChannelSort(sort: LiveTvChannelSort) {
+        ensureLoaded()
+        if (sort == _uiState.value.channelSort) return
+        LiveTvStorage.saveChannelSort(sort.name)
+        _uiState.value = _uiState.value.copy(channelSort = sort)
+    }
+
     private fun saveDisplayOverrides(overrides: ChannelDisplayOverrides) {
         LiveTvStorage.saveChannelDisplayOverridesBlob(ChannelDisplayOverridesCodec.encode(overrides))
         _uiState.value = _uiState.value.copy(displayOverrides = overrides)
@@ -1169,6 +1208,9 @@ object LiveTvRepository {
         _uiState.value = _uiState.value.copy(playlists = updated)
     }
 }
+
+private fun decodeChannelSort(raw: String?): LiveTvChannelSort =
+    LiveTvChannelSort.entries.firstOrNull { it.name == raw } ?: LiveTvChannelSort.PLAYLIST
 
 private const val LIVE_TV_MAX_RECENT_CHANNELS = 30
 
