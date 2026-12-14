@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.MoreVert
@@ -33,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,9 +54,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioTokens
@@ -68,7 +75,12 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.live_tv_button_play
+import nuvio.composeapp.generated.resources.live_tv_channel_actions
+import nuvio.composeapp.generated.resources.live_tv_channel_number
+import nuvio.composeapp.generated.resources.live_tv_channel_number_hint
 import nuvio.composeapp.generated.resources.live_tv_epg_guide_title
 import nuvio.composeapp.generated.resources.live_tv_epg_minutes_left
 import nuvio.composeapp.generated.resources.live_tv_epg_next
@@ -82,6 +94,10 @@ import nuvio.composeapp.generated.resources.live_tv_recording_schedule
 import nuvio.composeapp.generated.resources.live_tv_recording_status_scheduled
 import nuvio.composeapp.generated.resources.live_tv_reminder_add
 import nuvio.composeapp.generated.resources.live_tv_reminder_remove
+import nuvio.composeapp.generated.resources.live_tv_rename_channel
+import nuvio.composeapp.generated.resources.live_tv_rename_channel_hint
+import nuvio.composeapp.generated.resources.live_tv_rename_group
+import nuvio.composeapp.generated.resources.live_tv_rename_group_hint
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -210,6 +226,12 @@ fun LiveTvEpgGuideSheet(
     onHideChannel: (() -> Unit)? = null,
     /** Hides the channel's group from the grid; null when the channel has no group. */
     onHideGroup: ((String) -> Unit)? = null,
+    /** The viewer's own name for the channel; null clears it back to the provider's. */
+    onRenameChannel: ((String?) -> Unit)? = null,
+    /** The viewer's own channel number; null clears it. */
+    onRenumberChannel: ((Int?) -> Unit)? = null,
+    /** The viewer's own name for the channel's group. */
+    onRenameGroup: ((String?) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -302,6 +324,9 @@ fun LiveTvEpgGuideSheet(
                     channel = channel,
                     onHideChannel = onHideChannel,
                     onHideGroup = onHideGroup,
+                    onRenameChannel = onRenameChannel,
+                    onRenumberChannel = onRenumberChannel,
+                    onRenameGroup = onRenameGroup,
                 )
             }
         }
@@ -545,13 +570,17 @@ private fun ChannelOverflowMenu(
     channel: LiveTvChannel,
     onHideChannel: () -> Unit,
     onHideGroup: ((String) -> Unit)?,
+    onRenameChannel: ((String?) -> Unit)? = null,
+    onRenumberChannel: ((Int?) -> Unit)? = null,
+    onRenameGroup: ((String?) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(ChannelEditDialog.None) }
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(Res.string.live_tv_hide_channel),
+                contentDescription = stringResource(Res.string.live_tv_channel_actions),
                 tint = MaterialTheme.nuvio.colors.textMuted,
             )
         }
@@ -559,15 +588,35 @@ private fun ChannelOverflowMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.live_tv_hide_channel)) },
-                onClick = {
-                    expanded = false
-                    onHideChannel()
-                },
-            )
+            if (onRenameChannel != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.live_tv_rename_channel)) },
+                    onClick = {
+                        expanded = false
+                        editing = ChannelEditDialog.Rename(channel.name)
+                    },
+                )
+            }
+            if (onRenumberChannel != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.live_tv_channel_number)) },
+                    onClick = {
+                        expanded = false
+                        editing = ChannelEditDialog.Number
+                    },
+                )
+            }
             val group = channel.group?.trim().orEmpty()
             if (onHideGroup != null && group.isNotBlank()) {
+                if (onRenameGroup != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.live_tv_rename_group)) },
+                        onClick = {
+                            expanded = false
+                            editing = ChannelEditDialog.RenameGroup(group)
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.live_tv_hide_group)) },
                     onClick = {
@@ -576,6 +625,122 @@ private fun ChannelOverflowMenu(
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.live_tv_hide_channel)) },
+                onClick = {
+                    expanded = false
+                    onHideChannel()
+                },
+            )
+        }
+    }
+    when (val dialog = editing) {
+        ChannelEditDialog.None -> Unit
+        is ChannelEditDialog.Rename -> ChannelTextPrompt(
+            title = stringResource(Res.string.live_tv_rename_channel),
+            label = stringResource(Res.string.live_tv_rename_channel_hint),
+            initial = dialog.current,
+            onDismiss = { editing = ChannelEditDialog.None },
+            onConfirm = { value ->
+                editing = ChannelEditDialog.None
+                onRenameChannel?.invoke(value)
+            },
+        )
+        is ChannelEditDialog.RenameGroup -> ChannelTextPrompt(
+            title = stringResource(Res.string.live_tv_rename_group),
+            label = stringResource(Res.string.live_tv_rename_group_hint),
+            initial = dialog.current,
+            onDismiss = { editing = ChannelEditDialog.None },
+            onConfirm = { value ->
+                editing = ChannelEditDialog.None
+                onRenameGroup?.invoke(value)
+            },
+        )
+        ChannelEditDialog.Number -> ChannelNumberPrompt(
+            title = stringResource(Res.string.live_tv_channel_number),
+            hint = stringResource(Res.string.live_tv_channel_number_hint),
+            onDismiss = { editing = ChannelEditDialog.None },
+            onConfirm = { value ->
+                editing = ChannelEditDialog.None
+                onRenumberChannel?.invoke(value)
+            },
+        )
+    }
+}
+
+/** Which channel edit the menu has open; one value so two dialogs cannot show at once. */
+private sealed interface ChannelEditDialog {
+    data object None : ChannelEditDialog
+    data class Rename(val current: String) : ChannelEditDialog
+    data class RenameGroup(val current: String) : ChannelEditDialog
+    data object Number : ChannelEditDialog
+}
+
+/**
+ * A one-line prompt. An empty answer clears the override rather than storing "", which
+ * is how the reference reads it too: leaving the field blank means "use the provider's".
+ */
+@Composable
+private fun ChannelTextPrompt(
+    title: String,
+    label: String,
+    initial: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit,
+) {
+    var value by remember(initial) { mutableStateOf(initial) }
+    DialogSurface(onDismissRequest = onDismiss, title = title) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_cancel),
+                style = DialogButtonStyle.Secondary,
+                onClick = onDismiss,
+            )
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                style = DialogButtonStyle.Primary,
+                onClick = { onConfirm(value.trim().takeIf(String::isNotBlank)) },
+            )
+        }
+    }
+}
+
+/** A channel number, which is digits only: it is dialled from a remote. */
+@Composable
+private fun ChannelNumberPrompt(
+    title: String,
+    hint: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Int?) -> Unit,
+) {
+    var value by remember { mutableStateOf("") }
+    DialogSurface(onDismissRequest = onDismiss, title = title) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { typed -> value = typed.filter(Char::isDigit).take(5) },
+            label = { Text(hint) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_cancel),
+                style = DialogButtonStyle.Secondary,
+                onClick = onDismiss,
+            )
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                style = DialogButtonStyle.Primary,
+                onClick = { onConfirm(value.toIntOrNull()) },
+            )
         }
     }
 }

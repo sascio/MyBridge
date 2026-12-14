@@ -15,6 +15,8 @@ actual object LiveTvStorage {
     private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
     private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
     private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
+    private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
+    private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -205,6 +207,26 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(hiddenChannelIdsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelDisplayOverridesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelDisplayOverridesBlobKey), null)
+
+    actual fun saveChannelDisplayOverridesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelDisplayOverridesBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelNameCleaningBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelNameCleaningBlobKey), null)
+
+    actual fun saveChannelNameCleaningBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelNameCleaningBlobKey), blob)
             ?.apply()
     }
 }

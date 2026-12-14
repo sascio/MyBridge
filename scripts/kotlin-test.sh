@@ -23,7 +23,13 @@ if [ ! -f "$COMPILER" ] || [ ! -x "$JAVA" ]; then
 fi
 
 MAIN="$ROOT/composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv"
-TEST="$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/sports"
+# Both suites: the sports ports and the filter/display rules. The filter tests were
+# written but never compiled by this script, so a change that broke them passed here
+# and only failed in CI.
+TEST_DIRS=(
+    "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/sports"
+    "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/filter"
+)
 STUBS="$ROOT/scripts/compile-stubs"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -74,7 +80,7 @@ mapfile -t FILES < <(
     echo "$MAIN/LiveTvPlaylistBody.kt"
     echo "$MAIN/LiveTvTidyLink.kt"
     echo "$WORK/LiveTvRecordingScheduleModel.kt"
-    find "$TEST" -name '*.kt'
+    for dir in "${TEST_DIRS[@]}"; do find "$dir" -name '*.kt' 2>/dev/null; done
     echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvPlaylistFetchTest.kt"
     echo "$STUBS/kotlin-test.kt"
     echo "$WORK/LiveTvSportsSettings.kt"

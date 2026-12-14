@@ -54,4 +54,18 @@ internal expect object LiveTvStorage {
     /** Individually hidden channels, by id, one per line. */
     fun loadHiddenChannelIdsBlob(): String?
     fun saveHiddenChannelIdsBlob(blob: String)
+
+    /**
+     * The viewer's own names, numbers, group names and logos.
+     *
+     * Stored separate from the playlist: a provider renaming or renumbering a channel
+     * must not take the viewer's name for it with it, and a playlist that fails to
+     * load must not lose the names they typed.
+     */
+    fun loadChannelDisplayOverridesBlob(): String?
+    fun saveChannelDisplayOverridesBlob(blob: String)
+
+    /** How provider decoration is stripped from displayed names. */
+    fun loadChannelNameCleaningBlob(): String?
+    fun saveChannelNameCleaningBlob(blob: String)
 }

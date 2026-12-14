@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
@@ -914,6 +915,20 @@ fun LiveTvScreen(
                 onHideGroup = { group ->
                     guideChannelId = null
                     LiveTvRepository.setGroupHidden(group, hidden = true)
+                },
+                // Rename and renumber keep the sheet open: the viewer is editing the
+                // channel they are looking at, and closing it would lose their place.
+                onRenameChannel = { name ->
+                    LiveTvRepository.setChannelNameOverride(guideChannel.id, name)
+                },
+                onRenumberChannel = { number ->
+                    LiveTvRepository.setChannelNumberOverride(guideChannel.id, number)
+                },
+                onRenameGroup = { name ->
+                    LiveTvRepository.setGroupNameOverride(
+                        LiveTvGroupTags.groupIdOf(guideChannel),
+                        name,
+                    )
                 },
             )
         }

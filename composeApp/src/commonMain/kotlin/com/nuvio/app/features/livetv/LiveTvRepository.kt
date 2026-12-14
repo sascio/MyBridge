@@ -12,6 +12,9 @@ import com.nuvio.app.features.livetv.addon.isAddonChannel
 import com.nuvio.app.features.livetv.addon.loadAddonChannels
 import com.nuvio.app.features.livetv.addon.mergeAddonChannels
 import com.nuvio.app.features.livetv.addon.vanishedAddonChannels
+import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
+import com.nuvio.app.features.livetv.filter.ChannelDisplayOverridesCodec
+import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
 import com.nuvio.app.features.livetv.recovery.restoreChannelIds
@@ -90,6 +93,10 @@ object LiveTvRepository {
             // A group or channel the viewer hid stays hidden across launches.
             hiddenGroupIds = readStoredLineSet(LiveTvStorage.loadHiddenGroupIdsBlob()),
             hiddenChannelIds = readStoredLineSet(LiveTvStorage.loadHiddenChannelIdsBlob()),
+            // The viewer's own names and numbers, read back with the playlists so the
+            // first frame already shows them.
+            displayOverrides = ChannelDisplayOverridesCodec.decode(LiveTvStorage.loadChannelDisplayOverridesBlob().orEmpty()),
+            nameCleaning = ChannelDisplayOverridesCodec.decodeCleaning(LiveTvStorage.loadChannelNameCleaningBlob().orEmpty()),
             // Read once here, so the section is present from the first frame for a
             // viewer whose channels come from an addon. The observer below keeps it
             // current from then on.
@@ -962,6 +969,94 @@ object LiveTvRepository {
         if (updated == current) return
         LiveTvStorage.saveHiddenGroupIdsBlob(updated.sorted().joinToString("\n"))
         _uiState.value = _uiState.value.copy(hiddenGroupIds = updated)
+    }
+
+    /**
+     * The viewer's own name for a channel, or null to go back to the provider's.
+     *
+     * A name that matches what the provider already sends is stored as no override at all:
+     * keeping it would freeze the channel under the old name the moment the provider
+     * corrects it, which is the opposite of what typing the same name meant.
+     */
+    fun setChannelNameOverride(channelId: String, name: String?) {
+        ensureLoaded()
+        if (channelId.isBlank()) return
+        val trimmed = name?.trim()?.takeIf(String::isNotBlank)
+        val current = _uiState.value.displayOverrides
+        val providerName = _uiState.value.channels.firstOrNull { it.id == channelId }?.name
+        val stored = trimmed?.takeIf { it != providerName }
+        if (stored == current.channelNames[channelId]) return
+        val updated = current.channelNames.toMutableMap().apply {
+            if (stored == null) remove(channelId) else put(channelId, stored)
+        }
+        saveDisplayOverrides(current.copy(channelNames = updated))
+    }
+
+    /**
+     * The viewer's own number for a channel, or null to clear it.
+     *
+     * A number is a direct-dial address: the reference lets a viewer jump to a number on
+     * the remote, so a number that collides with another channel's would make one of them
+     * unreachable. A duplicate is refused rather than stored and silently shadowed.
+     */
+    fun setChannelNumberOverride(channelId: String, number: Int?) {
+        ensureLoaded()
+        if (channelId.isBlank()) return
+        val current = _uiState.value.displayOverrides
+        val stored = number?.takeIf { it > 0 }
+        val taken = stored != null && current.channelNumbers.any { (id, value) -> value == stored && id != channelId }
+        if (taken) return
+        if (stored == current.channelNumbers[channelId]) return
+        val updated = current.channelNumbers.toMutableMap().apply {
+            if (stored == null) remove(channelId) else put(channelId, stored)
+        }
+        saveDisplayOverrides(current.copy(channelNumbers = updated))
+    }
+
+    /** The viewer's own name for a group, or null to go back to the provider's. */
+    fun setGroupNameOverride(groupId: String, name: String?) {
+        ensureLoaded()
+        if (groupId.isBlank()) return
+        val trimmed = name?.trim()?.takeIf(String::isNotBlank)
+        val current = _uiState.value.displayOverrides
+        if (trimmed == current.groupNames[groupId]) return
+        val updated = current.groupNames.toMutableMap().apply {
+            if (trimmed == null) remove(groupId) else put(groupId, trimmed)
+        }
+        saveDisplayOverrides(current.copy(groupNames = updated))
+    }
+
+    /** A logo the viewer picked for a channel, or null to go back to the playlist's. */
+    fun setChannelLogoOverride(channelId: String, logoUrl: String?) {
+        ensureLoaded()
+        if (channelId.isBlank()) return
+        val trimmed = logoUrl?.trim()?.takeIf(String::isNotBlank)
+        val current = _uiState.value.displayOverrides
+        if (trimmed == current.channelLogos[channelId]) return
+        val updated = current.channelLogos.toMutableMap().apply {
+            if (trimmed == null) remove(channelId) else put(channelId, trimmed)
+        }
+        saveDisplayOverrides(current.copy(channelLogos = updated))
+    }
+
+    /** How provider decoration is stripped from the names the viewer has not named themselves. */
+    fun setNameCleaning(cleaning: ChannelNameCleaning) {
+        ensureLoaded()
+        if (cleaning == _uiState.value.nameCleaning) return
+        LiveTvStorage.saveChannelNameCleaningBlob(ChannelDisplayOverridesCodec.encodeCleaning(cleaning))
+        _uiState.value = _uiState.value.copy(nameCleaning = cleaning)
+    }
+
+    /** Forgets every rename, number, group name and logo the viewer set. */
+    fun resetDisplayOverrides() {
+        ensureLoaded()
+        if (_uiState.value.displayOverrides == ChannelDisplayOverrides()) return
+        saveDisplayOverrides(ChannelDisplayOverrides())
+    }
+
+    private fun saveDisplayOverrides(overrides: ChannelDisplayOverrides) {
+        LiveTvStorage.saveChannelDisplayOverridesBlob(ChannelDisplayOverridesCodec.encode(overrides))
+        _uiState.value = _uiState.value.copy(displayOverrides = overrides)
     }
 
     /** Brings one hidden channel back from the settings list. */

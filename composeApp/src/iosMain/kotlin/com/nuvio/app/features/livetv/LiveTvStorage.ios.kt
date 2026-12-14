@@ -14,6 +14,8 @@ actual object LiveTvStorage {
     private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
     private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
     private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
+    private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
+    private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -191,6 +193,30 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setObject(
             blob,
             forKey = ProfileScopedKey.of(hiddenChannelIdsBlobKey),
+        )
+    }
+
+    actual fun loadChannelDisplayOverridesBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelDisplayOverridesBlobKey),
+        )
+
+    actual fun saveChannelDisplayOverridesBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(channelDisplayOverridesBlobKey),
+        )
+    }
+
+    actual fun loadChannelNameCleaningBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelNameCleaningBlobKey),
+        )
+
+    actual fun saveChannelNameCleaningBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(channelNameCleaningBlobKey),
         )
     }
 }
