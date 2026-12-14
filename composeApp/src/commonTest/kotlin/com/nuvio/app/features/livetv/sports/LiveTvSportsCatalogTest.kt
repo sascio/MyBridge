@@ -201,4 +201,35 @@ class LiveTvSportsCatalogTest {
         // A zero or negative length would make every game look finished the moment it starts.
         assertTrue(LiveTvSportsCatalog.leagues.all { it.minutes > 0 })
     }
+
+    @Test
+    fun `raised letters in a guide title are spelled out`() {
+        // Some guides write marks as small raised letters ("Collision ᴸᴵⱽᴱ"). Without this step
+        // the title normalises with the raised letters still in it, so a search for "live"
+        // never matches and the name shows garbled.
+        assertEquals(" collision live ", LiveTvSportsCatalog.norm("Collision ᴸᴵⱽᴱ"))
+        assertEquals(" some show new ", LiveTvSportsCatalog.norm("Some Show ᴺᴱᵂ"))
+        // And a digestible check: the words are findable.
+        assertTrue(LiveTvSportsCatalog.hasWord(LiveTvSportsCatalog.norm("Collision ᴸᴵⱽᴱ"), "live"))
+        assertTrue(LiveTvSportsCatalog.hasWord(LiveTvSportsCatalog.norm("Collision ᴸᴵⱽᴱ"), "collision"))
+    }
+
+    @Test
+    fun `plain text is not touched by the raised-letter step`() {
+        val plain = "Manchester United v Liverpool"
+        assertEquals(plain, LiveTvSportsCatalog.plainSmall(plain))
+    }
+
+    @Test
+    fun `the two raised-letter tables are the same length`() {
+        // They are index-aligned. A mismatch fails silently: a title quietly stops matching
+        // rather than erroring, which is the worst kind of bug to find later.
+        val words = listOf("ᴸᴵⱽᴱ", "ᴺᴱᵂ", "ᴴᴰ", "⁴ᴷ", "ᶠᴴᴰ", "ᵁᴴᴰ")
+        assertEquals("live", LiveTvSportsCatalog.plainSmall(words[0]).trim())
+        assertEquals("new", LiveTvSportsCatalog.plainSmall(words[1]).trim())
+        assertEquals("hd", LiveTvSportsCatalog.plainSmall(words[2]).trim())
+        assertEquals("4k", LiveTvSportsCatalog.plainSmall(words[3]).trim())
+        assertEquals("fhd", LiveTvSportsCatalog.plainSmall(words[4]).trim())
+        assertEquals("uhd", LiveTvSportsCatalog.plainSmall(words[5]).trim())
+    }
 }

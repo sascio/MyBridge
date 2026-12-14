@@ -509,9 +509,41 @@ val leagues: List<League> = listOf(
      * result. The general path, which strips combining marks, is much slower, and this runs for
      * every show in the guide.
      */
+
+    /**
+     * Small raised letters some guides put in titles ("ᴸᴵⱽᴱ", "ᴺᴱᵂ", "ʟɪᴠᴇ"): superscript and
+     * small-capital letters, and the ordinary letter each one stands for.
+     *
+     * The two strings are index-aligned at 83 characters each — checked, because a mismatch
+     * fails silently and a name quietly stops matching instead of erroring.
+     */
+    private const val SMALL = "ᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᶦᶫᶰᶸᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ⁰¹²³⁴⁵⁶⁷⁸⁹⁺"
+    private const val PLAIN = "abdeghijklmnoprtuvwabcdefghijklmnoprstuvwxyzilnuabcdefghijklmnoprstuvwyz0123456789+"
+    private val smallRun = Regex("[$SMALL]+(?:\\s*[$SMALL]+)*")
+
+    /** The word a run of small raised letters spells ("ᴸᴵⱽᴱ" -> "live"). */
+    private fun plainOf(run: String): String = buildString {
+        for (ch in run) {
+            val index = SMALL.indexOf(ch)
+            when {
+                index >= 0 -> append(PLAIN[index])
+                ch.isWhitespace() -> append(' ')
+            }
+        }
+    }
+
+    /** Small raised letters as ordinary ones, as their own word ("Collision ᴸᴵⱽᴱ" -> "Collision live"). */
+    fun plainSmall(text: String): String {
+        if (text.none { it in SMALL }) return text
+        return text.replace(smallRun) { match -> " " + plainOf(match.value) + " " }
+    }
+
     fun norm(text: String): String {
         if (text.all { it.code < 128 }) return asciiNorm(text)
-        val lowered = foldAccents(text).lowercase().replace("&", " and ")
+        // The raised letters go first, so a show listed as "Collision ᴸᴵⱽᴱ" is still found by
+        // a search for "collision". The reference did this before folding accents, and the order
+        // matters: folding first would not touch them.
+        val lowered = foldAccents(plainSmall(text)).lowercase().replace("&", " and ")
         val stripped = buildString(lowered.length) {
             for (char in lowered) {
                 if (char.isLetterOrDigit()) append(char) else append(' ')
