@@ -62,5 +62,5 @@ object LiveTvSportsRecordings {
     }
 
     /** A length as "h:mm". */
-    fun label(minutes: Int): String = "%d:%02d".format(minutes / 60, minutes % 60)
+    fun label(minutes: Int): String = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
 }

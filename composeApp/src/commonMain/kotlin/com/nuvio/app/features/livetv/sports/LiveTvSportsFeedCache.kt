@@ -1,5 +1,8 @@
 package com.nuvio.app.features.livetv.sports
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+
 /**
  * Drops unused expired feed responses during cache activity, without evicting fresh ones.
  *
@@ -13,13 +16,14 @@ class LiveTvSportsFeedCache(private val clock: () -> Long) {
     private class Kept(val at: Long, val retainMs: Long, val value: Any)
 
     private val kept = HashMap<String, Kept>()
+    private val lock = SynchronizedObject()
     private var sweptAt = Long.MIN_VALUE
 
     /** How long to wait between sweeps: the reference swept at most once a minute. */
     private val sweepEveryMs = 60_000L
 
     val size: Int
-        get() = synchronized(kept) { kept.size }
+        get() = synchronized(lock) { kept.size }
 
     /**
      * [maxAgeMs] controls reuse on this request. [retainMs] must cover the longest reuse window
@@ -35,13 +39,13 @@ class LiveTvSportsFeedCache(private val clock: () -> Long) {
     ): T {
         val now = clock()
         sweep(now)
-        val existing = synchronized(kept) { kept[key]?.takeIf { now - it.at < maxAgeMs } }
+        val existing = synchronized(lock) { kept[key]?.takeIf { now - it.at < maxAgeMs } }
         if (existing != null) {
             @Suppress("UNCHECKED_CAST")
             return existing.value as T
         }
         val loaded = load()
-        synchronized(kept) {
+        synchronized(lock) {
             kept[key] = Kept(clock(), maxOf(maxAgeMs, retainMs), loaded)
         }
         return loaded
@@ -56,18 +60,18 @@ class LiveTvSportsFeedCache(private val clock: () -> Long) {
     ): T {
         val now = clock()
         sweep(now)
-        val existing = synchronized(kept) { kept[key]?.takeIf { now - it.at < maxAgeMs } }
+        val existing = synchronized(lock) { kept[key]?.takeIf { now - it.at < maxAgeMs } }
         if (existing != null) {
             @Suppress("UNCHECKED_CAST")
             return existing.value as T
         }
         val loaded = load()
-        synchronized(kept) { kept[key] = Kept(clock(), maxOf(maxAgeMs, retainMs), loaded) }
+        synchronized(lock) { kept[key] = Kept(clock(), maxOf(maxAgeMs, retainMs), loaded) }
         return loaded
     }
 
     private fun sweep(now: Long) {
-        synchronized(kept) {
+        synchronized(lock) {
             if (sweptAt != Long.MIN_VALUE && now >= sweptAt && now - sweptAt < sweepEveryMs) return
             sweptAt = now
             val it = kept.entries.iterator()
@@ -80,7 +84,7 @@ class LiveTvSportsFeedCache(private val clock: () -> Long) {
 
     /** Forgets everything, for a clock that has gone backwards or a test that wants a clean slate. */
     fun clear() {
-        synchronized(kept) {
+        synchronized(lock) {
             kept.clear()
             sweptAt = Long.MIN_VALUE
         }

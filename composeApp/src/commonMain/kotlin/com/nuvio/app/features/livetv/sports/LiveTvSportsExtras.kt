@@ -316,7 +316,7 @@ object LiveTvSportsExtras {
             }
         }
         // The top three, and one either side of each of this game's teams (in table order).
-        val keep = sortedSetOf(0, 1, 2)
+        val keep = mutableSetOf(0, 1, 2)
         rows.forEachIndexed { i, r ->
             if (r.mine) {
                 keep += i - 1
@@ -324,7 +324,7 @@ object LiveTvSportsExtras {
                 keep += i + 1
             }
         }
-        val slice = keep.filter { it in rows.indices }.map { rows[it] }.take(8)
+        val slice = keep.filter { it in rows.indices }.sorted().map { rows[it] }.take(8)
         val title = group.s("header") ?: st.s("header")
         return e.copy(tableTitle = title, tableHead = head, table = slice)
     }
