@@ -36,6 +36,8 @@ release for these entries.
   Align Sports day boundaries and labels with ordinary daylight-saving changes.
 - Resolve device subtitle languages before filtering the subtitle picker, and show
   available languages when no preference is configured.
+- Mark expired scheduled recordings as missed rather than capturing a later programme;
+  recording remains incomplete and is not verified for production use.
 - Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
   production release workflows continue to use their pinned Apple toolchain.
 - Add a dispatch-only Android emulator fixture for playlist import, channel browsing,

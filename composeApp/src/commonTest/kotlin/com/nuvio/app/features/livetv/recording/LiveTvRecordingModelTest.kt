@@ -82,6 +82,15 @@ class LiveTvRecordingModelTest {
     }
 
     @Test
+    fun anExpiredScheduleIsMissedInsteadOfRecordingTheWrongProgramme() {
+        val planned = planLiveTvRecording(channel, program(), now)
+        assertEquals(listOf(planned), liveTvRecordingsToStart(listOf(planned), planned.stopAtMillis - 1))
+        assertTrue(liveTvRecordingsToStart(listOf(planned), planned.stopAtMillis).isEmpty())
+        assertEquals(listOf(planned), liveTvRecordingsMissed(listOf(planned), planned.stopAtMillis))
+        assertTrue(liveTvRecordingsMissed(listOf(planned), planned.stopAtMillis - 1).isEmpty())
+    }
+
+    @Test
     fun aManualRecordingHasNoEndAndNeverAutoStops() {
         val manual = startManualLiveTvRecording(channel, now)
         assertEquals(LiveTvRecordingStatus.RECORDING, manual.status)

@@ -144,7 +144,16 @@ internal fun liveTvRecordingsToStart(
     recordings: List<LiveTvRecording>,
     nowMillis: Long,
 ): List<LiveTvRecording> = recordings.filter {
-    it.status == LiveTvRecordingStatus.SCHEDULED && nowMillis >= it.startedAtMillis
+    it.status == LiveTvRecordingStatus.SCHEDULED && nowMillis >= it.startedAtMillis &&
+        (it.stopAtMillis <= 0L || nowMillis < it.stopAtMillis)
+}
+
+/** A missed broadcast must not capture unrelated content after its scheduled end. */
+internal fun liveTvRecordingsMissed(
+    recordings: List<LiveTvRecording>,
+    nowMillis: Long,
+): List<LiveTvRecording> = recordings.filter {
+    it.status == LiveTvRecordingStatus.SCHEDULED && it.stopAtMillis > 0L && nowMillis >= it.stopAtMillis
 }
 
 /** Which capturing recordings have reached their scheduled end. */

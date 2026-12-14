@@ -167,8 +167,9 @@ iOS, and their parity remains incomplete. Known design limitations include:
 - **Recording** relies on a running app timer and the download subsystem. Its
   profile-scoped persistence is not isolated from in-flight transfer callbacks,
   cold-start channel loading is incomplete, and stopping a transfer does not yet
-  establish a verified playable partial-file URI. Expired schedules may be started
-  before stale entries are removed. Do not rely on this for recording until fixed
+  establish a verified playable partial-file URI. Expired schedules are marked
+  missed rather than starting late, but the timer must have loaded their profile.
+  Do not rely on this for recording until fixed
   and tested on both platforms.
 - **Reminders** surface inside Live TV rather than as OS notifications, so nothing
   claims a background wake-up that is not performed.

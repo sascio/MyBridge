@@ -79,6 +79,8 @@ mapfile -t FILES < <(
     find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
     echo "$MAIN/LiveTvChannelRefresh.kt"
+    echo "$MAIN/recording/LiveTvRecordingModel.kt"
+    echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/recording/LiveTvRecordingModelTest.kt"
     echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvChannelRefreshTest.kt"
     echo "$MAIN/LiveTvTitleMarks.kt"
     echo "$MAIN/LiveTvPlaylistBody.kt"

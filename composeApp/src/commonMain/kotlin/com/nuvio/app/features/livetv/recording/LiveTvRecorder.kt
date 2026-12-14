@@ -187,6 +187,9 @@ object LiveTvRecorder {
 
     /** Starts any scheduled recording that has come due. Call on a timer. */
     fun tick(nowMillis: Long = Clock.System.now().toEpochMilliseconds()) {
+        liveTvRecordingsMissed(_recordings.value, nowMillis).forEach { recording ->
+            update(recording.id) { finishLiveTvRecording(it, nowMillis, 0L, "Scheduled time passed while recording was unavailable") }
+        }
         val due = liveTvRecordingsToStart(_recordings.value, nowMillis)
         due.forEach { recording ->
             val channel = LiveTvRecordingChannels.find(recording.channelId)
