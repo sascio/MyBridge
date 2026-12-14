@@ -575,7 +575,9 @@ private fun ChannelOverflowMenu(
     onRenameGroup: ((String?) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(ChannelEditDialog.None) }
+    // Typed as the interface on purpose: `mutableStateOf(None)` infers the object's own
+    // type, and then the other cases cannot be assigned to it.
+    var editing by remember { mutableStateOf<ChannelEditDialog>(ChannelEditDialog.None) }
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(

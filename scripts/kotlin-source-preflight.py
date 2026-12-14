@@ -259,6 +259,65 @@ def check_unterminated_strings(relative: str, text: str) -> list[str]:
     return problems
 
 
+_SEALED_SINGLETONS: dict[object, set[str]] = {}
+
+
+def data_objects_of_sealed_interfaces() -> set[str]:
+    """`Outer.Name` for every data object declared inside a sealed interface.
+
+    `mutableStateOf(Outer.Name)` infers `Outer.Name`'s own type, not the interface, so a
+    later assignment of another case is "type mismatch: actual type is ..., but
+    Outer.Name was expected". It compiles for nobody and only shows up in a full build.
+    """
+    # The scan reads the whole source tree, so it is done once per ROOT rather than once
+    # per changed file.
+    if ROOT in _SEALED_SINGLETONS:
+        return _SEALED_SINGLETONS[ROOT]
+    names: set[str] = set()
+    _SEALED_SINGLETONS[ROOT] = names
+    root = ROOT / "composeApp/src"
+    if not root.is_dir():
+        return names
+    for path in root.rglob("*.kt"):
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for match in re.finditer(r"\b(?:sealed\s+)(?:interface|class)\s+(\w+)[^{]*\{", text):
+            container = match.group(1)
+            depth = 0
+            index = match.end() - 1
+            while index < len(text):
+                if text[index] == "{":
+                    depth += 1
+                elif text[index] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                index += 1
+            body = text[match.end():index]
+            for inner in re.finditer(r"\bdata\s+object\s+(\w+)", body):
+                names.add(f"{container}.{inner.group(1)}")
+    return names
+
+
+def check_state_of_singleton(relative: str, text: str, singletons: set[str]) -> list[str]:
+    """A `mutableStateOf` seeded with a sealed interface's data object."""
+    if not singletons:
+        return []
+    problems: list[str] = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if "mutableStateOf(" not in line:
+            continue
+        for match in re.finditer(r"mutableStateOf\s*\(\s*([A-Za-z_][\w.]*)\s*\)", line):
+            if match.group(1) in singletons:
+                problems.append(
+                    f"{relative}:{number}: mutableStateOf({match.group(1)}) infers the object's own "
+                    f"type - write mutableStateOf<TheInterface>({match.group(1)})"
+                )
+    return problems
+
+
 def check_file(
     relative: str,
     strings: set[str],
@@ -270,6 +329,7 @@ def check_file(
     text = path.read_text()
     problems: list[str] = check_braces(relative, text)
     problems.extend(check_unterminated_strings(relative, text))
+    problems.extend(check_state_of_singleton(relative, text, data_objects_of_sealed_interfaces()))
 
     # Resource references: only the files that use Res.string directly.
     uses_resource_api = "Res.string." in text

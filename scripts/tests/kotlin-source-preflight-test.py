@@ -100,6 +100,37 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         )
         self.assertEqual(self.module.check_file(relative, {"known", "other"}), [])
 
+    def test_a_mutable_state_of_a_data_object_is_reported(self):
+        # The compiler infers the object's own type, so a later assignment of another
+        # case is a type mismatch. It cost a 6-minute CI cycle to find.
+        relative = self.write(
+            "composeApp/src/commonMain/kotlin/State.kt",
+            "sealed interface Dialog {\n"
+            "    data object None : Dialog\n"
+            "    data class Edit(val x: String) : Dialog\n"
+            "}\n"
+            "var state = mutableStateOf(Dialog.None)\n",
+        )
+        # The scan of the source tree is cached per root, and earlier cases in this class
+        # already read it. Clear it so the file written above is seen.
+        self.module._SEALED_SINGLETONS.clear()
+        problems = self.module.check_file(relative, {"known"})
+        self.assertTrue(
+            any("infers the object" in p for p in problems),
+            f"expected a state-of-singleton report, got {problems}",
+        )
+
+    def test_a_typed_mutable_state_of_a_data_object_is_accepted(self):
+        relative = self.write(
+            "composeApp/src/commonMain/kotlin/State2.kt",
+            "sealed interface Dialog {\n"
+            "    data object None : Dialog\n"
+            "}\n"
+            "var state = mutableStateOf<Dialog>(Dialog.None)\n",
+        )
+        self.module._SEALED_SINGLETONS.clear()
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
     def test_a_multi_line_string_written_with_single_quotes_is_reported(self):
         # Exactly what reached CI: a playlist written as "#EXTM3U\n..." in a single-quoted
         # literal. It does not compile, and the failure only arrives after a Gradle cycle.
