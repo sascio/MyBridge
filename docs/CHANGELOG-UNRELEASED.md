@@ -20,6 +20,9 @@ release for these entries.
 - Decode declared Latin-1, Windows-1252 and UTF-16 playlist bodies, including BOMs,
   while retaining UTF-8 as the default. Added HTTP fixture coverage for redirects,
   gzip, request headers and relative channel/guide metadata.
+- Require Android's normal certificate trust and hostname verification for playlist
+  downloads instead of silently accepting untrusted TLS certificates. Providers using
+  invalid or self-signed certificates must fix their TLS configuration.
 - Retain a failed add-on's previously loaded channels independently of successful
   add-on refreshes; distinguish failed catalogues from removed or disabled sources.
 - Preserve configured playlist channels when only one source fails and retain add-on

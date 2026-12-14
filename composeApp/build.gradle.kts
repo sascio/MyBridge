@@ -1057,6 +1057,7 @@ kotlin {
                 implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
                 implementation("androidx.work:work-testing:${libs.versions.androidx.work.get()}")
                 implementation("com.squareup.okhttp3:mockwebserver:5.3.2")
+                implementation("com.squareup.okhttp3:okhttp-tls:5.3.2")
                 implementation("io.mockk:mockk:1.13.12")
             }
             if (androidDistribution == "full") {

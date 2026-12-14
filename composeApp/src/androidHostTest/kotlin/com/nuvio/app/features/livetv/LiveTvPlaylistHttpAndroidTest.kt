@@ -7,12 +7,28 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import javax.net.ssl.SSLException
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvPlaylistHttpAndroidTest {
+    @Test
+    fun selfSignedPlaylistCertificatesAreRejected() = runBlocking {
+        val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val certificates = HandshakeCertificates.Builder().heldCertificate(serverIdentity).build()
+        MockWebServer().use { server ->
+            server.useHttps(certificates.sslSocketFactory(), false)
+            server.enqueue(MockResponse().setBody("#EXTM3U\n"))
+            server.start()
+            assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.url("/list").toString()) }
+        }
+    }
+
     @Test
     fun redirectedGzipPlaylistCarriesHeadersAndResolvesItsMetadata() = runBlocking {
         MockWebServer().use { server ->

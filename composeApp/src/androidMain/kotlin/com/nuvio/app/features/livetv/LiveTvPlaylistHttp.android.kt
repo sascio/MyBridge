@@ -31,9 +31,8 @@ import java.util.concurrent.TimeUnit
  *   playlist over a slow link is not cut off mid-download;
  * - redirects followed, including HTTPS-to-HTTP, which is what playlist servers do;
  * - retries on a flaky connection;
- * - [LiveTvForgivingTls], so a provider whose certificate this device cannot verify
- *   still works (the device's own check runs first and the server's name is still
- *   checked);
+ * - the system TLS trust and hostname checks, so credentials cannot be sent to a
+ *   server with an untrusted certificate;
  * - the body read straight from the stream with no size cap and no truncation marker:
  *   a `m3u_plus` catalogue is legitimately large, and a cut-off playlist is worse than
  *   a slow one.
@@ -62,17 +61,6 @@ internal object LiveTvPlaylistHttp {
                     maxRequestsPerHost = 4
                 },
             )
-            .apply {
-                // Only for addresses the viewer typed in: a certificate this device cannot
-                // verify is let through, with the device's own check still running first.
-                val forgivingTrust = LiveTvForgivingTls.trustManager
-                val forgivingSocket = LiveTvForgivingTls.socketFactory
-                if (forgivingTrust != null && forgivingSocket != null) {
-                    // The pair is set together: OkHttp reads the trust manager to build its
-                    // certificate chain cleaner, and the hostname check is left as it is.
-                    sslSocketFactory(forgivingSocket, forgivingTrust)
-                }
-            }
             .build()
     }
 
