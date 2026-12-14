@@ -37,7 +37,10 @@ class LiveTv247MatcherTest {
     fun `a leading article is dropped so The Matrix matches Matrix`() {
         assertEquals("matrix", LiveTv247Matcher.norm("The Matrix"))
         assertEquals("matrix", LiveTv247Matcher.norm("  matrix  "))
-        assertEquals("a team", LiveTv247Matcher.norm("A-Team"))
+        // "A-Team" keeps its "a": the article regex wants whitespace after it, and the hyphen is
+        // filtered out rather than turned into a space. So this is "ateam", not "team" and not
+        // "a team" - the reference's own output, which the 24/7 channel names are matched against.
+        assertEquals("ateam", LiveTv247Matcher.norm("A-Team"))
     }
 
     @Test

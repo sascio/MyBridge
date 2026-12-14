@@ -145,7 +145,10 @@ class LiveTvMultiviewLayoutTest {
     fun `full screen cycles only through filled panes`() {
         val filled = listOf(0, 2)
         assertEquals(2, liveTvMultiviewNextFullPane(filled, from = 0, forward = true))
-        assertEquals(0, liveTvMultiviewNextFullPane(filled, from = 0, forward = false))
+        // Backwards from the first wraps to the last, which is what a cycle means: pressing
+        // left on the first full-screen pane must go somewhere, not nowhere.
+        assertEquals(2, liveTvMultiviewNextFullPane(filled, from = 0, forward = false))
+        assertEquals(0, liveTvMultiviewNextFullPane(filled, from = 2, forward = true))
         // A pane that is not filled starts from the first one.
         assertEquals(0, liveTvMultiviewNextFullPane(filled, from = 1, forward = true))
         // Nothing to move to leaves the highlight alone.
