@@ -118,4 +118,22 @@ class LiveTvM3uHeadersTest {
             LiveTvPlaylist("p", "n", LiveTvPlaylistType.Url, "u", userAgent = "  SomeAgent/1.0 ").effectiveUserAgent,
         )
     }
+    @Test
+    fun sharedUrlWithDifferentGroupsAndHeadersKeepsBothChannels() {
+        val channels = parseM3uPlaylist(
+            """
+            #EXTM3U
+            #EXTINF:-1 group-title="News",One
+            #EXTVLCOPT:http-user-agent=First
+            https://example.test/live
+            #EXTINF:-1 group-title="Sports",Two
+            #EXTVLCOPT:http-user-agent=Second
+            https://example.test/live
+            """.trimIndent(),
+        )
+        assertEquals(listOf("News", "Sports"), channels.map { it.group })
+        assertEquals(listOf("First", "Second"), channels.map { it.headers["User-Agent"] })
+        assertEquals(2, channels.map { it.id }.toSet().size)
+    }
+
 }

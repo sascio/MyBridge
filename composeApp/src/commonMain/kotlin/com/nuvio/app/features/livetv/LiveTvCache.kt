@@ -203,9 +203,9 @@ internal object LiveTvCacheStore {
 
 /**
  * Bumped when the channel list is read differently, so lists saved by an older version are
- * loaded again (4: channel numbers are retained when restoring a cached playlist).
+ * loaded again (5: retain distinct playlist entries that share a stream URL).
  */
-private const val ChannelsCacheFormat = 4
+private const val ChannelsCacheFormat = 5
 
 internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildString {
     append("v").append(ChannelsCacheFormat).append(';')

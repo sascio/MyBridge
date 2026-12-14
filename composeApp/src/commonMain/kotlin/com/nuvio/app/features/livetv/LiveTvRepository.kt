@@ -497,6 +497,7 @@ object LiveTvRepository {
         refreshJob = scope.launch {
             val loadedChannels = mutableListOf<LiveTvChannel>()
             val failedPlaylistNames = mutableListOf<String>()
+            val failedSourceIds = mutableSetOf<String>()
             val playlistFailureReasons = mutableListOf<String>()
             val playlistEpgUrls = mutableListOf<String>()
 
@@ -547,6 +548,7 @@ object LiveTvRepository {
                         // The reason travels with the name: "could not be loaded" alone
                         // left the viewer with a link that fails and nothing to act on.
                         failedPlaylistNames += playlist.name
+                        failedSourceIds += playlist.id
                         playlistFailureReasons += "${playlist.name}: ${error.message ?: "could not be loaded"}"
                         log.w(error) { "Failed to load live TV playlist ${playlist.name}" }
                     },
@@ -558,6 +560,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Xtream"
+                    failedSourceIds += XTREAM_PLAYLIST_ID
                     playlistFailureReasons += "Xtream: ${error.message ?: "could not be loaded"}"
                     log.w(error) { "Failed to load Xtream provider" }
                 },
@@ -567,30 +570,30 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Stalker Portal"
+                    failedSourceIds += STALKER_PLAYLIST_ID
                     playlistFailureReasons += "Stalker Portal: ${error.message ?: "could not be loaded"}"
                     log.w(error) { "Failed to load Stalker provider" }
                 },
             )
 
-            val fetchedChannels = withContext(Dispatchers.Default) { loadedChannels.distinctBy { it.streamUrl } }
             val previousChannels = _uiState.value.channels
-            val keepPrevious = fetchedChannels.isEmpty() &&
-                failedPlaylistNames.isNotEmpty() &&
-                previousChannels.isNotEmpty() &&
-                channelsSignature == signature
+            val previousPlaylists = previousChannels.filterNot { it.isAddonChannel() }
+            val previousAddons = previousChannels.filter { it.isAddonChannel() }
+            val fetchedChannels = withContext(Dispatchers.Default) {
+                val retainedSourceIds = if (channelsSignature == signature) failedSourceIds else emptySet()
+                val reservedIds = previousPlaylists.filter { it.playlistId in retainedSourceIds }.mapTo(HashSet()) { it.id }
+                val fresh = uniqueLiveTvChannelIds(loadedChannels, previousPlaylists, reservedIds)
+                retainFailedLiveTvChannels(fresh, previousPlaylists, retainedSourceIds)
+            }
             // A channel a provider has moved comes back with a new id, which would
             // orphan the viewer's favourite. Recover those before publishing the list,
             // and rewrite the stored ids so the recovery is not merely cosmetic.
-            val recovered = if (keepPrevious) {
-                emptyList()
-            } else {
-                withContext(Dispatchers.Default) {
-                    LostChannels.recover(
-                        lostIds = previousChannels.map { it.id }.toSet() - fetchedChannels.map { it.id }.toSet(),
-                        previous = previousChannels,
-                        available = fetchedChannels,
-                    )
-                }
+            val recovered = withContext(Dispatchers.Default) {
+                LostChannels.recover(
+                    lostIds = previousPlaylists.map { it.id }.toSet() - fetchedChannels.map { it.id }.toSet(),
+                    previous = previousPlaylists,
+                    available = fetchedChannels,
+                )
             }
             if (recovered.isNotEmpty()) {
                 val restored = restoreChannelIds(
@@ -613,7 +616,8 @@ object LiveTvRepository {
                 )
             }
 
-            val channels = if (keepPrevious) previousChannels else fetchedChannels
+            // Keep add-on rows visible until their own independent refresh completes.
+            val channels = fetchedChannels + previousAddons
             // The playlist list is read back from the state rather than from the snapshot
             // this refresh started with: a download that needed the fallback agent has
             // stored it in the meantime, and writing the old list here would lose it.
@@ -637,18 +641,18 @@ object LiveTvRepository {
             // written under the agent the next start will look for - otherwise the whole
             // playlist is downloaded again on every launch.
             val liveSignature = liveTvChannelSourceSignature(_uiState.value)
-            if (!keepPrevious) {
-                val channelsChanged = previousChannels.isNotEmpty() &&
-                    withContext(Dispatchers.Default) { previousChannels != fetchedChannels }
-                if (channelsChanged) restoredEpg = null
-                detectedEpgUrls = playlistEpgUrls.distinct()
-                channelsSignature = liveSignature
-                if (fetchedChannels.isNotEmpty()) {
-                    val epgUrls = detectedEpgUrls
-                    val savedAt = Clock.System.now().toEpochMilliseconds()
-                    withContext(Dispatchers.Default) {
-                        LiveTvCacheStore.saveChannels(liveSignature, savedAt, epgUrls, fetchedChannels)
-                    }
+            val channelsChanged = previousPlaylists.isNotEmpty() &&
+                withContext(Dispatchers.Default) { previousPlaylists != fetchedChannels }
+            if (channelsChanged) restoredEpg = null
+            detectedEpgUrls = if (failedSourceIds.isNotEmpty() && channelsSignature == signature) {
+                (detectedEpgUrls + playlistEpgUrls).distinct()
+            } else playlistEpgUrls.distinct()
+            channelsSignature = liveSignature
+            if (fetchedChannels.isNotEmpty()) {
+                val epgUrls = detectedEpgUrls
+                val savedAt = Clock.System.now().toEpochMilliseconds()
+                withContext(Dispatchers.Default) {
+                    LiveTvCacheStore.saveChannels(liveSignature, savedAt, epgUrls, fetchedChannels)
                 }
             }
             refreshEpg(force = false)
@@ -1244,12 +1248,12 @@ internal fun parseM3uPlaylist(
 ): List<LiveTvChannel> = M3uParser.parse(payload).toChannels(playlist)
 
 private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?): List<LiveTvChannel> {
-    val seen = HashSet<String>(channels.size)
+    val seen = HashSet<ParsedM3uChannel>(channels.size)
     val mapped = ArrayList<LiveTvChannel>(channels.size)
     channels.forEach { entry ->
-        // A playlist commonly lists the same stream once per quality tier or region.
-        // Keeping the first is what the grid wants, and it keeps identity stable.
-        if (entry.streamUrl.isBlank() || !seen.add(entry.streamUrl)) return@forEach
+        // Only exact repeats collapse. The same URL can represent distinct groups,
+        // guide identities or request headers and must not silently lose those rows.
+        if (entry.streamUrl.isBlank() || !seen.add(entry)) return@forEach
         mapped += LiveTvChannel(
             id = stableChannelId(entry.streamUrl, mapped.size),
             name = entry.name,

@@ -19,6 +19,8 @@ release for these entries.
   malformed escapes and legacy single-byte values.
 - Retain a failed add-on's previously loaded channels independently of successful
   add-on refreshes; distinguish failed catalogues from removed or disabled sources.
+- Preserve configured playlist channels when only one source fails and retain add-on
+  rows during playlist refresh; keep distinct entries sharing a stream URL.
 
 ## Status at merge
 
