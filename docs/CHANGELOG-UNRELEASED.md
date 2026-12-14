@@ -411,8 +411,8 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 - The Sports tab opens a dedicated hub with event details, followed leagues and
   teams, standings, and channel matches. The new route retains full feed team IDs
   and checks parental locks before starting a channel. This is not yet a full
-  parity implementation: additional sports feeds, controls and device testing
-  remain outstanding.
+  parity implementation: additional sports feeds and controls need implementation;
+  this new destination also needs its own device testing.
 - URL playlist inputs accept a missing scheme (defaulting to HTTP, as in the
   reference). Explicit HTTPS addresses remain HTTPS.
 - For playlists without a custom User-Agent, HTTP 403/406 and non-playlist web
