@@ -98,7 +98,7 @@ project scope forbids.
 | Catch-up clock correction (`catchup-correction`) | **ported** | `correctionHours` |
 | Alternative catch-up link forms on retry | blocked | Needs per-provider retry memory in the player; follow-up |
 | Multiview (2–4 simultaneous channels) | ported | `features/livetv/multiview/` — up to four tiles, each its own `PlatformPlayerSurface` engine instance with `liveStream`, one audible tile, tap to hear / tap again to open. Selection rules are a pure model (16 tests). Bounded by device decode capability, not by platform |
-| DVR / recording and scheduling | ported | `features/livetv/recording/` — manual and guide-scheduled capture through the app's existing download transfer, with padding, statuses, persistence and a recordings screen (15 tests). Capture runs until the provider ends the response or the user stops it; a schedule whose app is not running starts on next launch |
+| DVR / recording and scheduling | partial | `features/livetv/recording/` contains manual and guide-scheduled transfer code, statuses and a recordings screen. Profile isolation, cold-start scheduling, stopping/playing partial captures and real streams are not verified and need fixes. |
 | Reminders and notifications for upcoming programmes | ported | `features/livetv/LiveTvReminders.kt` — offer from the guide sheet, due a minute before and for ten after, Watch tunes the channel through the parental gate (11 tests). Surfaces while Live TV is open rather than as an OS notification, so no background wake-up is claimed |
 | Parental controls / PIN for channel groups | ported | `features/livetv/LiveTvParental.kt` — PIN locks named groups and optionally adult-looking ones, enforced at the single place a channel can start, session-scoped unlock, managed in Live TV settings (11 tests) |
 | Crash reporting / report server | inapplicable | StreamBridge has Sentry-based reporting |
@@ -162,15 +162,14 @@ Multiview, recording, reminders and parental controls have source implementation
 behind common interfaces. They have not been demonstrated end-to-end on Android or
 iOS, and their parity remains incomplete. Known design limitations include:
 
-- **Multiview** is bounded by how many streams a device can decode, not by
-  platform. A host that cannot sustain four tiles fails individual tiles rather
-  than the grid.
-- **Recording** captures until the provider ends the response or the user stops it.
-  An endless live stream cannot complete on its own, so a scheduled recording stops
-  by cancelling at its planned end and keeps what was written (hence a distinct
-  *partly recorded* status). A schedule that comes due while the app is not running
-  starts on next launch; one whose programme has entirely passed is dropped after a
-  day rather than started late.
+- **Multiview** is bounded by device decode capability; behavior when a device
+  cannot sustain all tiles has not been demonstrated.
+- **Recording** relies on a running app timer and the download subsystem. Its
+  profile-scoped persistence is not isolated from in-flight transfer callbacks,
+  cold-start channel loading is incomplete, and stopping a transfer does not yet
+  establish a verified playable partial-file URI. Expired schedules may be started
+  before stale entries are removed. Do not rely on this for recording until fixed
+  and tested on both platforms.
 - **Reminders** surface inside Live TV rather than as OS notifications, so nothing
   claims a background wake-up that is not performed.
 - **Parental controls** unlock for the session only. Closing the app re-locks, and
