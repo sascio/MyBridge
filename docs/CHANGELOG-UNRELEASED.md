@@ -12,7 +12,7 @@ release for these entries.
 
 - Refuse profile creation when the authoritative account profile read fails; refresh
   before choosing a slot, serialize local creation requests, and display errors instead
-  of closing the editor on failure. This adapts NuvioMobile's profile-overwrite fix.
+  of closing the editor on failure, preventing accidental profile overwrite.
 - Preserve playlist channel numbers in the Live TV disk cache and invalidate older
   cached channel lists so those numbers can be repopulated from the source.
 - Decode UTF-8 percent-encoded playlist request headers correctly while tolerating
