@@ -89,6 +89,13 @@ import nuvio.composeapp.generated.resources.live_tv_settings_playlist_source_loc
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_local
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_url
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_url_label
+import nuvio.composeapp.generated.resources.live_tv_settings_section_hidden
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_description
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_empty
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_channels_title
+import nuvio.composeapp.generated.resources.live_tv_settings_hidden_groups_title
+import nuvio.composeapp.generated.resources.live_tv_show_channel
+import nuvio.composeapp.generated.resources.live_tv_show_all_hidden
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_hint
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_label
 import nuvio.composeapp.generated.resources.live_tv_settings_save_playlist
@@ -221,6 +228,22 @@ internal fun LazyListScope.liveTvSettingsContent(
         }
     }
 
+    if (uiState.hiddenChannelIds.isNotEmpty() || uiState.hiddenGroupIds.isNotEmpty()) {
+        item {
+            SettingsSection(
+                title = stringResource(Res.string.live_tv_settings_section_hidden),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    LiveTvHiddenSettingsRow(
+                        isTablet = isTablet,
+                        uiState = uiState,
+                    )
+                }
+            }
+        }
+    }
+
     item {
         SettingsSection(
             title = stringResource(Res.string.live_tv_parental_settings_title),
@@ -243,6 +266,109 @@ internal fun LazyListScope.liveTvSettingsContent(
  * user locks groups that actually exist rather than typing names. Nothing here is
  * destructive: removing the PIN unlocks everything rather than hiding controls.
  */
+/**
+ * What the viewer has hidden, and the way back.
+ *
+ * A channel can be hidden from its sheet in the player. Without a list like this one,
+ * a single hidden channel would be gone for good unless the viewer hid everything and
+ * used the empty-grid escape hatch - hiding one channel of a thousand is a normal thing
+ * to do, and needing to hide the rest to find it again is not.
+ */
+@Composable
+private fun LiveTvHiddenSettingsRow(
+    isTablet: Boolean,
+    uiState: LiveTvUiState,
+) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    val namesById = remember(uiState.channels) {
+        uiState.channels.associate { it.id to it.name }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.live_tv_settings_hidden_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (uiState.hiddenChannelIds.isEmpty() && uiState.hiddenGroupIds.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_settings_hidden_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (uiState.hiddenChannelIds.isNotEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_settings_hidden_channels_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            uiState.hiddenChannelIds.sorted().forEach { channelId ->
+                // The name comes from the loaded channels. A hidden channel whose playlist
+                // is gone still needs a row, so the id is the fallback label.
+                LiveTvHiddenEntryRow(
+                    label = namesById[channelId] ?: channelId,
+                    onShow = { LiveTvRepository.showChannel(channelId) },
+                )
+            }
+        }
+
+        if (uiState.hiddenGroupIds.isNotEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_settings_hidden_groups_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            uiState.hiddenGroupIds.sorted().forEach { group ->
+                LiveTvHiddenEntryRow(
+                    label = group,
+                    onShow = { LiveTvRepository.showGroup(group) },
+                )
+            }
+        }
+
+        if (uiState.hiddenChannelIds.isNotEmpty() || uiState.hiddenGroupIds.isNotEmpty()) {
+            TextButton(onClick = { LiveTvRepository.showAllHiddenChannels() }) {
+                Text(stringResource(Res.string.live_tv_show_all_hidden))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTvHiddenEntryRow(
+    label: String,
+    onShow: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onShow) {
+            Text(stringResource(Res.string.live_tv_show_channel))
+        }
+    }
+}
+
 @Composable
 private fun LiveTvParentalSettingsRow(
     isTablet: Boolean,

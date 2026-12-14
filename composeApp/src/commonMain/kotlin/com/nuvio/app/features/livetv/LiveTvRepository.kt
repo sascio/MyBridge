@@ -964,6 +964,12 @@ object LiveTvRepository {
         _uiState.value = _uiState.value.copy(hiddenGroupIds = updated)
     }
 
+    /** Brings one hidden channel back from the settings list. */
+    fun showChannel(channelId: String) = setChannelHidden(channelId, hidden = false)
+
+    /** Brings one hidden group back from the settings list. */
+    fun showGroup(group: String) = setGroupHidden(group, hidden = false)
+
     /** Brings back every channel and group the viewer had hidden. */
     fun showAllHiddenChannels() {
         ensureLoaded()

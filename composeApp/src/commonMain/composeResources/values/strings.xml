@@ -1142,6 +1142,13 @@
     <string name="live_tv_epg_on_now">On now</string>
     <string name="live_tv_epg_guide_title">TV Guide</string>
     <string name="live_tv_hide_channel">Hide this channel</string>
+    <string name="live_tv_settings_section_hidden">Hidden</string>
+    <string name="live_tv_settings_hidden_description">Channels and groups you hid from the grid. Show one to bring it back.</string>
+    <string name="live_tv_settings_hidden_empty">Nothing is hidden.</string>
+    <string name="live_tv_settings_hidden_channels_title">Hidden channels</string>
+    <string name="live_tv_settings_hidden_groups_title">Hidden groups</string>
+    <string name="live_tv_show_channel">Show</string>
+    <string name="live_tv_show_all_hidden">Show all</string>
     <string name="live_tv_hide_group">Hide this group</string>
     <string name="live_tv_show_hidden_channels">Show hidden channels</string>
     <string name="live_tv_hidden_channels_note">%1$d hidden</string>
