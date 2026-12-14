@@ -469,6 +469,40 @@ val leagues: List<League> = listOf(
         }
     }
 
+    /**
+     * Leagues the viewer follows something in, ported from the reference `followedLeagueIds`.
+     *
+     * A followed team pulls in its own league and the other competitions its club or country also
+     * plays in: a Premier League club plays in the Champions League and the FA Cup, and a country
+     * plays qualifiers and friendlies, all under the same team id. Following the club once should
+     * therefore show its cup games too, or half its season is missing from My Teams.
+     */
+    fun followedLeagueIds(follows: LiveTvSportsFollows): Set<String> {
+        val out = LinkedHashSet<String>()
+        follows.teams.forEach { team ->
+            out += team.leagueId
+            out += relatedLeagues(team.leagueId)
+        }
+        out += follows.leagues
+        out += follows.pins
+        return out
+    }
+
+    /**
+     * The leagues worth keeping fresh for this viewer, ported from the reference `activeLeagues`:
+     * the region's leagues in its order, plus anything followed even if the region would hide it.
+     */
+    fun activeLeagues(
+        settings: LiveTvSportsSettings,
+        follows: LiveTvSportsFollows,
+        deviceRegionCode: String = "",
+    ): List<League> {
+        val mine = followedLeagueIds(follows)
+        return ordered(settings, deviceRegionCode).filter {
+            shown(it, settings, deviceRegionCode) || it.id in mine
+        }
+    }
+
     /** The sports in the region's order, each once (the reference `sportsOrder`). */
     fun sportsOrder(settings: LiveTvSportsSettings, deviceRegionCode: String = ""): List<Sport> =
         ordered(settings, deviceRegionCode).map { it.sport }.distinct()
