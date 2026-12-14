@@ -482,6 +482,7 @@ object LiveTvRepository {
         refreshJob = scope.launch {
             val loadedChannels = mutableListOf<LiveTvChannel>()
             val failedPlaylistNames = mutableListOf<String>()
+            val playlistFailureReasons = mutableListOf<String>()
             val playlistEpgUrls = mutableListOf<String>()
 
             val playlistResults = enabledPlaylists.map { playlist ->
@@ -522,7 +523,10 @@ object LiveTvRepository {
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
+                        // The reason travels with the name: "could not be loaded" alone
+                        // left the viewer with a link that fails and nothing to act on.
                         failedPlaylistNames += playlist.name
+                        playlistFailureReasons += "${playlist.name}: ${error.message ?: "could not be loaded"}"
                         log.w(error) { "Failed to load live TV playlist ${playlist.name}" }
                     },
                 )
@@ -533,6 +537,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Xtream"
+                    playlistFailureReasons += "Xtream: ${error.message ?: "could not be loaded"}"
                     log.w(error) { "Failed to load Xtream provider" }
                 },
             )
@@ -541,6 +546,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Stalker Portal"
+                    playlistFailureReasons += "Stalker Portal: ${error.message ?: "could not be loaded"}"
                     log.w(error) { "Failed to load Stalker provider" }
                 },
             )
@@ -597,9 +603,11 @@ object LiveTvRepository {
                 channels = channels,
                 isLoading = false,
                 errorMessage = when {
-                    channels.isEmpty() && failedPlaylistNames.isNotEmpty() -> "Playlist could not be loaded."
+                    channels.isEmpty() && failedPlaylistNames.isNotEmpty() ->
+                        "Playlist could not be loaded. ${playlistFailureReasons.joinToString("; ")}"
                     channels.isEmpty() -> "No channels found in these playlists."
-                    failedPlaylistNames.isNotEmpty() -> "Some playlists could not be loaded: ${failedPlaylistNames.joinToString()}"
+                    failedPlaylistNames.isNotEmpty() ->
+                        "Some playlists could not be loaded: ${playlistFailureReasons.joinToString("; ")}"
                     else -> null
                 },
             )
