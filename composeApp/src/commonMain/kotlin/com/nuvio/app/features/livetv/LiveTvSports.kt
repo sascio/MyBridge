@@ -55,10 +55,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
@@ -86,7 +83,6 @@ internal val liveTvSportsLeagues = listOf(
     LiveTvSportsLeague("fra.1", "Ligue 1", "soccer/fra.1"),
     LiveTvSportsLeague("uefa.champions", "Champions League", "soccer/uefa.champions"),
     LiveTvSportsLeague("uefa.europa", "Europa League", "soccer/uefa.europa"),
-    LiveTvSportsLeague("idn.1", "Liga 1 Indonesia", "soccer/idn.1"),
     LiveTvSportsLeague("nba", "NBA", "basketball/nba"),
     LiveTvSportsLeague("nfl", "NFL", "football/nfl"),
     LiveTvSportsLeague("nhl", "NHL", "hockey/nhl"),
@@ -257,73 +253,65 @@ object LiveTvSportsRepository : com.nuvio.app.features.livetv.sports.SportsPageS
     }
 
     private suspend fun fetchScoreboard(league: LiveTvSportsLeague, url: String): List<LiveTvSportsEvent> {
+        // The ported parser is built around the catalog's leagues, so one the catalog does not
+        // carry cannot be read through it. Skip it rather than fail the whole refresh: the list
+        // here is this page's own, and a league added to it ahead of the catalog must cost its
+        // own row, not every other league's.
+        val catalogLeague = LiveTvSportsCatalog.league(league.path)
+            ?: run {
+                InAppLogger.warn(SPORTS_LOG_TAG, "league not in the catalog: " + league.path)
+                return emptyList()
+            }
         val text = httpGetTextWithHeaders(url, headers)
-        val root = json.parseToJsonElement(text) as? JsonObject ?: return emptyList()
-        val raw = root.arr("events")
-        var firstFailure: String? = null
-        val parsed = raw.mapNotNull { element ->
-            val event = element as? JsonObject ?: return@mapNotNull null
-            runCatching { parseEvent(event, league) }
-                .onFailure { if (firstFailure == null) firstFailure = it.message ?: it::class.simpleName }
-                .getOrNull()
-        }
-        if (raw.isNotEmpty() && parsed.isEmpty()) {
-            val reason = firstFailure?.let { failure -> " ($failure)" }.orEmpty()
-            error("0 of " + raw.size + " events readable" + reason)
-        }
+        val count = eventsArraySize(text)
+        val parsed = parseScoreboard(catalogLeague, text, Clock.System.now().toEpochMilliseconds())
+        // An empty answer from a feed that did list events is a parse failure worth reporting:
+        // silently returning nothing makes a broken parser look like a quiet day in the league.
+        if (count > 0 && parsed.isEmpty()) error("0 of " + count + " events readable")
         return parsed
     }
 
-    private fun parseEvent(event: JsonObject, league: LiveTvSportsLeague): LiveTvSportsEvent? {
-        val id = event.str("id") ?: return null
-        val rawDate = event.str("date")
-        val startMillis = rawDate?.let(::parseEspnDate) ?: error("unreadable date: " + rawDate)
-        val statusType = (event.obj("status") ?: event.arr("competitions").firstObj()?.obj("status"))?.obj("type")
-        val state = when (statusType?.str("state")) {
-            "in" -> LiveTvSportsState.Live
-            "post" -> LiveTvSportsState.Finished
+    /**
+     * Reads a scoreboard with the ported parser, then maps to the card model this page draws.
+     *
+     * The ported [LiveTvSportsFeeds.parseScoreboard] already handles the things a hand-rolled
+     * reader gets wrong — a race weekend's sessions, a multi-day tournament's state, the clock
+     * running down, cricket's own status line — so the page reads through it rather than keeping
+     * a second parser that would drift away from it.
+     */
+    private fun parseScoreboard(league: League, raw: String, nowMs: Long): List<LiveTvSportsEvent> =
+        LiveTvSportsFeeds.parseScoreboard(league, raw, nowMs = nowMs).map { it.toCard(league) }
+
+    /** How many events a scoreboard claims to carry, for telling an empty day from a parse failure. */
+    private fun eventsArraySize(raw: String): Int =
+        (json.parseToJsonElement(raw) as? JsonObject)?.let { root ->
+            (root["events"] as? JsonArray)?.size
+        } ?: 0
+
+    private fun SportsEvent.toCard(league: League) = LiveTvSportsEvent(
+        id = id,
+        league = LiveTvSportsLeague(league.id, league.name, league.espnPath ?: league.id),
+        name = title,
+        startMillis = startMs,
+        state = when (state) {
+            GameState.LIVE -> LiveTvSportsState.Live
+            GameState.POST -> LiveTvSportsState.Finished
             else -> LiveTvSportsState.Upcoming
-        }
-        val competitions = event.arr("competitions").mapNotNull { it as? JsonObject }
-        val competition = if (league.id == "ufc") competitions.lastOrNull() else competitions.firstOrNull()
-        val competitors = competition?.arr("competitors").orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
-            val team = item.obj("team")
-            val athlete = item.obj("athlete")
-            val name = team?.str("displayName") ?: athlete?.str("displayName") ?: return@mapNotNull null
+        },
+        statusDetail = status ?: note.orEmpty(),
+        // The card shows the two sides with their scores; the ported model keeps them as [Side]s.
+        competitors = listOfNotNull(home, away).map { side ->
             LiveTvSportsCompetitor(
-                name = name,
-                shortName = team?.str("shortDisplayName") ?: athlete?.str("shortName") ?: name,
-                logoUrl = team?.str("logo") ?: athlete?.obj("flag")?.str("href"),
-                score = item.str("score"),
-                isHome = item.str("homeAway") == "home",
-                isWinner = (item["winner"] as? JsonPrimitive)?.contentOrNull == "true",
+                name = side.team.name,
+                shortName = side.team.abbr.ifBlank { side.team.name },
+                logoUrl = side.team.logo,
+                score = side.score,
+                isHome = side.home,
+                isWinner = side.winner,
             )
-        }.sortedBy { if (it.isHome) 1 else 0 }
-        val broadcasts = buildList {
-            competitions.forEach { comp ->
-                comp.arr("broadcasts").forEach { broadcast ->
-                    (broadcast as? JsonObject)?.arr("names")?.forEach { name ->
-                        (name as? JsonPrimitive)?.contentOrNull?.let(::add)
-                    }
-                }
-                comp.arr("geoBroadcasts").forEach { broadcast ->
-                    (broadcast as? JsonObject)?.obj("media")?.str("shortName")?.let(::add)
-                }
-            }
-        }.map(String::trim).filter(String::isNotBlank).distinctBy(String::lowercase)
-        return LiveTvSportsEvent(
-            id = id,
-            league = league,
-            name = event.str("name") ?: event.str("shortName") ?: competitors.joinToString(" vs ") { it.name },
-            startMillis = startMillis,
-            state = state,
-            statusDetail = statusType?.str("shortDetail") ?: statusType?.str("detail").orEmpty(),
-            competitors = competitors,
-            broadcasts = broadcasts,
-        )
-    }
-}
+        }.sortedBy { if (it.isHome) 1 else 0 },
+        broadcasts = broadcasts,
+    )
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L
 
@@ -362,32 +350,6 @@ private fun espnDates(nowMillis: Long): LiveTvSportsDates {
     val days = (-1..2).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
     return LiveTvSportsDates(range = "${days.first()}-${days.last()}", days = days)
 }
-
-private val espnDateRegex = Regex("""(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?""")
-
-private fun parseEspnDate(value: String): Long? {
-    val match = espnDateRegex.find(value) ?: return null
-    val g = match.groupValues
-    val year = g[1].toInt()
-    val month = g[2].toInt()
-    val day = g[3].toInt()
-    val hour = g[4].toInt()
-    val minute = g[5].toInt()
-    val second = g.getOrNull(6)?.toIntOrNull() ?: 0
-    val y = if (month <= 2) year - 1 else year
-    val era = (if (y >= 0) y else y - 399) / 400
-    val yoe = y - era * 400
-    val mp = if (month > 2) month - 3 else month + 9
-    val doy = (153 * mp + 2) / 5 + day - 1
-    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-    val days = era * 146097L + doe - 719468L
-    return ((days * 24 + hour) * 60 + minute) * 60_000L + second * 1000L
-}
-
-private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
-private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-private fun JsonObject.arr(key: String): List<JsonElement> = (this[key] as? JsonArray)?.toList().orEmpty()
-private fun List<JsonElement>.firstObj() = firstOrNull() as? JsonObject
 
 // ---------------------------------------------------------------------------------------------
 // Channel matching
