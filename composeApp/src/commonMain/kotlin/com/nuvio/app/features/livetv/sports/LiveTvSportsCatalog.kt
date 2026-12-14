@@ -16,7 +16,7 @@ object LiveTvSportsCatalog {
     private val NA = setOf("US", "CA")
     private val EVERYWHERE = League.ALL_REGIONS
 
-val leagues: List<League> = listOf(
+    val leagues: List<League> = listOf(
         // ---- American football
         // NFL and NBA: on by default in the US and Canada only (elsewhere, add them in Leagues or follow a team).
         League("football/nfl", Sport.AMERICAN_FOOTBALL, "NFL", "NFL", "football/nfl", guideWords = listOf("NFL"),

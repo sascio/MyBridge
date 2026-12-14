@@ -2,6 +2,7 @@ package com.nuvio.app.features.livetv.sports
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -78,7 +79,7 @@ class LiveTvSportsSessionsTest {
     @Test
     fun `wrestling never merges`() {
         // Every show is its own event; merging would join two wrestlers' separate matches.
-        val wrestling = leagues.firstOrNull { it.sport == Sport.WRESTLING }
+        val wrestling = LiveTvSportsCatalog.leagues.firstOrNull { it.sport == Sport.WRESTLING }
         if (wrestling == null) return
         val events = listOf(
             ev("a", "WrestleMania Night One", wrestling.id, base, base + 3 * hour),
