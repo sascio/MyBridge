@@ -33,10 +33,14 @@ FILTER="$SRC/filter"
 
 case "$TARGET" in
     --all)    FILES=$(find "$SRC" "$STUBS" -name '*.kt' | grep -v '/iosMain/') ;;
-    --sports) FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt'
+    --sports) FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
+                          ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
                       echo "$SRC/LiveTvModels.kt") ;;
-    *)        FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt'
+    *)        FILES=$(find "$SRC/sports" "$STUBS" -name '*.kt' \
+                          ! -name 'kotlin-test.kt' ! -name 'test-runner.kt' \
+                          ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt'
                       find "$FILTER" -name '*.kt' 2>/dev/null
                       echo "$SRC/LiveTvModels.kt") ;;
 esac
