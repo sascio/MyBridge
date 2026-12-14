@@ -18,6 +18,12 @@ on:
         type: boolean
   workflow_dispatch:
     inputs:
+      runner:
+        description: Runner for independent verification (release gates use xcode-27)
+        required: false
+        type: choice
+        options: [xcode-27, macos-15]
+        default: xcode-27
       cache_read_only:
         description: Restore shared caches without writing from this run
         required: false
@@ -39,10 +45,10 @@ concurrency:
 jobs:
   ios-simulator-tests:
     name: iOS simulator Kotlin tests
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 180
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.runner == 'macos-15' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.1.app/Contents/Developer' }}
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       KOTLIN_DAEMON_JVMARGS: -Xmx8192M
       NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx12288M

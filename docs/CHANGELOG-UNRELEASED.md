@@ -21,6 +21,8 @@ release for these entries.
   add-on refreshes; distinguish failed catalogues from removed or disabled sources.
 - Preserve configured playlist channels when only one source fails and retain add-on
   rows during playlist refresh; keep distinct entries sharing a stream URL.
+- Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
+  production release workflows continue to use their pinned Apple toolchain.
 
 ## Status at merge
 
