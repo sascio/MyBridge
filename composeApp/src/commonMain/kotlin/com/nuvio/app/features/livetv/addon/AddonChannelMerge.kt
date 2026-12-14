@@ -54,8 +54,9 @@ internal fun addonChannelsToLiveTv(addonChannels: List<AddonChannel>): List<Live
  * Folds freshly loaded addon channels into an existing grid.
  *
  * Playlist channels are kept exactly as they are - a failed addon load must not disturb
- * them - and addon channels are replaced wholesale, so a channel the addon stopped
- * returning disappears from the grid without touching anything the user owns.
+ * them - successful addon sources are replaced, while failed sources keep their old
+ * channels. A channel a successful source stopped returning disappears from the grid
+ * without touching anything the user owns.
  *
  * Favourites and history are keyed by channel id, and an addon channel's id is derived
  * from its source and upstream id, so a channel that comes back after an addon outage
@@ -64,6 +65,7 @@ internal fun addonChannelsToLiveTv(addonChannels: List<AddonChannel>): List<Live
 internal fun mergeAddonChannels(
     existing: List<LiveTvChannel>,
     addonChannels: List<LiveTvChannel>,
+    failedSourceIds: Set<String> = emptySet(),
 ): List<LiveTvChannel> {
     val playlists = existing.filterNot { it.isAddonChannel() }
     val priorAddon = existing.filter { it.isAddonChannel() }.associateBy { it.id }
@@ -73,7 +75,13 @@ internal fun mergeAddonChannels(
     val refreshed = addonChannels.map { fresh ->
         priorAddon[fresh.id]?.let { fresh.copy(epgId = it.epgId) } ?: fresh
     }
-    return playlists + refreshed
+    // Keep only channels from sources that actually failed. Sources that succeeded,
+    // were disabled, or were uninstalled must not inherit stale rows indefinitely.
+    val refreshedIds = refreshed.mapTo(HashSet()) { it.id }
+    val retained = existing.filter {
+        it.isAddonChannel() && it.playlistId in failedSourceIds && it.id !in refreshedIds
+    }
+    return playlists + refreshed + retained
 }
 
 /**

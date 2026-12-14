@@ -719,30 +719,21 @@ object LiveTvRepository {
             }
             val load = loadAddonChannels(sources)
             val current = _uiState.value
-            // An addon that failed says nothing about whether its channels still exist, and
-            // a total outage must not empty the grid: the viewer would watch their channels
-            // disappear for a reason that has nothing to do with the channels. Keep what is
-            // already showing and report the failure instead.
-            val keptOnFailure = load.channels.isEmpty() && load.errors.isNotEmpty()
-            val refreshed = if (keptOnFailure) {
-                current.channels
-            } else {
-                mergeAddonChannels(
-                    existing = current.channels,
-                    addonChannels = addonChannelsToLiveTv(load.channels),
-                )
-            }
-            // A channel that went away is worth saying out loud, but it is not a reason to
-            // delete the id a favourite or history entry points at.
-            val vanished = if (keptOnFailure) {
-                // Nothing was removed, so nothing has vanished.
-                emptyList()
-            } else {
-                vanishedAddonChannels(current.channels, refreshed)
-            }
+            // A failed source says nothing about whether its old channels vanished.
+            // Preserve that source independently while still applying successful updates
+            // and removals from other sources.
+            val refreshed = mergeAddonChannels(
+                existing = current.channels,
+                addonChannels = addonChannelsToLiveTv(load.channels),
+                failedSourceIds = load.errors.keys,
+            )
+            val vanished = vanishedAddonChannels(current.channels, refreshed)
+            val sourceLabels = sources.associate { it.id to it.displayName }
             _uiState.value = current.copy(
                 channels = refreshed,
-                addonChannelErrors = load.errors.values.toList(),
+                addonChannelErrors = load.errors.map { (id, problem) ->
+                    "${sourceLabels[id] ?: "Add-on"}: $problem"
+                },
                 vanishedAddonChannelNames = vanished.map { it.name },
             )
             if (playlistSignature.isNotBlank() && refreshed.isNotEmpty()) {

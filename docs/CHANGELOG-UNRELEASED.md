@@ -17,6 +17,8 @@ release for these entries.
   cached channel lists so those numbers can be repopulated from the source.
 - Decode UTF-8 percent-encoded playlist request headers correctly while tolerating
   malformed escapes and legacy single-byte values.
+- Retain a failed add-on's previously loaded channels independently of successful
+  add-on refreshes; distinguish failed catalogues from removed or disabled sources.
 
 ## Status at merge
 

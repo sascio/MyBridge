@@ -202,6 +202,26 @@ class AddonChannelTest {
     }
 
     @Test
+    fun oneFailingAddonKeepsItsChannelsWhileSuccessfulSourcesRefresh() {
+        val before = addonChannelsToLiveTv(listOf(
+            addonChannel("old-a", sourceId = "a"),
+            addonChannel("old-b", sourceId = "b"),
+            addonChannel("disabled", sourceId = "c"),
+        ))
+        val fresh = addonChannelsToLiveTv(listOf(addonChannel("new-b", sourceId = "b")))
+        val after = mergeAddonChannels(before, fresh, failedSourceIds = setOf("a"))
+        assertEquals(setOf("addon:a::old-a", "addon:b::new-b"), after.map { it.id }.toSet())
+        assertEquals(setOf("addon:b::old-b", "addon:c::disabled"), vanishedAddonChannels(before, after).map { it.id }.toSet())
+    }
+
+    @Test
+    fun retryDoesNotDuplicateRetainedAddonChannels() {
+        val before = addonChannelsToLiveTv(listOf(addonChannel("one", sourceId = "a")))
+        val after = mergeAddonChannels(before, before, failedSourceIds = setOf("a"))
+        assertEquals(1, after.size)
+    }
+
+    @Test
     fun refreshingAddonChannelsReplacesRatherThanAccumulates() {
         val first = addonChannelsToLiveTv(listOf(addonChannel("gone")))
         val after = mergeAddonChannels(first, addonChannelsToLiveTv(listOf(addonChannel("new"))))
