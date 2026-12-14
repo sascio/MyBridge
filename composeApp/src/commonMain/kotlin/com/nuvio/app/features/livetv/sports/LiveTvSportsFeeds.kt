@@ -286,7 +286,7 @@ object LiveTvSportsFeeds {
             // A race weekend is judged by its sessions, each with its own time and state, not by
             // the weekend as a whole. Racing leagues are events, so this has to come before the
             // generic event return below or it never runs at all.
-            if (league.sport == Sport.RACING && state != GameState.OFF) {
+            if (league.sport == Sport.RACING) {
                 LiveTvSportsFeedsEvents.raceWeekend(
                     league = league,
                     ev = ev,

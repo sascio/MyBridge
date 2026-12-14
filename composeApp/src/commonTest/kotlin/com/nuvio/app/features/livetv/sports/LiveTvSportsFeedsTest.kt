@@ -503,6 +503,22 @@ class LiveTvSportsFeedsTest {
     }
 
     @Test
+    fun `a postponed race is still shown, as postponed`() {
+        // raceWeekend declines a weekend the feed has called off, so it falls through to the event
+        // path - which must keep it on the page rather than drop it, or a postponed grand prix
+        // would silently disappear from the week.
+        val raw = """
+            {"events":[{"id":"16","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
+              "status":{"type":{"state":"post","name":"STATUS_POSTPONED","description":"Postponed"}},
+              "competitions":[{"date":"2026-03-01T15:00Z","status":{"type":{"state":"post"}}}]}]}
+        """.trimIndent()
+        val event = LiveTvSportsFeeds.parseEvent(racing, Feeds.root(raw)!!, nowMs = 1_000L)
+        assertNotNull(event)
+        assertEquals(GameState.OFF, event!!.state)
+        assertEquals("Postponed", event.status)
+    }
+
+    @Test
     fun `a leaderboard reads the running order`() {
         val raw = """
             {"id":"15","date":"2026-03-02T15:00Z","name":"Bahrain Grand Prix",
