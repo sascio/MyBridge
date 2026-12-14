@@ -27,7 +27,14 @@ object LiveTvSportsGuideScan {
      * half-hours, and a guide entry landing in any of them is a hit for the game.
      */
     class GuideSlot(
-        /** What is being looked for: the game's title words, already normalised. */
+        /**
+         * What is being looked for: the game's title words, each one a single plain word.
+         *
+         * [LiveTvSportsCatalog.norm] pads its result with spaces so that whole-word matching is a
+         * plain `indexOf`. A *word* taken from that is therefore padded too, and a padded word
+         * matches nothing — normalize with [LiveTvSportsCatalog.norm] and then trim, which is what
+         * [slotFor] does.
+         */
         val words: Set<String>,
         /** The first half-hour's start. */
         val fromMs: Long,
@@ -52,6 +59,21 @@ object LiveTvSportsGuideScan {
         val category: String?,
         val normTitle: String,
         val normDescription: String,
+    )
+
+    /** One slot per set of words, with the words normalised the way the scan compares them. */
+    fun slotFor(
+        words: Collection<String>,
+        fromMs: Long,
+        toMs: Long,
+        minStopMs: Long,
+        slot: List<LiveTvEpgProgram> = emptyList(),
+    ) = GuideSlot(
+        words = words.mapTo(LinkedHashSet()) { LiveTvSportsCatalog.norm(it).trim() },
+        fromMs = fromMs,
+        toMs = toMs,
+        minStopMs = minStopMs,
+        slot = slot,
     )
 
     /**

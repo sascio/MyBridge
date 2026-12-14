@@ -37,19 +37,23 @@ class LiveTvSportsGuideScanTest {
         normDescription = description?.let(::norm) ?: "",
     )
 
+    // Built through slotFor, which is how a caller is meant to make one: norm() pads its result,
+    // and a padded word matches nothing.
     private fun slot(words: List<String>, from: Long, to: Long, minStop: Long) =
-        LiveTvSportsGuideScan.GuideSlot(
-            words = words.map(::norm).toSet(),
-            fromMs = from,
-            toMs = to,
-            minStopMs = minStop,
-            slot = emptyList(),
-        )
+        LiveTvSportsGuideScan.slotFor(words, from, to, minStop)
 
     private fun scan(
         slots: List<LiveTvSportsGuideScan.GuideSlot>,
         vararg listings: LiveTvSportsGuideScan.Listing,
     ) = LiveTvSportsGuideScan.hitsBySlot(slots) { emit -> listings.forEach(emit) }
+
+    @Test
+    fun `a slot's words are plain words, not padded ones`() {
+        // norm returns " arsenal " so that matching is a plain indexOf; a slot must hold "arsenal"
+        // or nothing it is given will ever match.
+        val s = slot(listOf("Arsenal"), base, base + hour, base)
+        assertEquals(setOf("arsenal"), s.words)
+    }
 
     @Test
     fun `a show naming both teams is a hit`() {
@@ -72,13 +76,15 @@ class LiveTvSportsGuideScanTest {
 
     @Test
     fun `a whole word is required, not a prefix`() {
+        // "Arsenal America" does contain the word Arsenal, so it matches - that is what a whole-word
+        // test means, and the reference matched it too. What must not match is a title where the
+        // letters are only a prefix of a longer word.
         val s = slot(listOf("Arsenal"), base, base + 2 * hour, base)
         val hits = scan(
             listOf(s),
-            listing(listOf("c"), base + hour, base + 2 * hour, "Arsenal America"),
-            listing(listOf("c2"), base + hour, base + 2 * hour, "Arsenal"),
+            listing(listOf("c"), base + hour, base + 2 * hour, "Arsenals of the World"),
+            listing(listOf("c2"), base + hour, base + 2 * hour, "Arsenal America"),
         )
-        // Only the exact title matches.
         assertEquals(listOf("c2"), hits[0].map { it.channelKey })
     }
 
