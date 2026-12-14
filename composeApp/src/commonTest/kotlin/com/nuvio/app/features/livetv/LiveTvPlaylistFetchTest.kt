@@ -48,6 +48,7 @@ class LiveTvPlaylistFetchTest {
                 if (agent == "browser") "<html>login</html>" else ""
             }
         }
+        Unit
     }
 
     @Test

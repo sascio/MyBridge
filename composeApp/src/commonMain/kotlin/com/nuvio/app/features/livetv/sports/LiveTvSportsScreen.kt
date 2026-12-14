@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -137,7 +138,9 @@ fun LiveTvSportsScreen(
         SportsTeamsPicker(
             settings = settings,
             follows = follows,
+            events = events,
             onToggleLeague = { league -> LiveTvSportsRepository.toggleFollowedLeague(league.id) },
+            onToggleTeam = { team -> LiveTvSportsRepository.toggleFollowedTeam(team) },
             onDismiss = {
                 pickerOpen = false
                 LiveTvSportsRepository.markSetUp()
@@ -619,7 +622,9 @@ private fun SportsTablePage(leagueId: String, standings: Standings?, onBack: () 
 private fun SportsTeamsPicker(
     settings: LiveTvSportsSettings,
     follows: LiveTvSportsFollows,
+    events: List<SportsEvent>,
     onToggleLeague: (League) -> Unit,
+    onToggleTeam: (TeamInfo) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -630,6 +635,13 @@ private fun SportsTeamsPicker(
             needle.isBlank() || LiveTvSportsCatalog.hasWord(LiveTvSportsCatalog.norm(it.name), needle) ||
                 LiveTvSportsCatalog.norm(it.name).contains(needle)
         }
+    }
+
+    val teams = remember(events, query) {
+        val needle = LiveTvSportsCatalog.norm(query).trim()
+        events.flatMap { it.sides }.map { it.team }.distinctBy { it.key }
+            .filter { team -> needle.isBlank() || LiveTvSportsCatalog.norm(team.name + " " + team.fullName + " " + team.abbr).contains(needle) }
+            .sortedBy { it.name.lowercase() }
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -647,14 +659,39 @@ private fun SportsTeamsPicker(
                 color = tokens.colors.textPrimary,
             )
         }
-        Text(
-            text = "Pick the leagues you follow. Their games lead My Sports, and each has its own table.",
-            color = tokens.colors.textSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 8.dp),
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search teams and leagues") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         )
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(leagues, key = { it.id }) { league ->
+            if (teams.isNotEmpty()) {
+                item(key = "heading:teams") { SectionHeading("Teams in upcoming and recent events") }
+                items(teams, key = { "team:" + it.key }) { team ->
+                    val following = follows.followsTeam(team.leagueId, team.id)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable { onToggleTeam(team) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        team.logo?.let { logo ->
+                            AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(30.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(team.name, color = tokens.colors.textPrimary, fontWeight = FontWeight.Medium)
+                            Text(LiveTvSportsCatalog.league(team.leagueId)?.name.orEmpty(), color = tokens.colors.textSecondary, fontSize = 12.sp)
+                        }
+                        Icon(if (following) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = if (following) "Following" else "Follow",
+                            tint = if (following) Color(0xFFF5C542) else tokens.colors.textSecondary)
+                    }
+                }
+            }
+            item(key = "heading:leagues") { SectionHeading("Leagues") }
+            items(leagues, key = { "league:" + it.id }) { league ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
