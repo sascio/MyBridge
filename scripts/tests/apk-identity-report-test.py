@@ -26,26 +26,6 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / ".github/apk-identity-report.py"
 VERSION_PROPERTIES = REPO / "streambridge.version.properties"
 
-
-def tree_version():
-    """The version this tree declares, so fixtures follow a bump instead of pinning one.
-
-    These fixtures are synthetic APKs, not assertions about which version ships. A
-    literal here turns every version bump into a test failure in a file that has
-    nothing to do with the bump - which is what happened at 0.1.23.
-    """
-    name = code = None
-    for line in VERSION_PROPERTIES.read_text(encoding="utf-8").splitlines():
-        if line.startswith("STREAMBRIDGE_VERSION_NAME="):
-            name = line.split("=", 1)[1].strip()
-        elif line.startswith("STREAMBRIDGE_VERSION_CODE="):
-            code = line.split("=", 1)[1].strip()
-    assert name and code, "streambridge.version.properties is missing a version"
-    return name, code
-
-
-TREE_NAME, TREE_CODE = tree_version()
-
 failures = []
 
 
@@ -72,19 +52,15 @@ Signer #1 certificate SHA-256 digest: {digest}
 """
 
 
-def write_shims(directory, apk_abi="arm64-v8a", code=None, name=None,
+def write_shims(directory, apk_abi="arm64-v8a", code="122", name="0.1.22",
                 dn="CN=Android Debug,O=Android,C=US",
                 digest="aa" * 32, badging=True):
     """Create fake aapt2/apksigner whose output describes one synthetic APK.
-
-    The default version is the tree's own, read from streambridge.version.properties.
 
     The signer shims honour ``APK_SIGNER_<basename>`` so a test can give two APKs
     in one set different signing keys, which is the case a real set must never
     be in.
     """
-    code = code or TREE_CODE
-    name = name or TREE_NAME
     aapt2 = directory / "aapt2"
     aapt2.write_text(
         "#!/bin/sh\n"
@@ -182,8 +158,8 @@ def test_reports_values_from_the_apk_not_the_config():
         check("report exits 0", result.returncode == 0, result.stdout + result.stderr)
         apk_record = report["apks"][0]
         check("package read from badging", apk_record.get("package") == "com.streambridge.app")
-        check("version code read from badging", apk_record.get("version_code") == TREE_CODE)
-        check("version name read from badging", apk_record.get("version_name") == TREE_NAME)
+        check("version code read from badging", apk_record.get("version_code") == "122")
+        check("version name read from badging", apk_record.get("version_name") == "0.1.22")
         check("abi read from badging", apk_record.get("abis") == "arm64-v8a")
 
 
@@ -226,7 +202,7 @@ def test_debug_signed_is_distinguished_from_custom_signing():
 def test_version_mismatch_fails_the_step():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        # The APK says 0.1.19 while streambridge.version.properties says the tree version.
+        # The APK says 0.1.19 while streambridge.version.properties says 0.1.22.
         aapt2, apksigner = write_shims(tmp, name="0.1.19", code="119")
         apk = make_apk(tmp / "stale.apk")
         result, _ = run_report(
@@ -235,7 +211,7 @@ def test_version_mismatch_fails_the_step():
         )
         check("a stale version fails the step", result.returncode == 1, result.stdout)
         check("the mismatch names both values",
-              "0.1.19" in result.stdout and TREE_NAME in result.stdout, result.stdout)
+              "0.1.19" in result.stdout and "0.1.22" in result.stdout, result.stdout)
 
 
 def test_matching_version_passes():
