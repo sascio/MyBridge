@@ -39,6 +39,7 @@ import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -181,13 +182,17 @@ object LiveTvSportsRepository : SportsPageSource {
     private val _standings = MutableStateFlow<Map<String, Standings>>(emptyMap())
     val standings: StateFlow<Map<String, Standings>> = _standings.asStateFlow()
 
-    private var loaded = false
+    private var loadedProfileId: Int? = null
     private var job: Job? = null
 
-    /** Reads what the viewer saved once, before the first search. */
+    /** Reload the current profile before reading or writing its sports preferences. */
     private fun ensureLoaded() {
-        if (loaded) return
-        loaded = true
+        val profileId = ProfileRepository.activeProfileId
+        if (loadedProfileId == profileId) return
+        job?.cancel()
+        job = null
+        loadedProfileId = profileId
+        _uiState.value = LiveTvSportsUiState()
         _settings.value = LiveTvSportsSettings.fromJson(LiveTvStorage.loadSportsSettingsBlob())
         _follows.value = LiveTvSportsFollows.fromJson(LiveTvStorage.loadSportsFollowsBlob())
     }
@@ -284,6 +289,7 @@ object LiveTvSportsRepository : SportsPageSource {
 
     /** Refreshes when stale: every minute while something is live, otherwise every five minutes. */
     fun refreshIfStale() {
+        ensureLoaded()
         val state = _uiState.value
         if (state.isLoading) return
         val now = Clock.System.now().toEpochMilliseconds()
