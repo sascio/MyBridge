@@ -234,4 +234,239 @@ class LiveTvSportsStandingsTest {
         )
         assertTrue(premier.playoffLines(StandingsView.LEAGUE).isEmpty())
     }
+
+    // ---- form ----
+
+    private fun played(id: String, homeScore: String, awayScore: String) = SportsEvent(
+        id = id,
+        leagueId = "soccer/eng.1",
+        startMs = 1_000L,
+        state = GameState.POST,
+        title = "H v A",
+        home = Side(team = TeamInfo("soccer/eng.1", "H", "Home", "Home", "HOM"), score = homeScore),
+        away = Side(team = TeamInfo("soccer/eng.1", "A", "Away", "Away", "AWY"), score = awayScore),
+    )
+
+    @Test
+    fun `form reads the last five results, oldest first`() {
+        val events = (1..7).map { n ->
+            // Home wins them all; the away side loses them all.
+            played("g$n", homeScore = "2", awayScore = "0").copy(startMs = n.toLong())
+        }
+        val form = Standings.formFrom(events, "soccer/eng.1")
+        assertEquals("WWWWW", form["H"], "only the last five, and all wins")
+        assertEquals("LLLLL", form["A"])
+    }
+
+    @Test
+    fun `form counts a draw and follows the scores not the names`() {
+        val events = listOf(
+            played("g1", homeScore = "1", awayScore = "3"), // away wins
+            played("g2", homeScore = "2", awayScore = "2"), // draw
+        ).mapIndexed { i, e -> e.copy(startMs = i.toLong()) }
+        val form = Standings.formFrom(events, "soccer/eng.1")
+        assertEquals("LD", form["H"])
+        assertEquals("WD", form["A"])
+    }
+
+    @Test
+    fun `a game from another league is ignored`() {
+        val other = played("g1", "2", "0").copy(leagueId = "soccer/esp.1")
+        assertTrue(Standings.formFrom(listOf(other), "soccer/eng.1").isEmpty())
+    }
+
+    @Test
+    fun `a game that has not finished gives no form`() {
+        val live = played("g1", "2", "0").copy(state = GameState.LIVE)
+        assertTrue(Standings.formFrom(listOf(live), "soccer/eng.1").isEmpty())
+    }
+
+    @Test
+    fun `a game with no score gives no form`() {
+        val noScore = played("g1", "2", "0").copy(home = Side(team = TeamInfo("soccer/eng.1", "H", "H", "H", "H")))
+        assertTrue(Standings.formFrom(listOf(noScore), "soccer/eng.1").isEmpty())
+    }
+
+    @Test
+    fun `form is added only where the feed has none`() {
+        val withOwn = standings(
+            leagueId = "soccer/eng.1",
+            groups = listOf(
+                group("PL", null, listOf(row("a").copy(form = "WWWWW"), row("b"))),
+            ),
+        )
+        val after = Standings.withForm(withOwn, mapOf("a" to "LD", "b" to "WW"))
+        // The feed's own form wins for a; only b is filled in.
+        assertEquals("WWWWW", after.groups.single().rows[0].form)
+        assertEquals("WW", after.groups.single().rows[1].form)
+    }
+
+    @Test
+    fun `racing tables take no form`() {
+        val racing = standings(leagueId = "racing/f1", kind = StandingsKind.RACING, groups = listOf(group("F1", null, listOf(row("a")))))
+        assertEquals(racing, Standings.withForm(racing, mapOf("a" to "WWWWW")))
+    }
+
+    // ---- place changes ----
+
+    @Test
+    fun `a first save records the table and moves nothing`() {
+        val table = standings(
+            leagueId = "soccer/eng.1",
+            kind = StandingsKind.TABLE,
+            groups = listOf(group("PL", null, listOf(row("a", pos = 1), row("b", pos = 2)))),
+        )
+        val (after, memory) = Standings.withChanges(table, memory = null)
+        // Nothing to compare with yet.
+        assertTrue(after.groups.single().rows.all { it.change == null })
+        assertTrue(memory.isNotBlank())
+    }
+
+    @Test
+    fun `a place move is reported once a round has been played`() {
+        fun table(posA: Int, posB: Int, gamesA: Int) = standings(
+            leagueId = "soccer/eng.1",
+            kind = StandingsKind.TABLE,
+            groups = listOf(
+                group(
+                    "PL",
+                    null,
+                    listOf(
+                        row("a", pos = posA).copy(values = mapOf("gamesPlayed" to "$gamesA")),
+                        row("b", pos = posB).copy(values = mapOf("gamesPlayed" to "$gamesA")),
+                    ),
+                ),
+            ),
+        )
+        // Round one: a is first.
+        val (_, memory1) = Standings.withChanges(table(posA = 1, posB = 2, gamesA = 10), null)
+        // Round two: a game was played and b is now first.
+        val (after, _) = Standings.withChanges(table(posA = 2, posB = 1, gamesA = 11), memory1)
+        val rows = after.groups.single().rows
+        assertEquals(-1, rows.first { it.id == "a" }.change, "a fell one place")
+        assertEquals(1, rows.first { it.id == "b" }.change, "b rose one place")
+    }
+
+    @Test
+    fun `no move is reported when no round has been played`() {
+        fun table(posA: Int) = standings(
+            leagueId = "soccer/eng.1",
+            kind = StandingsKind.TABLE,
+            groups = listOf(
+                group("PL", null, listOf(row("a", pos = posA).copy(values = mapOf("gamesPlayed" to "10")), row("b", pos = 2).copy(values = mapOf("gamesPlayed" to "10")))),
+            ),
+        )
+        val (_, memory1) = Standings.withChanges(table(posA = 1), null)
+        // Same round, positions changed by a correction: no round has passed, so no move.
+        val (after, _) = Standings.withChanges(table(posA = 2), memory1)
+        assertTrue(after.groups.single().rows.all { it.change == null })
+    }
+
+    // ---- AFCON qualifying ----
+
+    private fun cafRow(id: String, name: String, pos: Int, points: Int, played: Int) = StandingsRow(
+        id = id,
+        name = name,
+        shortName = name,
+        abbr = name.take(3).uppercase(),
+        logo = null,
+        pos = pos,
+        values = mapOf("points" to "$points", "gamesPlayed" to "$played"),
+    )
+
+    private fun cafTable(rows: List<StandingsRow>) = standings(
+        leagueId = "soccer/caf.nations_qual",
+        kind = StandingsKind.TABLE,
+        groups = listOf(group("Group A", "Group A", rows)),
+    )
+
+    @Test
+    fun `a team that can no longer be caught has qualified`() {
+        // Four teams, one game left. Egypt on 15 cannot be reached by the third place's best case.
+        val table = cafTable(
+            listOf(
+                cafRow("egy", "Egypt", 1, 15, 5),
+                cafRow("gha", "Ghana", 2, 9, 5),
+                cafRow("ang", "Angola", 3, 6, 5),
+                cafRow("nig", "Niger", 4, 0, 5),
+            ),
+        )
+        val rows = Standings.withQualifying(table).groups.single().rows
+        assertEquals("Qualified for the finals", rows.first { it.id == "egy" }.zone?.label)
+        assertEquals("In a qualifying place", rows.first { it.id == "gha" }.zone?.label)
+        assertEquals("Can't qualify", rows.first { it.id == "nig" }.zone?.label)
+    }
+
+    @Test
+    fun `once the group has finished the top two are through`() {
+        val table = cafTable(
+            listOf(
+                cafRow("egy", "Egypt", 1, 16, 6),
+                cafRow("gha", "Ghana", 2, 11, 6),
+                cafRow("ang", "Angola", 3, 7, 6),
+                cafRow("nig", "Niger", 4, 1, 6),
+            ),
+        )
+        val rows = Standings.withQualifying(table).groups.single().rows
+        assertEquals("Qualified for the finals", rows[0].zone?.label)
+        assertEquals("Qualified for the finals", rows[1].zone?.label)
+        assertEquals("Can't qualify", rows[2].zone?.label)
+    }
+
+    @Test
+    fun `a host is through whatever happens, and only one other place remains`() {
+        val table = cafTable(
+            listOf(
+                cafRow("ken", "Kenya", 1, 12, 5),
+                cafRow("gha", "Ghana", 2, 10, 5),
+                cafRow("ang", "Angola", 3, 7, 5),
+                cafRow("nig", "Niger", 4, 1, 5),
+            ),
+        )
+        val rows = Standings.withQualifying(table).groups.single().rows
+        assertEquals("Qualified as hosts", rows.first { it.id == "ken" }.zone?.label)
+        // With a host in the group only the best of the rest goes through.
+        assertEquals("In a qualifying place", rows.first { it.id == "gha" }.zone?.label)
+    }
+
+    @Test
+    fun `another league is left exactly as it was`() {
+        val premier = standings(
+            leagueId = "soccer/eng.1",
+            kind = StandingsKind.TABLE,
+            groups = listOf(group("PL", null, listOf(row("a", pos = 1)))),
+        )
+        assertTrue(Standings.withQualifying(premier) === premier)
+    }
+
+    // ---- colours ----
+
+    @Test
+    fun `a zone colour is chosen from its label`() {
+        assertEquals(0xFFE53935, Standings.zoneColor("Relegation"))
+        assertEquals(0xFF2B7DE9, Standings.zoneColor("Champions League"))
+        assertEquals(0xFFF39C12, Standings.zoneColor("Europa League"))
+        assertEquals(0xFF27AE60, Standings.zoneColor("Europa Conference League"))
+        assertEquals(0xFF8E6CEF, Standings.zoneColor("Playoffs"))
+        assertEquals(0xFF2E9E5B, Standings.zoneColor("Promotion"))
+        // The conference check must come before the Europa one, or a Conference League place is
+        // coloured as a Europa League place.
+        assertEquals(0xFF27AE60, Standings.zoneColor("Conference League"))
+    }
+
+    @Test
+    fun `a feed colour is read, including its doubled hash`() {
+        assertEquals(0xFF81D6AC, Standings.parseColor("#81D6AC"))
+        assertEquals(0xFFB5E7CE, Standings.parseColor("##B5E7CE"))
+        assertNull(Standings.parseColor("#fff"))
+        assertNull(Standings.parseColor("not a colour"))
+        assertNull(Standings.parseColor(null))
+    }
+
+    @Test
+    fun `a decimal keeps one place`() {
+        // A games-behind figure is shown as "-3.5", not "-3" and not "-3.5000001".
+        assertEquals("-3.5", Standings.fmt(-3.5))
+        assertEquals("3", Standings.fmt(3.0))
+    }
 }

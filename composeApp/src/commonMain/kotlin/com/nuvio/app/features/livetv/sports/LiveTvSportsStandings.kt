@@ -187,6 +187,199 @@ data class Standings(
             else -> name
         }
 
+
+        // ------------------------------------------------------------------ afcon qualifying
+
+        private const val AFCON_QUAL = "soccer/caf.nations_qual"
+
+        /** AFCON 2027's hosts: in the finals whatever happens. Update when the next finals' qualifiers start. */
+        private val afconHosts = setOf("kenya", "tanzania", "uganda")
+        private val zoneQualified = StandingsZone("Qualified for the finals", 0xFF2E9E5B)
+        private val zoneHosts = StandingsZone("Qualified as hosts", 0xFFD4A017)
+        private val zoneInPlace = StandingsZone("In a qualifying place", 0xFF5FA8E6)
+        private val zoneOut = StandingsZone("Can't qualify", 0xFF6B7280)
+
+        /**
+         * AFCON qualifying groups: who has made it, who is only in a qualifying place for now, and
+         * who can no longer get there.
+         *
+         * The top two go through, except in a group with a host, where the host is in anyway and
+         * only the best of the others goes through. "Made it" means no team below can still reach
+         * (or tie) their points; level on points is never counted as safe, because the tiebreaks
+         * can go either way. Other leagues are left exactly as they are.
+         */
+        fun withQualifying(s: Standings): Standings {
+            if (s.leagueId != AFCON_QUAL || s.kind != StandingsKind.TABLE) return s
+            return s.copy(groups = s.groups.map { g -> g.copy(rows = afconGroup(g.rows)) })
+        }
+
+        private fun afconGroup(rows: List<StandingsRow>): List<StandingsRow> {
+            if (rows.size < 2) return rows
+            fun isHost(r: StandingsRow): Boolean =
+                r.name.trim().lowercase() in afconHosts || r.shortName.trim().lowercase() in afconHosts
+            val places = if (rows.any { isHost(it) }) 1 else 2
+            // Everyone plays everyone home and away.
+            val games = 2 * (rows.size - 1)
+            fun pts(r: StandingsRow): Int = r.values["points"]?.trim()?.toIntOrNull() ?: 0
+            fun left(r: StandingsRow): Int =
+                (games - (r.values["gamesPlayed"]?.trim()?.toIntOrNull() ?: 0)).coerceAtLeast(0)
+            fun most(r: StandingsRow): Int = pts(r) + 3 * left(r)
+            val rest = rows.filterNot { isHost(it) }.sortedBy { it.pos }
+            val finished = rest.all { left(it) == 0 }
+            return rows.map { r ->
+                val zone = if (isHost(r)) {
+                    zoneHosts
+                } else {
+                    val others = rest.filter { it.id != r.id }
+                    val inPlace = rest.indexOfFirst { it.id == r.id } in 0 until places
+                    val made = if (finished) inPlace else others.count { most(it) >= pts(r) } < places
+                    val out = if (finished) !inPlace else others.count { pts(it) > most(r) } >= places
+                    when {
+                        made -> zoneQualified
+                        out -> zoneOut
+                        inPlace -> zoneInPlace
+                        else -> null
+                    }
+                }
+                r.copy(zone = zone, clincher = null, clincherText = null)
+            }
+        }
+
+        // ------------------------------------------------------------------ form and place changes
+
+        /** Last five results (oldest first) for each team, from finished games we know of. */
+        fun formFrom(events: List<SportsEvent>, leagueId: String): Map<String, String> {
+            val out = HashMap<String, ArrayList<Pair<Long, Char>>>()
+            for (event in events) {
+                if (event.leagueId != leagueId || event.state != GameState.POST) continue
+                val away = event.away ?: continue
+                val home = event.home ?: continue
+                val awayScore = away.score?.toDoubleOrNull() ?: continue
+                val homeScore = home.score?.toDoubleOrNull() ?: continue
+                fun result(us: Double, them: Double): Char = if (us > them) 'W' else if (us < them) 'L' else 'D'
+                out.getOrPut(away.team.id) { ArrayList() } += event.startMs to result(awayScore, homeScore)
+                out.getOrPut(home.team.id) { ArrayList() } += event.startMs to result(homeScore, awayScore)
+            }
+            return out.mapValues { (_, list) ->
+                list.sortedBy { it.first }.takeLast(5).map { it.second }.joinToString("")
+            }
+        }
+
+        /** Adds [form] to rows that do not already have their own. */
+        fun withForm(s: Standings, form: Map<String, String>): Standings {
+            if (form.isEmpty() || s.kind == StandingsKind.RACING) return s
+            return s.copy(
+                groups = s.groups.map { group ->
+                    group.copy(
+                        rows = group.rows.map { row ->
+                            if (row.form != null) row else row.copy(form = form[row.id]?.takeIf { it.isNotEmpty() })
+                        },
+                    )
+                },
+            )
+        }
+
+        /**
+         * Places moved since the last round.
+         *
+         * [memory] is what was saved last time (JSON), or null; returns the table with the moves
+         * and what to save now. A "round" has passed when the games played (or wins and losses)
+         * add up to more than last time — which is why the total is accumulated across the whole
+         * table rather than kept per row: one round moves everyone.
+         */
+        fun withChanges(s: Standings, memory: String?): Pair<Standings, String> {
+            val now = HashMap<String, Int>()
+            var total = 0.0
+            for (group in s.groups) {
+                for (row in group.rows) {
+                    now[group.name + "|" + row.id] = row.pos
+                    total += row.values["gamesPlayed"]?.toDoubleOrNull()
+                        ?: ((row.values["wins"]?.toDoubleOrNull() ?: 0.0) +
+                            (row.values["losses"]?.toDoubleOrNull() ?: 0.0) +
+                            (row.values["ties"]?.toDoubleOrNull() ?: 0.0))
+                    if (s.kind == StandingsKind.RACING) total += row.values["points"]?.toDoubleOrNull() ?: 0.0
+                }
+            }
+            val old = runCatching { memory?.let { Feeds.root(it) } }.getOrNull()
+            val oldTotal = old?.let { Feeds.double(it, "total", -1.0) } ?: -1.0
+
+            fun read(node: kotlinx.serialization.json.JsonObject?): Map<String, Int> {
+                if (node == null) return emptyMap()
+                val map = HashMap<String, Int>()
+                node.keys.forEach { key -> map[key] = Feeds.int(node, key) }
+                return map
+            }
+
+            val oldNow = read(old?.let { Feeds.obj(it, "now") })
+            val base: Map<String, Int> = when {
+                old == null -> emptyMap()
+                total > oldTotal -> oldNow // a round was played since: last time's table is the one to compare with
+                else -> read(old.let { Feeds.obj(it, "base") })
+            }
+            val saveTotal = if (total > oldTotal || old == null) total else oldTotal
+            val save = Feeds.text(
+                Feeds.objOf(
+                    "total" to kotlinx.serialization.json.JsonPrimitive(saveTotal),
+                    "now" to Feeds.objOf(*now.toPrimitives()),
+                    "base" to Feeds.objOf(*base.toPrimitives()),
+                ),
+            )
+            if (base.isEmpty()) return s to save
+            val changed = s.copy(
+                groups = s.groups.map { group ->
+                    group.copy(
+                        rows = group.rows.map { row ->
+                            if (row.change != null) {
+                                row
+                            } else {
+                                val before = base[group.name + "|" + row.id]
+                                if (before == null || before == row.pos) row else row.copy(change = before - row.pos)
+                            }
+                        },
+                    )
+                },
+            )
+            return changed to save
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        /** "#81D6AC" (or ESPN's occasional "##B5E7CE") as a colour. */
+        fun parseColor(value: String?): Long? {
+            val hex = value?.trim()?.trimStart('#')
+                ?.takeIf { it.length == 6 && it.all { ch -> ch.isLetterOrDigit() } } ?: return null
+            return hex.toLongOrNull(16)?.let { 0xFF000000L or it }
+        }
+
+        /** A colour for a zone the feed does not colour (TheSportsDB's notes). */
+        fun zoneColor(label: String): Long {
+            val lower = label.lowercase()
+            return when {
+                "relegat" in lower -> 0xFFE53935
+                "champions" in lower -> 0xFF2B7DE9
+                "europa" in lower && "conference" !in lower -> 0xFFF39C12
+                "conference" in lower -> 0xFF27AE60
+                "play" in lower -> 0xFF8E6CEF
+                "promot" in lower -> 0xFF2E9E5B
+                else -> 0xFF5FA8E6
+            }
+        }
+
+        /** A position map as JSON primitives, for the saved memory. */
+        private fun Map<String, Int>.toPrimitives(): Array<Pair<String, kotlinx.serialization.json.JsonElement>> =
+            map { (key, value) -> key to kotlinx.serialization.json.JsonPrimitive(value) }.toTypedArray()
+
+        /** A decimal with at most one place, which is what a "-3.5" games-behind wants. */
+        internal fun fmt(value: Double): String =
+            if (value == kotlin.math.floor(value)) value.toLong().toString() else formatOneDecimal(value)
+
+        private fun formatOneDecimal(value: Double): String {
+            val scaled = kotlin.math.round(value * 10).toLong()
+            val whole = scaled / 10
+            val tenth = kotlin.math.abs(scaled % 10)
+            return "$whole.$tenth"
+        }
+
         /** The ESPN address for [league]'s standings (US leagues by division). */
         fun espnUrl(league: League): String? {
             val path = league.espnPath ?: return null
