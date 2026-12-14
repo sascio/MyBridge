@@ -970,7 +970,7 @@ private val SPORTS_MONTHS = listOf(
 )
 
 private fun dayLabel(now: Long, offset: Int): String {
-    val date = Instant.fromEpochMilliseconds(now + offset * 86_400_000L)
+    val date = Instant.fromEpochMilliseconds(LiveTvSportsDays.dayStart(offset, now))
         .toLocalDateTime(TimeZone.currentSystemDefault()).date
     return "${SPORTS_MONTHS[date.monthNumber - 1]} ${date.dayOfMonth}"
 }

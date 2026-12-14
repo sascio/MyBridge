@@ -68,6 +68,24 @@ class LiveTvSportsDaysTest {
     }
 
     @Test
+    fun `day starts use the offset at each midnight across both DST changes`() {
+        val hour = 3_600_000L
+        val springDay = LiveTvSportsTime.daysFromCivil(2026, 3, 8)
+        val springTransition = springDay * 86_400_000L + 7 * hour
+        val springOffset: (Long) -> Long = { if (it < springTransition) -5 * hour else -4 * hour }
+        val springNow = (springDay - 1) * 86_400_000L + 18 * hour
+        assertEquals(springDay * 86_400_000L + 5 * hour, sportsLocalDayStart(springNow, 1, springOffset))
+        assertEquals((springDay + 1) * 86_400_000L + 4 * hour, sportsLocalDayStart(springNow, 2, springOffset))
+
+        val autumnDay = LiveTvSportsTime.daysFromCivil(2026, 11, 1)
+        val autumnTransition = autumnDay * 86_400_000L + 6 * hour
+        val autumnOffset: (Long) -> Long = { if (it < autumnTransition) -4 * hour else -5 * hour }
+        val autumnNow = (autumnDay - 1) * 86_400_000L + 18 * hour
+        assertEquals(autumnDay * 86_400_000L + 4 * hour, sportsLocalDayStart(autumnNow, 1, autumnOffset))
+        assertEquals((autumnDay + 1) * 86_400_000L + 5 * hour, sportsLocalDayStart(autumnNow, 2, autumnOffset))
+    }
+
+    @Test
     fun `ESPN dates are US Eastern, not the viewer's`() {
         // 2026-01-06 04:30 UTC is 2026-01-05 23:30 in New York: still the 5th for ESPN,
         // even though it is already the 6th in UTC.

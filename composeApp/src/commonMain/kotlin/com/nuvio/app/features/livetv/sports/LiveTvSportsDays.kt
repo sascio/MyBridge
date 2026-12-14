@@ -2,40 +2,19 @@ package com.nuvio.app.features.livetv.sports
 
 import kotlin.time.Clock
 
-/**
- * Day boundaries in the viewer's own zone, ported from the reference `SportsRepository.dayStart`.
- *
- * The Sports page is built around days — a strip of them, and the games on the one selected — so
- * everything downstream turns on where midnight is. The reference cleared the clock fields of a
- * `Calendar` in the device zone. This does the same arithmetic on the offset: shift into local
- * time, cut the day off a whole number of days, shift back. The subtlety is that the two ends of a
- * day can have different offsets (clocks change at 2am), so the offset used is the one in force at
- * the moment being asked about, not the current one.
- *
- * A day that has a clock change is 23 or 25 hours long, and the reference's `Calendar` handled
- * that by construction. Cutting the day number off the local time does too: the day still starts at
- * local midnight, whatever the length of the day.
- */
+/** Local calendar day boundaries for the Sports page. */
 object LiveTvSportsDays {
 
     private const val DAY_MS = 86_400_000L
 
-    /** Local midnight [offset] days from today: 0 today, -1 yesterday, 1 tomorrow. */
+    /** Local midnight [offset] calendar days from today, including DST transitions. */
     fun dayStart(offset: Int, now: Long = Clock.System.now().toEpochMilliseconds()): Long =
-        dayOf(now + offset * DAY_MS, now)
+        sportsLocalDayStart(now, offset, ::liveTvUtcOffsetMillis)
 
-    /**
-     * Local midnight of the day [epochMillis] falls on.
-     *
-     * [zoneAt] is the moment to read the offset at, defaulting to the moment itself; the page
-     * passes its `now` so a row asked about at one moment does not shift by an hour mid-build.
-     */
+    /** Local midnight of the date containing [epochMillis]. */
     fun dayOf(epochMillis: Long, zoneAt: Long = epochMillis): Long {
-        val offset = liveTvUtcOffsetMillis(zoneAt)
-        val local = epochMillis + offset
-        // Floor division: a negative epoch would otherwise round toward zero and land a day late.
-        val day = if (local >= 0) local / DAY_MS else -((-local + DAY_MS - 1) / DAY_MS)
-        return day * DAY_MS - offset
+        val localDay = LiveTvSportsTime.daysOf(epochMillis + liveTvUtcOffsetMillis(zoneAt))
+        return sportsMidnightForLocalDay(localDay, liveTvUtcOffsetMillis(zoneAt), ::liveTvUtcOffsetMillis)
     }
 
     /** The day number a moment falls on in local time, for comparing days. */
@@ -106,4 +85,20 @@ object LiveTvSportsDays {
         val weekday = ((first + 4) % 7).let { if (it < 0) it + 7 else it }
         return first + ((7 - weekday) % 7)
     }
+}
+
+/** Offset lookup is injectable so clock-change boundaries can be tested in any system zone. */
+internal fun sportsLocalDayStart(now: Long, dayOffset: Int, offsetAt: (Long) -> Long): Long {
+    val initialOffset = offsetAt(now)
+    val day = LiveTvSportsTime.daysOf(now + initialOffset) + dayOffset
+    return sportsMidnightForLocalDay(day, initialOffset, offsetAt)
+}
+
+private fun sportsMidnightForLocalDay(day: Long, initialOffset: Long, offsetAt: (Long) -> Long): Long {
+    val localMidnight = day * 86_400_000L
+    var result = localMidnight - initialOffset
+    // Re-evaluate at the target midnight, not at today's offset. This handles
+    // the usual 23/25-hour days without assuming every day lasts 24 hours.
+    repeat(3) { result = localMidnight - offsetAt(result) }
+    return result
 }
