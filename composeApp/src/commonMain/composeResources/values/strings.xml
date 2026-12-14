@@ -1141,6 +1141,10 @@
     <string name="live_tv_epg_next">Next</string>
     <string name="live_tv_epg_on_now">On now</string>
     <string name="live_tv_epg_guide_title">TV Guide</string>
+    <string name="live_tv_hide_channel">Hide this channel</string>
+    <string name="live_tv_hide_group">Hide this group</string>
+    <string name="live_tv_show_hidden_channels">Show hidden channels</string>
+    <string name="live_tv_hidden_channels_note">%1$d hidden</string>
     <string name="live_tv_epg_no_programs">No guide information available for this channel.</string>
     <string name="live_tv_epg_time_range">%1$s – %2$s</string>
     <string name="live_tv_epg_minutes_left">%1$d min left</string>

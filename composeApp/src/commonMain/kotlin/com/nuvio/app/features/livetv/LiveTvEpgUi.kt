@@ -7,13 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,17 +16,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +61,8 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.livetv.recording.liveTvRecordingId
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -65,18 +71,18 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_epg_guide_title
 import nuvio.composeapp.generated.resources.live_tv_epg_minutes_left
-import nuvio.composeapp.generated.resources.live_tv_recording_schedule
-import nuvio.composeapp.generated.resources.live_tv_recording_status_scheduled
-import nuvio.composeapp.generated.resources.live_tv_reminder_add
-import nuvio.composeapp.generated.resources.live_tv_reminder_remove
 import nuvio.composeapp.generated.resources.live_tv_epg_next
 import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
 import nuvio.composeapp.generated.resources.live_tv_epg_now
 import nuvio.composeapp.generated.resources.live_tv_epg_on_now
 import nuvio.composeapp.generated.resources.live_tv_epg_time_range
+import nuvio.composeapp.generated.resources.live_tv_hide_channel
+import nuvio.composeapp.generated.resources.live_tv_hide_group
+import nuvio.composeapp.generated.resources.live_tv_recording_schedule
+import nuvio.composeapp.generated.resources.live_tv_recording_status_scheduled
+import nuvio.composeapp.generated.resources.live_tv_reminder_add
+import nuvio.composeapp.generated.resources.live_tv_reminder_remove
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 @Composable
 fun rememberLiveTvEpgNowMillis(): Long {
@@ -200,6 +206,10 @@ fun LiveTvEpgGuideSheet(
     /** Programme keys that already have a recording scheduled or finished. */
     recordedKeys: Set<String> = emptySet(),
     onRecord: ((LiveTvEpgProgram) -> Unit)? = null,
+    /** Hides the channel from the grid; null on hosts that cannot offer the action. */
+    onHideChannel: (() -> Unit)? = null,
+    /** Hides the channel's group from the grid; null when the channel has no group. */
+    onHideGroup: ((String) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -286,6 +296,13 @@ fun LiveTvEpgGuideSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+            }
+            if (onHideChannel != null) {
+                ChannelOverflowMenu(
+                    channel = channel,
+                    onHideChannel = onHideChannel,
+                    onHideGroup = onHideGroup,
+                )
             }
         }
         NuvioBottomSheetDivider()
@@ -510,6 +527,53 @@ private fun LiveTvEpgProgramRow(
                     color = tokens.colors.textSecondary,
                     maxLines = if (expanded) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The channel's own actions, behind a menu so they are reachable without a long press.
+ *
+ * Hiding a channel or its whole group is how a viewer cleans up a playlist that has far
+ * more in it than they watch. It is the viewer's own list rather than the provider's, so
+ * it lives beside favourites and survives a refresh.
+ */
+@Composable
+private fun ChannelOverflowMenu(
+    channel: LiveTvChannel,
+    onHideChannel: () -> Unit,
+    onHideGroup: ((String) -> Unit)?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(Res.string.live_tv_hide_channel),
+                tint = MaterialTheme.nuvio.colors.textMuted,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.live_tv_hide_channel)) },
+                onClick = {
+                    expanded = false
+                    onHideChannel()
+                },
+            )
+            val group = channel.group?.trim().orEmpty()
+            if (onHideGroup != null && group.isNotBlank()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.live_tv_hide_group)) },
+                    onClick = {
+                        expanded = false
+                        onHideGroup(group)
+                    },
                 )
             }
         }

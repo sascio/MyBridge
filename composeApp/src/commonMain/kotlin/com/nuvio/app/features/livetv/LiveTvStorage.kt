@@ -41,4 +41,17 @@ internal expect object LiveTvStorage {
      */
     fun loadAddonChannelSourceStatesBlob(): String?
     fun saveAddonChannelSourceStatesBlob(blob: String)
+
+    /**
+     * Groups the viewer hid from the grid, one per line.
+     *
+     * Stored rather than kept in memory: a group hidden today should still be hidden
+     * tomorrow, and a provider that renames its groups should not bring them back.
+     */
+    fun loadHiddenGroupIdsBlob(): String?
+    fun saveHiddenGroupIdsBlob(blob: String)
+
+    /** Individually hidden channels, by id, one per line. */
+    fun loadHiddenChannelIdsBlob(): String?
+    fun saveHiddenChannelIdsBlob(blob: String)
 }

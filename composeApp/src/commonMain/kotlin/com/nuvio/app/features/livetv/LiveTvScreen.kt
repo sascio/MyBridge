@@ -840,10 +840,23 @@ fun LiveTvScreen(
                     }
                     if (visibleChannels.isEmpty()) {
                         if (matchingCategories.isEmpty()) {
+                            val hiddenCount = uiState.hiddenChannelIds.size + uiState.hiddenGroupIds.size
                             item {
                                 HomeEmptyStateCard(
                                     title = stringResource(Res.string.live_tv_no_matching_channels_title),
                                     message = stringResource(Res.string.live_tv_no_matching_channels_message),
+                                    // A grid that looks empty because the viewer hid things
+                                    // needs a way back: hiding without a restore is a trap.
+                                    actionLabel = if (hiddenCount > 0) {
+                                        stringResource(Res.string.live_tv_show_hidden_channels)
+                                    } else {
+                                        null
+                                    },
+                                    onActionClick = if (hiddenCount > 0) {
+                                        { LiveTvRepository.showAllHiddenChannels() }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
@@ -892,6 +905,14 @@ fun LiveTvScreen(
                 recordedKeys = recordings.map { it.id }.toSet(),
                 onRecord = { program ->
                     LiveTvRecorder.schedule(guideChannel, program)
+                },
+                onHideChannel = {
+                    guideChannelId = null
+                    LiveTvRepository.setChannelHidden(guideChannel.id, hidden = true)
+                },
+                onHideGroup = { group ->
+                    guideChannelId = null
+                    LiveTvRepository.setGroupHidden(group, hidden = true)
                 },
             )
         }

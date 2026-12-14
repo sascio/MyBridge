@@ -87,6 +87,9 @@ object LiveTvRepository {
             isNavigationEnabled = LiveTvStorage.loadNavigationEnabled() ?: true,
             epgSources = decodeEpgSources(LiveTvStorage.loadEpgSourcesBlob().orEmpty()),
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
+            // A group or channel the viewer hid stays hidden across launches.
+            hiddenGroupIds = readStoredLineSet(LiveTvStorage.loadHiddenGroupIdsBlob()),
+            hiddenChannelIds = readStoredLineSet(LiveTvStorage.loadHiddenChannelIdsBlob()),
             // Read once here, so the section is present from the first frame for a
             // viewer whose channels come from an addon. The observer below keeps it
             // current from then on.
@@ -600,22 +603,27 @@ object LiveTvRepository {
                     else -> null
                 },
             )
+            // Recomputed rather than reused: a download that needed the fallback agent has
+            // stored it on its playlist since this refresh started, and the cache has to be
+            // written under the agent the next start will look for - otherwise the whole
+            // playlist is downloaded again on every launch.
+            val liveSignature = liveTvChannelSourceSignature(_uiState.value)
             if (!keepPrevious) {
                 val channelsChanged = previousChannels.isNotEmpty() &&
                     withContext(Dispatchers.Default) { previousChannels != fetchedChannels }
                 if (channelsChanged) restoredEpg = null
                 detectedEpgUrls = playlistEpgUrls.distinct()
-                channelsSignature = signature
+                channelsSignature = liveSignature
                 if (fetchedChannels.isNotEmpty()) {
                     val epgUrls = detectedEpgUrls
                     val savedAt = Clock.System.now().toEpochMilliseconds()
                     withContext(Dispatchers.Default) {
-                        LiveTvCacheStore.saveChannels(signature, savedAt, epgUrls, fetchedChannels)
+                        LiveTvCacheStore.saveChannels(liveSignature, savedAt, epgUrls, fetchedChannels)
                     }
                 }
             }
             refreshEpg(force = false)
-            refreshAddonChannels(signature)
+            refreshAddonChannels(liveSignature)
         }
     }
 
@@ -919,6 +927,44 @@ object LiveTvRepository {
         _uiState.value = _uiState.value.copy(recentChannelIds = emptyList())
     }
 
+    /**
+     * Hides a channel from the grid, or brings it back.
+     *
+     * Hiding is the viewer's own choice and lives beside their favourites: it is keyed
+     * by channel id, so the same channel stays hidden after the playlist is reloaded,
+     * and removing it from the grid is not the same as deleting it from the playlist.
+     */
+    fun setChannelHidden(channelId: String, hidden: Boolean) {
+        ensureLoaded()
+        if (channelId.isBlank()) return
+        val current = _uiState.value.hiddenChannelIds
+        val updated = if (hidden) current + channelId else current - channelId
+        if (updated == current) return
+        LiveTvStorage.saveHiddenChannelIdsBlob(updated.sorted().joinToString("\n"))
+        _uiState.value = _uiState.value.copy(hiddenChannelIds = updated)
+    }
+
+    /** Hides a group from the grid, or brings it back. Takes the group name as shown. */
+    fun setGroupHidden(group: String, hidden: Boolean) {
+        ensureLoaded()
+        val name = group.trim()
+        if (name.isBlank()) return
+        val current = _uiState.value.hiddenGroupIds
+        val updated = if (hidden) current + name else current - name
+        if (updated == current) return
+        LiveTvStorage.saveHiddenGroupIdsBlob(updated.sorted().joinToString("\n"))
+        _uiState.value = _uiState.value.copy(hiddenGroupIds = updated)
+    }
+
+    /** Brings back every channel and group the viewer had hidden. */
+    fun showAllHiddenChannels() {
+        ensureLoaded()
+        if (_uiState.value.hiddenChannelIds.isEmpty() && _uiState.value.hiddenGroupIds.isEmpty()) return
+        LiveTvStorage.saveHiddenChannelIdsBlob("")
+        LiveTvStorage.saveHiddenGroupIdsBlob("")
+        _uiState.value = _uiState.value.copy(hiddenChannelIds = emptySet(), hiddenGroupIds = emptySet())
+    }
+
     private fun loadRecentChannelIds(): List<String> =
         LiveTvStorage.loadRecentChannelIdsBlob()
             .orEmpty()
@@ -1016,6 +1062,14 @@ object LiveTvRepository {
 }
 
 private const val LIVE_TV_MAX_RECENT_CHANNELS = 30
+
+/** Reads a newline separated stored set, ignoring blank lines. */
+private fun readStoredLineSet(blob: String?): Set<String> =
+    blob.orEmpty()
+        .lineSequence()
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .toSet()
 
 private const val LIVE_TV_EPG_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
