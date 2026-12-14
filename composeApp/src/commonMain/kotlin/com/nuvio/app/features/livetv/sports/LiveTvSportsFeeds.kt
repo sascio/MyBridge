@@ -17,6 +17,15 @@ import kotlinx.serialization.json.longOrNull
  * The reference worked on `org.json`; this works on `kotlinx.serialization` through the [Feeds]
  * accessors that reproduce `org.json`'s tolerance. The transformations are otherwise transcribed.
  */
+/** A goal, touchdown or basket worth listing on the game page. */
+data class ScoringPlay(
+    val clock: String,
+    val teamAbbr: String?,
+    val text: String,
+    val awayScore: String?,
+    val homeScore: String?,
+)
+
 object LiveTvSportsFeeds {
 
     private val clockFirst = Regex("""^(\d{1,2}:\d{2}(?:\.\d)?)\s*-\s*(.+)$""")
@@ -421,6 +430,148 @@ object LiveTvSportsFeeds {
             .sortedWith(compareBy({ it.value.second }, { if (isApp(it.value.first)) 1 else 0 }, { it.index }))
             .forEach { out += it.value.first }
         return out.toList()
+    }
+
+    // ------------------------------------------------------------------ scoring plays
+
+    /**
+     * The game page's scoring plays, from whichever of three shapes the summary uses.
+     *
+     * ESPN is not consistent: a basketball summary lists `scoringPlays`, hockey and baseball list
+     * every `plays` with the scoring ones flagged, and some college sports only list a game's
+     * moments under the header. The reference tried them in that order and took the first that
+     * produced anything, which is why all three are here rather than one.
+     */
+    fun parseSummary(root: JsonObject?): List<ScoringPlay> {
+        if (root == null) return emptyList()
+        val out = ArrayList<ScoringPlay>()
+
+        Feeds.arr(root, "scoringPlays")?.let { plays ->
+            for (index in 0 until plays.size) {
+                val play = Feeds.objAt(plays, index) ?: continue
+                val period = Feeds.int(Feeds.obj(play, "period"), "number", 0)
+                val clock = Feeds.obj(play, "clock")?.let { Feeds.str(it, "displayValue") }
+                val type = Feeds.obj(play, "scoringType")?.let { Feeds.str(it, "abbreviation") }
+                    ?: Feeds.obj(play, "type")?.let { Feeds.str(it, "abbreviation") }
+                out += ScoringPlay(
+                    clock = listOfNotNull(if (period > 0) periodLabel(period) else null, clock)
+                        .joinToString(" "),
+                    teamAbbr = Feeds.obj(play, "team")?.let {
+                        Feeds.str(it, "abbreviation") ?: Feeds.str(it, "displayName")
+                    },
+                    text = listOfNotNull(type, Feeds.str(play, "text")).joinToString(" · "),
+                    awayScore = scoreOf(play, "awayScore"),
+                    homeScore = scoreOf(play, "homeScore"),
+                )
+            }
+        }
+
+        // Hockey, baseball, basketball: no scoring list, but every play, with scoring ones marked.
+        if (out.isEmpty()) Feeds.arr(root, "plays")?.let { plays ->
+            // The plays name teams by id, so the header's competitor list is the way to an
+            // abbreviation the card can show.
+            val abbreviations = HashMap<String, String>()
+            Feeds.objAt(
+                Feeds.arr(Feeds.obj(root, "header"), "competitions"),
+                0,
+            )?.let { competition ->
+                Feeds.arr(competition, "competitors")?.let { competitors ->
+                    for (index in 0 until competitors.size) {
+                        val team = Feeds.obj(Feeds.objAt(competitors, index), "team") ?: continue
+                        val id = Feeds.str(team, "id") ?: continue
+                        abbreviations[id] = Feeds.str(team, "abbreviation")
+                            ?: Feeds.str(team, "shortDisplayName")
+                            ?: continue
+                    }
+                }
+            }
+            for (index in 0 until plays.size) {
+                val play = Feeds.objAt(plays, index) ?: continue
+                if (!Feeds.bool(play, "scoringPlay", false)) continue
+                val periodObject = Feeds.obj(play, "period")
+                // "3rd Quarter" -> "3rd", because the card already says what sport it is.
+                val periodText = periodObject?.let { Feeds.str(it, "displayValue") }
+                    ?.replace(periodSuffix, "")
+                    ?: Feeds.int(periodObject, "number", 0)
+                        .takeIf { it > 0 }?.let { periodLabel(it) }
+                val clock = Feeds.obj(play, "clock")?.let { Feeds.str(it, "displayValue") }
+                val team = Feeds.obj(play, "team")?.let {
+                    Feeds.str(it, "abbreviation")
+                        ?: Feeds.str(it, "id")?.let { id -> abbreviations[id] }
+                }
+                out += ScoringPlay(
+                    // A "0:00" at the end of a period adds nothing once the period is named.
+                    clock = listOfNotNull(
+                        periodText,
+                        clock?.takeIf { it != "0:00" || periodText == null },
+                    ).joinToString(" "),
+                    teamAbbr = team,
+                    text = Feeds.str(play, "text")
+                        ?: Feeds.obj(play, "type")?.let { Feeds.str(it, "text") }
+                        ?: "Score",
+                    awayScore = scoreOf(play, "awayScore"),
+                    homeScore = scoreOf(play, "homeScore"),
+                )
+            }
+        }
+
+        if (out.isEmpty()) Feeds.arr(root, "keyEvents")?.let { events ->
+            for (index in 0 until events.size) {
+                val event = Feeds.objAt(events, index) ?: continue
+                // Goals, and rugby's tries, conversions, penalty and drop goals (no "scoring"
+                // flag there), minus the near-misses that read like scores but are not.
+                val kind = Feeds.obj(event, "type")?.let { Feeds.str(it, "text") }.orEmpty()
+                val goal = Feeds.bool(event, "scoringPlay", false) ||
+                    (scoreWords.containsMatchIn(kind) && !notScored.containsMatchIn(kind))
+                if (!goal) continue
+                out += ScoringPlay(
+                    clock = Feeds.obj(event, "clock")?.let { Feeds.str(it, "displayValue") }.orEmpty(),
+                    teamAbbr = Feeds.obj(event, "team")?.let {
+                        Feeds.str(it, "abbreviation") ?: Feeds.str(it, "displayName")
+                    },
+                    text = Feeds.str(event, "text")
+                        ?: Feeds.obj(event, "type")?.let { Feeds.str(it, "text") }
+                        ?: "Goal",
+                    awayScore = null,
+                    homeScore = null,
+                )
+            }
+        }
+
+        // Some summaries (college sports) only list a game's moments under its header.
+        if (out.isEmpty()) Feeds.objAt(
+            Feeds.arr(Feeds.obj(root, "header"), "competitions"),
+            0,
+        )?.let { competition ->
+            Feeds.arr(competition, "details")?.let { details ->
+                for (index in 0 until details.size) {
+                    val play = Feeds.objAt(details, index) ?: continue
+                    if (!Feeds.bool(play, "scoringPlay", false)) continue
+                    val who = Feeds.objAt(Feeds.arr(play, "athletesInvolved"), 0)?.let {
+                        Feeds.str(it, "displayName") ?: Feeds.str(it, "shortName")
+                    }
+                    out += ScoringPlay(
+                        clock = Feeds.obj(play, "clock")?.let { Feeds.str(it, "displayValue") }.orEmpty(),
+                        teamAbbr = Feeds.obj(play, "team")?.let {
+                            Feeds.str(it, "abbreviation") ?: Feeds.str(it, "displayName")
+                        },
+                        text = listOfNotNull(
+                            Feeds.obj(play, "type")?.let { Feeds.str(it, "text") },
+                            who,
+                        ).joinToString(" · ").ifBlank { "Score" },
+                        awayScore = null,
+                        homeScore = null,
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    private fun scoreOf(parent: JsonObject, key: String): String? {
+        val element = parent[key] ?: return null
+        if (element is JsonObject) return Feeds.str(element, "displayValue")
+        return (element as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
     }
 
     // ------------------------------------------------------------------ progress
