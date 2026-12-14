@@ -639,6 +639,47 @@ val leagues: List<League> = listOf(
 }
 
 /**
+ * A football (soccer) league from ESPN.
+ *
+ * Ported from the reference's own `soc` helper, which every football league in the catalogue was
+ * written with.
+ *
+ * The minutes are not arbitrary: a cup tie can go to extra time and penalties, so cups are given
+ * 125 minutes and league games 115 — two 45-minute halves plus stoppage, half-time and the walk-out.
+ * A cup game given a league's length shows as finished while it is still being played, which
+ * prunes it from the guide and from the sports page.
+ */
+private fun soc(
+    path: String,
+    name: String,
+    short: String,
+    words: List<String>,
+    regions: Set<String> = emptySet(),
+    color: Long = 0xFF2A2F3A,
+    women: Boolean = false,
+    national: Boolean = false,
+): League = League(
+    id = "soccer/$path",
+    sport = Sport.FOOTBALL,
+    name = name,
+    short = short,
+    espnPath = "soccer/$path",
+    guideWords = words,
+    regions = regions,
+    minutes = if (
+        path.contains("cup") || path.contains("copa") || path.contains("pokal") ||
+        path.contains("taca") || path.contains("coupe")
+    ) {
+        125
+    } else {
+        115
+    },
+    color = color,
+    women = women,
+    national = national,
+)
+
+/**
  * A rugby union league from TheSportsDB.
  *
  * Ported from the reference's own `rug` helper, which every union league in the catalogue was

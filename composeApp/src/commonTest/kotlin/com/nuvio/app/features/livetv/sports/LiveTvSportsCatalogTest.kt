@@ -20,7 +20,11 @@ class LiveTvSportsCatalogTest {
 
     @Test
     fun `the full catalogue is present`() {
-        assertEquals(113, LiveTvSportsCatalog.leagues.size)
+        // 230 leagues. The reference writes them three ways - a plain League(...) for most
+        // sports, and its soc(...) and rug(...) helpers for football and rugby union - so a count
+        // of the literal League( calls alone gives 113 and quietly misses 117 leagues. That is
+        // exactly the mistake this number exists to catch.
+        assertEquals(230, LiveTvSportsCatalog.leagues.size)
     }
 
     @Test
@@ -167,5 +171,34 @@ class LiveTvSportsCatalogTest {
     @Test
     fun `related leagues for an unknown id is empty`() {
         assertTrue(LiveTvSportsCatalog.relatedLeagues("nope/nope").isEmpty())
+    }
+
+    @Test
+    fun `a cup tie is given longer than a league game`() {
+        // A cup can go to extra time and penalties. A cup game given a league's length shows as
+        // finished while it is still being played, which prunes it from the guide and the page.
+        val faCup = LiveTvSportsCatalog.league("soccer/eng.fa")
+        val league = LiveTvSportsCatalog.league("soccer/eng.1")
+        assertEquals(125, faCup?.minutes, "a cup tie needs room for extra time and penalties")
+        assertEquals(115, league?.minutes, "two halves, stoppage, half-time and the walk-out")
+    }
+
+    @Test
+    fun `every rugby league allows for its longer game`() {
+        // Union is eighty minutes plus stoppages; league (the NRL) runs about the same. Neither
+        // is a two-hour football match, and giving them a football length would show them as
+        // finished while still being played.
+        val rugby = LiveTvSportsCatalog.leagues.filter { it.id.startsWith("rugby/") || it.id.startsWith("rugby-league/") }
+        assertTrue(rugby.isNotEmpty())
+        // The two guide/ entries are guide-name aliases with no ESPN path, so the length they
+        // carry is never used to bound a game.
+        val real = rugby.filter { it.espnPath != null }
+        assertTrue(real.all { it.minutes == 110 }, "rugby's eighty minutes plus stoppages")
+    }
+
+    @Test
+    fun `every league has a length that fits its sport`() {
+        // A zero or negative length would make every game look finished the moment it starts.
+        assertTrue(LiveTvSportsCatalog.leagues.all { it.minutes > 0 })
     }
 }
