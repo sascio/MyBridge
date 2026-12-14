@@ -112,6 +112,83 @@ def check_wrong_package(relative: str, text: str, index: dict[str, set[str]]) ->
     return problems
 
 
+def is_char_literal(text: str, index: int) -> bool:
+    """Whether the `'` at [index] opens a character literal rather than appearing in prose."""
+    if index + 2 < len(text) and text[index + 1] == "\\":
+        return index + 3 < len(text) and text[index + 3] == "'"
+    return index + 2 < len(text) and text[index + 2] == "'" and text[index + 1] != "\n"
+
+
+def check_braces(relative: str, text: str) -> list[str]:
+    """The file's braces must balance and never go negative.
+
+    A cut-and-paste edit can take a declaration's closing brace with it, which leaves the rest of
+    the file nested inside the one above: it still looks like valid Kotlin to the eye, but every
+    symbol after it becomes unreachable and the compiler reports them as unresolved references
+    somewhere else entirely. Braces inside strings and comments are skipped so that a feed URL or
+    a comment can't throw the count.
+    """
+    depth = 0
+    index = 0
+    length = len(text)
+    line = 1
+    while index < length:
+        char = text[index]
+        if char == "\n":
+            line += 1
+            index += 1
+        elif text.startswith("//", index):
+            end = text.find("\n", index)
+            index = length if end < 0 else end
+        elif text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            if end < 0:
+                break
+            line += text.count("\n", index, end)
+            index = end + 2
+        elif text.startswith('"""', index):
+            end = text.find('"""', index + 3)
+            if end < 0:
+                break
+            line += text.count("\n", index, end)
+            # A raw string ending in a quote ("""{"a":1}""") closes with four, and consuming only
+            # three would leave one behind to start a string that never ends.
+            while end < length and text[end] == '"':
+                end += 1
+            index = end
+        elif char == '"':
+            index += 1
+            while index < length and text[index] != '"':
+                if text[index] == "\\":
+                    index += 1
+                index += 1
+            index += 1
+        elif char == "`":
+            # A backtick name may contain apostrophes ("a session the feed leaves on for hours").
+            end = text.find("`", index + 1)
+            index = length if end < 0 else end + 1
+        elif char == "'" and is_char_literal(text, index):
+            index += 1
+            while index < length and text[index] != "'":
+                if text[index] == "\\":
+                    index += 1
+                index += 1
+            index += 1
+        elif char == "{":
+            depth += 1
+            index += 1
+        elif char == "}":
+            depth -= 1
+            if depth < 0:
+                return [f"{relative}:{line}: closes a brace that was never opened"]
+            index += 1
+        else:
+            index += 1
+    if depth != 0:
+        return [f"{relative}: {depth} unclosed brace(s) - the file's last declaration never ends"]
+    return []
+
+
 def check_file(
     relative: str,
     strings: set[str],
@@ -121,7 +198,7 @@ def check_file(
     if not path.exists():
         return []
     text = path.read_text()
-    problems: list[str] = []
+    problems: list[str] = check_braces(relative, text)
 
     # Resource references: only the files that use Res.string directly.
     uses_resource_api = "Res.string." in text

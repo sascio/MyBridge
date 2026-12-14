@@ -312,6 +312,7 @@ object LiveTvSportsRepository : com.nuvio.app.features.livetv.sports.SportsPageS
         }.sortedBy { if (it.isHome) 1 else 0 },
         broadcasts = broadcasts,
     )
+}
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L
 
