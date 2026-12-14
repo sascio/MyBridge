@@ -1608,10 +1608,16 @@ internal fun MainAppContent(
                 val playable = runCatching {
                     LiveTvRepository.prepareForPlayback(channel)
                 }.getOrDefault(channel)
+                val wasOpenable = LiveTvMultiviewRepository.canOpen
                 if (LiveTvMultiviewRepository.state.value.tiles.isEmpty()) {
                     LiveTvMultiviewRepository.start(playable)
                 } else {
                     LiveTvMultiviewRepository.add(playable)
+                }
+                // Preparation is asynchronous; checking before it completes misses the
+                // second channel and used to leave the viewer with no grid.
+                if (!wasOpenable && LiveTvMultiviewRepository.canOpen) {
+                    navController.navigate(LiveTvMultiviewRoute)
                 }
             }
         }
@@ -2019,7 +2025,12 @@ internal fun MainAppContent(
                     )
                 }
                 entry<LiveTvSportsRoute> { _ ->
-                    LiveTvSportsDestination(onWatchChannel = onLiveTvChannelClick, onBack = { navController.popBackStack() })
+                    LiveTvSportsDestination(
+                        onWatchChannel = onLiveTvChannelClick,
+                        onAddToMultiview = onLiveTvAddToMultiview,
+                        onOpenMultiview = onLiveTvOpenMultiview,
+                        onBack = { navController.popBackStack() },
+                    )
                 }
                 entry<PlayerRoute>(
                     metadata = if (isIos) {

@@ -87,6 +87,7 @@ fun LiveTvSportsScreen(
     /** Opens a channel in the Live TV player. */
     onWatchChannel: (LiveTvChannel) -> Unit,
     onBack: () -> Unit,
+    onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
     /** The guide's programmes by channel key, for the matcher. */
     guidePrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     /** Opens the multiview grid, when the host has one. */
@@ -172,6 +173,7 @@ fun LiveTvSportsScreen(
             settings = settings,
             onBack = { openEventId = null },
             onWatch = { match -> onWatchChannel(match.channel) },
+            onAddToMultiview = onAddToMultiview?.let { add -> { match: LiveTvSportsMatcher.Match -> add(match.channel) } },
             onOpenTable = { tableLeagueId = opened.leagueId },
             onToggleFollowTeam = { team -> LiveTvSportsRepository.toggleFollowedTeam(team) },
         )
@@ -414,12 +416,12 @@ private fun SportsEventPage(
     settings: LiveTvSportsSettings,
     onBack: () -> Unit,
     onWatch: (LiveTvSportsMatcher.Match) -> Unit,
+    onAddToMultiview: ((LiveTvSportsMatcher.Match) -> Unit)?,
     onOpenTable: () -> Unit,
     onToggleFollowTeam: (TeamInfo) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val league = LiveTvSportsCatalog.league(event.leagueId)
-    val columns = remember(matches) { LiveTvSportsMatcher.groupCopies(matches) }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
@@ -502,8 +504,7 @@ private fun SportsEventPage(
                     )
                 }
             } else {
-                items(columns, key = { group -> group.first().channel.id }) { group ->
-                    val lead = group.first()
+                items(matches, key = { match -> match.channel.id }) { lead ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -528,7 +529,10 @@ private fun SportsEventPage(
                                 Text(sub, color = tokens.colors.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (group.size > 1) Text("+${group.size - 1}", color = tokens.colors.textSecondary, fontSize = 12.sp)
+                        if (onAddToMultiview != null) {
+                            Spacer(Modifier.width(8.dp))
+                            SportsPillButton("+ Multiview") { onAddToMultiview(lead) }
+                        }
                     }
                 }
             }

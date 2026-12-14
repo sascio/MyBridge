@@ -328,24 +328,29 @@ fun LiveTvScreen(
     val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
     val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
-    // A channel whose group is locked cannot start until the PIN dialog succeeds.
+    // Every playback path, including multiview, uses the same parental gate.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
-
+    var pendingLockedAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
+    val playUnlocked: (LiveTvChannel) -> Unit = { channel ->
+        LiveTvRepository.markChannelWatched(channel)
+        onChannelClick(channel)
+    }
     val playChannel: (LiveTvChannel) -> Unit = { channel ->
         if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
+            pendingLockedAction = playUnlocked
             pendingLockedChannel = channel
         } else {
-            LiveTvRepository.markChannelWatched(channel)
-            onChannelClick(channel)
+            playUnlocked(channel)
         }
     }
-
-    // Starting multiview needs two channels: adding the second opens the grid, and
-    // later additions stay on the Live TV screen so the user keeps their place.
     val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
         { channel ->
-            add(channel)
-            if (LiveTvMultiviewRepository.canOpen) onOpenMultiview?.invoke()
+            if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
+                pendingLockedAction = add
+                pendingLockedChannel = channel
+            } else {
+                add(channel)
+            }
         }
     }
 
@@ -363,11 +368,12 @@ fun LiveTvScreen(
             groupName = locked.group.orEmpty(),
             settings = parentalSettings,
             onUnlocked = {
+                val action = pendingLockedAction
                 pendingLockedChannel = null
-                LiveTvRepository.markChannelWatched(locked)
-                onChannelClick(locked)
+                pendingLockedAction = null
+                action?.invoke(locked)
             },
-            onDismiss = { pendingLockedChannel = null },
+            onDismiss = { pendingLockedChannel = null; pendingLockedAction = null },
         )
     }
 

@@ -15,6 +15,7 @@ import com.nuvio.app.features.livetv.LiveTvParentalGate
 import com.nuvio.app.features.livetv.LiveTvPinDialog
 import com.nuvio.app.features.livetv.liveTvGroupIsLocked
 import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 
 /**
  * Hosts the Sports page.
@@ -26,6 +27,8 @@ import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
 @Composable
 internal fun LiveTvSportsDestination(
     onWatchChannel: (LiveTvChannel) -> Unit,
+    onAddToMultiview: (LiveTvChannel) -> Unit,
+    onOpenMultiview: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -35,28 +38,37 @@ internal fun LiveTvSportsDestination(
         LiveTvParentalAndRemindersRepository.parentalSettings
     }.collectAsStateWithLifecycle()
     val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<LiveTvChannel?>(null) }
+    var pendingAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
+    val watch: (LiveTvChannel) -> Unit = { channel ->
+        LiveTvRepository.markChannelWatched(channel)
+        onWatchChannel(channel)
+    }
+    val gated: (LiveTvChannel, (LiveTvChannel) -> Unit) -> Unit = { channel, action ->
+        if (liveTvGroupIsLocked(channel.group, parental, unlocked)) {
+            pendingAction = action
+            pending = channel
+        } else action(channel)
+    }
     pending?.let { channel ->
         LiveTvPinDialog(
             groupName = channel.group.orEmpty(),
             settings = parental,
             onUnlocked = {
+                val action = pendingAction
                 pending = null
-                LiveTvRepository.markChannelWatched(channel)
-                onWatchChannel(channel)
+                pendingAction = null
+                action?.invoke(channel)
             },
-            onDismiss = { pending = null },
+            onDismiss = { pending = null; pendingAction = null },
         )
     }
     LiveTvSportsScreen(
         onBack = onBack,
-        onWatchChannel = { channel ->
-            if (liveTvGroupIsLocked(channel.group, parental, unlocked)) pending = channel
-            else {
-                LiveTvRepository.markChannelWatched(channel)
-                onWatchChannel(channel)
-            }
-        },
+        onWatchChannel = { channel -> gated(channel, watch) },
+        onAddToMultiview = { channel -> gated(channel, onAddToMultiview) },
+        onOpenMultiview = if (multiview.tiles.size >= 2) onOpenMultiview else null,
         guidePrograms = state.epgPrograms,
         modifier = modifier.fillMaxSize(),
     )
