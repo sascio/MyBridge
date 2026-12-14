@@ -66,6 +66,7 @@ internal fun buildSubtitleLanguageItems(
     addonSubtitles: List<AddonSubtitle>,
     preferredLanguage: String,
     secondaryPreferredLanguage: String?,
+    preferredLanguages: List<String> = listOfNotNull(preferredLanguage, secondaryPreferredLanguage),
     showOnlyPreferredLanguages: Boolean,
     selectedLanguageKey: String,
 ): List<SubtitleLanguageItem> {
@@ -79,13 +80,10 @@ internal fun buildSubtitleLanguageItems(
         counts[key] = (counts[key] ?: 0) + 1
     }
 
-    val preferredOrder = listOfNotNull(
-        preferredLanguage.toPreferredSubtitleKey(),
-        secondaryPreferredLanguage.toPreferredSubtitleKey(),
-    ).distinct()
+    val preferredOrder = preferredLanguages.mapNotNull { it.toPreferredSubtitleKey() }.distinct()
     val preferredKeys = preferredOrder.toSet()
     val visibleEntries = counts.entries.filter { entry ->
-        !showOnlyPreferredLanguages || entry.key in preferredKeys || entry.key == selectedLanguageKey
+        !showOnlyPreferredLanguages || preferredKeys.isEmpty() || entry.key in preferredKeys || entry.key == selectedLanguageKey
     }
     val sortedEntries = visibleEntries.sortedWith(
         compareBy<Map.Entry<String, Int>>(

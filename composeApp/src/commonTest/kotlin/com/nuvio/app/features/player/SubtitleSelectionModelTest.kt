@@ -51,6 +51,33 @@ class SubtitleSelectionModelTest {
     }
 
     @Test
+    fun preferredOnlyModeIncludesResolvedDeviceLanguages() {
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(subtitleTrack(index = 0, language = "en"), subtitleTrack(index = 1, language = "ja")),
+            addonSubtitles = emptyList(),
+            preferredLanguage = SubtitleLanguageOption.DEVICE,
+            secondaryPreferredLanguage = null,
+            preferredLanguages = resolvePreferredSubtitleLanguageTargets(SubtitleLanguageOption.DEVICE, null, listOf("en-US")),
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+        )
+        assertEquals(listOf(SubtitleOffLanguageKey, "en"), items.map { it.key })
+    }
+
+    @Test
+    fun preferredOnlyModeWithoutPreferredLanguagesStillShowsAvailableLanguages() {
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(subtitleTrack(index = 0, language = "ja")),
+            addonSubtitles = emptyList(),
+            preferredLanguage = SubtitleLanguageOption.NONE,
+            secondaryPreferredLanguage = null,
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+        )
+        assertEquals(listOf(SubtitleOffLanguageKey, "ja"), items.map { it.key })
+    }
+
+    @Test
     fun detectsRegionalVariantsFromEmbeddedTrackLabels() {
         val items = buildSubtitleLanguageItems(
             subtitleTracks = listOf(
