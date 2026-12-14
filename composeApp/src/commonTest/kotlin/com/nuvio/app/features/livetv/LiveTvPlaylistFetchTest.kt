@@ -62,6 +62,19 @@ class LiveTvPlaylistFetchTest {
     }
 
     @Test
+    fun emptyOrPlainTextProviderResponseRetriesPlayerAgent() = runBlocking {
+        for (badBody in listOf("", "Access denied")) {
+            val attempts = mutableListOf<String>()
+            val result = fetchLiveTvPlaylistWithFallback("browser", "player") { agent ->
+                attempts += agent
+                if (agent == "browser") badBody else "#EXTM3U\n#EXTINF:-1,News\nhttps://example.test/live"
+            }
+            assertEquals(listOf("browser", "player"), attempts)
+            assertTrue(result.usedFallback)
+        }
+    }
+
+    @Test
     fun hlsManifestIsDistinguishedFromChannelPlaylist() {
         assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nsegment.ts"))
         assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8"))

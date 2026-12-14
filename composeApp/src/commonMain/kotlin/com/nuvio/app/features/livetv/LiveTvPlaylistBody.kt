@@ -63,8 +63,9 @@ internal suspend fun fetchLiveTvPlaylistWithFallback(
     val failure = try {
         val body = fetch(firstAgent)
         val rejection = liveTvPlaylistRejection(body)
-        if (rejection == null) return LiveTvPlaylistFetchResult(body, false)
-        IllegalStateException("The link sent $rejection instead of a channel list.")
+        if (rejection == null && hasLiveTvPlaylistContent(body)) return LiveTvPlaylistFetchResult(body, false)
+        val reason = rejection ?: if (body.isBlank()) "an empty response" else "unrecognised text"
+        IllegalStateException("The link sent $reason instead of a channel list.")
     } catch (error: LiveTvPlaylistHttpException) {
         if (error.status != 403 && error.status != 406) throw error
         error
@@ -77,14 +78,15 @@ internal suspend fun fetchLiveTvPlaylistWithFallback(
     } catch (_: Exception) {
         throw failure
     }
-    val hasPlaylistContent = fallback.lineSequence().any { line ->
-        val trimmed = line.trim()
-        trimmed.startsWith("#EXTM3U", ignoreCase = true) ||
-            trimmed.startsWith("#EXTINF", ignoreCase = true) ||
-            trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.startsWith("rtsp://", ignoreCase = true)
-    }
-    if (liveTvPlaylistRejection(fallback) != null || !hasPlaylistContent) throw failure
+    if (liveTvPlaylistRejection(fallback) != null || !hasLiveTvPlaylistContent(fallback)) throw failure
     return LiveTvPlaylistFetchResult(fallback, true)
+}
+
+private fun hasLiveTvPlaylistContent(body: String): Boolean = body.lineSequence().any { line ->
+    val trimmed = line.trim().removePrefix("\uFEFF")
+    trimmed.startsWith("#EXTM3U", ignoreCase = true) ||
+        trimmed.startsWith("#EXTINF", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("rtsp://", ignoreCase = true)
 }
