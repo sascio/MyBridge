@@ -32,6 +32,8 @@ object LiveTvSportsFeeds {
     private val offStatus = Regex("POSTPONED|CANCEL|SUSPENDED|FORFEIT|ABANDON")
     private val scoreWords = Regex("(?i)goal|try|conversion|penalty|drop|touchdown|field goal|safety")
     private val notScored = Regex("(?i)missed|no goal|disallowed|overturned")
+    /** "3rd Quarter" -> "3rd": the card already says which sport it is showing. */
+    private val periodSuffix = Regex("""\s*(Period|Quarter|Half)$""", RegexOption.IGNORE_CASE)
 
     /**
      * The reference's fallback colours, used when a feed sends none (college hockey, small

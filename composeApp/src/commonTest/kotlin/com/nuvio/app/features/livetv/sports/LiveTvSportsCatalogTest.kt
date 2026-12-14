@@ -97,7 +97,13 @@ class LiveTvSportsCatalogTest {
         assertEquals(" atletico ", LiveTvSportsCatalog.norm("Atlético"))
         assertEquals(" munchen ", LiveTvSportsCatalog.norm("München"))
         assertEquals(" fc koln ", LiveTvSportsCatalog.norm("FC Köln"))
-        assertEquals(" brondby ", LiveTvSportsCatalog.norm("Brøndby"))
+        // A letter whose Unicode decomposition has no plain base - ø, æ, ß, ł, þ - is *not*
+        // folded to a letter. The reference decomposed with Normalizer and then replaced every
+        // non-ASCII character with a space, so "Brøndby" becomes "br ndby", not "brondby".
+        // Folding it to "o" is the obvious thing to write and is not what the reference does;
+        // matching it matters because the guide and the feed must agree on the string.
+        assertEquals(" br ndby ", LiveTvSportsCatalog.norm("Brøndby"))
+        assertEquals(" strasbourg ", LiveTvSportsCatalog.norm("Strasbourg"))
     }
 
     @Test
@@ -142,16 +148,16 @@ class LiveTvSportsCatalogTest {
     fun `a league in your region shows unless taken off`() {
         val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
         val base = LiveTvSportsSettings(region = "US")
-        assertTrue(LiveTvSportsCatalog.shown(nfl, base))
-        assertFalse(LiveTvSportsCatalog.shown(nfl, base.copy(hiddenLeagues = setOf("football/nfl"))))
+        assertTrue(LiveTvSportsCatalog.shown(nfl, base, deviceRegionCode = ""))
+        assertFalse(LiveTvSportsCatalog.shown(nfl, base.copy(hiddenLeagues = setOf("football/nfl")), deviceRegionCode = ""))
     }
 
     @Test
     fun `a league outside your region is off until opted into with a plus id`() {
         val nfl = assertNotNull(LiveTvSportsCatalog.league("football/nfl"))
         val uk = LiveTvSportsSettings(region = "UK")
-        assertFalse(LiveTvSportsCatalog.shown(nfl, uk))
-        assertTrue(LiveTvSportsCatalog.shown(nfl, uk.copy(hiddenLeagues = setOf("+football/nfl"))))
+        assertFalse(LiveTvSportsCatalog.shown(nfl, uk, deviceRegionCode = ""))
+        assertTrue(LiveTvSportsCatalog.shown(nfl, uk.copy(hiddenLeagues = setOf("+football/nfl")), deviceRegionCode = ""))
     }
 
     @Test

@@ -20,7 +20,6 @@ object LiveTvSportsFeedsEvents {
     private val qualifyingWord = Regex("""\bqual""")
     private val raceWord = Regex("""\brace\b""")
     private val numberWord = Regex("""(\d+)""")
-    private val periodSuffix = Regex("""\s*(Period|Quarter|Half)$""", RegexOption.IGNORE_CASE)
 
     /** One session of a race weekend. */
     class RaceSession(

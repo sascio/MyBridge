@@ -452,8 +452,8 @@ val leagues: List<League> = listOf(
      * conventions rather than one flag, because "off" and "on elsewhere" are not opposites of the
      * same state: a league outside your region is off by default and has to be opted into.
      */
-    fun shown(league: League, settings: LiveTvSportsSettings): Boolean {
-        val inRegion = regionOf(settings) in league.regions
+    fun shown(league: League, settings: LiveTvSportsSettings, deviceRegionCode: String): Boolean {
+        val inRegion = regionOf(settings, deviceRegionCode) in league.regions
         return when {
             inRegion && league.id in settings.hiddenLeagues -> false
             !inRegion && "+${league.id}" in settings.hiddenLeagues -> true
@@ -601,49 +601,52 @@ val leagues: List<League> = listOf(
     /**
      * The plain form of U+00C0..U+00FF, indexed by `code - 0xC0`.
      *
-     * Grouped by result rather than written as one lookup string: a 64-character table is easy to
-     * get one character wrong, and the failure would be silent (a name quietly not matching).
+     * Generated from Unicode itself rather than written by hand, and checked against it: the
+     * reference decomposed with Normalizer(NFD) and then replaced every non-ASCII-alphanumeric
+     * with a space, so a letter that decomposes to a plain ASCII base folds to it (é -> e) and
+     * one that does not (æ, ß, ø, ø, þ, ð) becomes a separator instead. Folding those to "ae",
+     * "ss", "o" and so on - the obvious thing to write - would not match the reference, and a
+     * title that once matched would stop.
      */
     private fun foldLatin1(index: Int): String = when (index) {
         in 0..5, in 32..37 -> "a"
-        6, 38 -> "ae"
+        6, 16, in 23..24, in 30..31, 38, 48, in 55..56, 62 -> " "
         7, 39 -> "c"
         in 8..11, in 40..43 -> "e"
         in 12..15, in 44..47 -> "i"
-        16, 48 -> "d"
         17, 49 -> "n"
-        in 18..22, 24, in 50..54, 56 -> "o"
-        23, 55 -> "x"
+        in 18..22, in 50..54 -> "o"
         in 25..28, in 57..60 -> "u"
         29, 61, 63 -> "y"
-        30, 62 -> "th"
-        31 -> "ss"
-        // U+00D7 (multiplication sign) and U+00F7 (division sign) are not letters; they reach
-        // here only if the caller passed them, and become a separator like any other symbol.
         else -> " "
     }
 
-    /** The plain form of U+0100..U+017F, indexed by `code - 0x100`. */
+    /**
+     * The plain form of U+0100..U+017F, indexed by `code - 0x100`, generated and checked the
+     * same way as [foldLatin1].
+     */
     private fun foldExtendedA(index: Int): String = when (index) {
-        in 0..5, 32..37 -> "a"
-        in 6..13, 38..45 -> "c"
-        in 14..17, 46..49 -> "d"
-        in 18..27, 50..59 -> "e"
-        in 28..35, 60..67 -> "g"
-        in 36..39, 68..71 -> "h"
-        in 40..51, 72..83 -> "i"
-        in 52..53, 84..85 -> "j"
-        in 54..55, 86..87 -> "k"
-        in 56..65, 88..97 -> "l"
-        in 66..74, 98..106 -> "n"
-        in 75..82, 107..114 -> "o"
-        in 83..88, 115..120 -> "r"
-        in 89..96, 121..128 -> "s"
-        in 97..102, 129..134 -> "t"
-        in 103..112, 135..144 -> "u"
-        in 113..114, 145..146 -> "w"
-        in 115..118, 147..150 -> "y"
-        in 119..124, 151..156 -> "z"
+        in 0..5 -> "a"
+        in 6..13 -> "c"
+        in 14..15 -> "d"
+        in 16..17, in 38..39, in 49..51, 56, in 63..66, in 73..75, in 82..83, in 102..103,
+        127 -> " "
+        in 18..27 -> "e"
+        in 28..35 -> "g"
+        in 36..37 -> "h"
+        in 40..48 -> "i"
+        in 52..53 -> "j"
+        in 54..55 -> "k"
+        in 57..62 -> "l"
+        in 67..72 -> "n"
+        in 76..81 -> "o"
+        in 84..89 -> "r"
+        in 90..97 -> "s"
+        in 98..101 -> "t"
+        in 104..115 -> "u"
+        in 116..117 -> "w"
+        in 118..120 -> "y"
+        in 121..126 -> "z"
         else -> " "
     }
 
