@@ -48,6 +48,11 @@ scripts/*
 !scripts/release-api.sh
 !scripts/audit-preflight-assets.sh
 !scripts/kotlin-source-preflight.py
+# Local build tooling: a Kotlin compiler without Gradle, and the stubs it needs.
+!scripts/kotlin-compile.sh
+!scripts/kotlin-toolchain.sh
+!scripts/compile-stubs/
+!scripts/compile-stubs/**
 !scripts/ios-signing.py
 # Android SDK provisioning: validates/repairs the runner's platform, build-tools,
 # CMake and NDK before Gradle runs (the f41ea7a CXX1101 failure).
