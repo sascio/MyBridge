@@ -49,6 +49,7 @@ project scope forbids.
 | EPG source list, auto-detect from M3U | present | `parseM3uEpgUrls`, `LiveTvEpgSource` |
 | EPG-to-channel matching | present | `matchEpgToChannels`, `normalizeEpgChannelName` |
 | EPG database (SQLite) | inapplicable | StreamBridge keeps EPG in a JSON cache; no SQLite layer in `commonMain` |
+| **Assign a channel to a guide channel by hand** | blocked | Needs the parsed guide's own channel list, which `LiveTvEpgGuide` does not keep (it maps names straight to programmes). A per-channel EPG override table would have to be added to the guide model and to the guide cache. The reference's panel is also a TV side-panel with focus handling; on a phone the same thing is a searchable list. Recorded rather than half-built |
 
 ### Browsing and discovery
 
