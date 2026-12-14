@@ -1121,6 +1121,8 @@
     <string name="live_tv_settings_playlist_name_placeholder">Playlist name (optional)</string>
     <string name="live_tv_settings_playlist_placeholder">https://example.com/playlist.m3u8</string>
     <string name="live_tv_settings_playlist_url_label">Playlist URL</string>
+    <string name="live_tv_settings_playlist_user_agent_label">User-Agent (optional)</string>
+    <string name="live_tv_settings_playlist_user_agent_hint">Only needed when the provider requires a particular player</string>
     <string name="live_tv_settings_description">Channels from all configured playlists will appear in the Live TV tab.</string>
     <string name="live_tv_settings_add_url_playlist">Add URL</string>
     <string name="live_tv_settings_add_local_playlist">Add local M3U</string>

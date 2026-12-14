@@ -44,6 +44,7 @@ import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
+import com.nuvio.app.features.livetv.tidyLiveTvLink
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_parental_cancel
 import nuvio.composeapp.generated.resources.live_tv_parental_clear_pin
@@ -478,7 +479,7 @@ private fun LiveTvEpgSettingsRow(
     var draftName by rememberSaveable { mutableStateOf("") }
     var draftUrl by rememberSaveable { mutableStateOf("") }
     val normalizedName = draftName.trim()
-    val normalizedUrl = draftUrl.trim()
+    val normalizedUrl = tidyLiveTvLink(draftUrl)
     val matchedChannelCount = uiState.channels.count { channel -> !uiState.epgPrograms[channel.id].isNullOrEmpty() }
 
     Column(
@@ -776,9 +777,9 @@ private fun LiveTvNavigationVisibilityRow(
 private fun LiveTvPlaylistSourcesRow(
     isTablet: Boolean,
     uiState: LiveTvUiState,
-    onUrlAdded: (String?, String) -> Unit,
+    onUrlAdded: (String?, String, String) -> Unit,
     onLocalPlaylistAdded: (String?, String?, String) -> Unit,
-    onPlaylistUpdated: (playlistId: String, name: String, source: String) -> Unit,
+    onPlaylistUpdated: (playlistId: String, name: String, source: String, userAgent: String) -> Unit,
     onPlaylistEnabledChanged: (playlistId: String, isEnabled: Boolean) -> Unit,
     onPlaylistRemoved: (String) -> Unit,
 ) {
@@ -786,9 +787,12 @@ private fun LiveTvPlaylistSourcesRow(
     val verticalPadding = if (isTablet) 16.dp else 14.dp
     var draftName by rememberSaveable { mutableStateOf("") }
     var draftUrl by rememberSaveable { mutableStateOf("") }
+    var draftUserAgent by rememberSaveable { mutableStateOf("") }
     var filePickerError by rememberSaveable { mutableStateOf<String?>(null) }
     val normalizedName = draftName.trim()
-    val normalizedUrl = draftUrl.trim()
+    // Same tidying the repository applies: a link pasted from a page can carry invisible
+    // characters, and a field full of them is not an empty field.
+    val normalizedUrl = tidyLiveTvLink(draftUrl)
     val fallbackPickFileFailed = stringResource(Res.string.live_tv_settings_pick_file_failed)
     val filePicker = rememberLiveTvPlaylistFilePicker(
         onPlaylistLoaded = { fileName, content ->
@@ -839,15 +843,28 @@ private fun LiveTvPlaylistSourcesRow(
             colors = liveTvOutlinedTextFieldColors(),
         )
 
+        OutlinedTextField(
+            value = draftUserAgent,
+            onValueChange = { draftUserAgent = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(stringResource(Res.string.live_tv_settings_playlist_user_agent_label)) },
+            supportingText = {
+                Text(stringResource(Res.string.live_tv_settings_playlist_user_agent_hint))
+            },
+            colors = liveTvOutlinedTextFieldColors(),
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Button(
                 onClick = {
-                    onUrlAdded(normalizedName.takeIf(String::isNotBlank), normalizedUrl)
+                    onUrlAdded(normalizedName.takeIf(String::isNotBlank), normalizedUrl, draftUserAgent.trim())
                     draftName = ""
                     draftUrl = ""
+                    draftUserAgent = ""
                 },
                 enabled = normalizedUrl.isNotBlank(),
             ) {
@@ -889,7 +906,7 @@ private fun LiveTvPlaylistSourcesRow(
                 uiState.playlists.forEach { playlist ->
                     LiveTvPlaylistRow(
                         playlist = playlist,
-                        onUpdate = { name, source -> onPlaylistUpdated(playlist.id, name, source) },
+                        onUpdate = { name, source, userAgent -> onPlaylistUpdated(playlist.id, name, source, userAgent) },
                         onEnabledChanged = { isEnabled -> onPlaylistEnabledChanged(playlist.id, isEnabled) },
                         onRemove = { onPlaylistRemoved(playlist.id) },
                     )
@@ -902,13 +919,14 @@ private fun LiveTvPlaylistSourcesRow(
 @Composable
 private fun LiveTvPlaylistRow(
     playlist: LiveTvPlaylist,
-    onUpdate: (name: String, source: String) -> Unit,
+    onUpdate: (name: String, source: String, userAgent: String) -> Unit,
     onEnabledChanged: (Boolean) -> Unit,
     onRemove: () -> Unit,
 ) {
     var isEditing by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var draftName by rememberSaveable(playlist.id) { mutableStateOf(playlist.name) }
     var draftSource by rememberSaveable(playlist.id) { mutableStateOf(playlist.source) }
+    var draftUserAgent by rememberSaveable(playlist.id) { mutableStateOf(playlist.userAgent) }
     val sourceLabel = when (playlist.type) {
         LiveTvPlaylistType.Url -> playlist.source
         LiveTvPlaylistType.LocalFile -> stringResource(Res.string.live_tv_settings_playlist_source_local)
@@ -943,6 +961,17 @@ private fun LiveTvPlaylistRow(
                     label = { Text(stringResource(Res.string.live_tv_settings_playlist_url_label)) },
                     colors = liveTvOutlinedTextFieldColors(),
                 )
+                OutlinedTextField(
+                    value = draftUserAgent,
+                    onValueChange = { draftUserAgent = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(Res.string.live_tv_settings_playlist_user_agent_label)) },
+                    supportingText = {
+                        Text(stringResource(Res.string.live_tv_settings_playlist_user_agent_hint))
+                    },
+                    colors = liveTvOutlinedTextFieldColors(),
+                )
             } else {
                 Text(
                     text = sourceLabel,
@@ -953,7 +982,7 @@ private fun LiveTvPlaylistRow(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        onUpdate(draftName, draftSource)
+                        onUpdate(draftName, draftSource, draftUserAgent.trim())
                         isEditing = false
                     },
                     enabled = draftName.trim().isNotBlank() && draftSource.trim().isNotBlank(),
@@ -964,6 +993,7 @@ private fun LiveTvPlaylistRow(
                     onClick = {
                         draftName = playlist.name
                         draftSource = playlist.source
+                        draftUserAgent = playlist.userAgent
                         isEditing = false
                     },
                 ) {

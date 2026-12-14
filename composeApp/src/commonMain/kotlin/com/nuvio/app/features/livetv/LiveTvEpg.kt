@@ -1,18 +1,8 @@
 package com.nuvio.app.features.livetv
 
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
-import com.nuvio.app.features.addons.httpRequestRaw
-
 internal const val LIVE_TV_EPG_PAST_WINDOW_MILLIS = 3L * 60L * 60L * 1000L
 internal const val LIVE_TV_EPG_FUTURE_WINDOW_MILLIS = 48L * 60L * 60L * 1000L
 private const val LIVE_TV_EPG_DEFAULT_DURATION_MILLIS = 60L * 60L * 1000L
-private const val LIVE_TV_EPG_MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
-private const val LIVE_TV_EPG_MAX_XML_BYTES = 160 * 1024 * 1024
-
-private val epgRequestHeaders = mapOf(
-    "Accept" to "application/xml, text/xml, application/gzip, application/octet-stream, */*",
-    "User-Agent" to "Nuvio/1.0",
-)
 
 internal data class LiveTvEpgGuide(
     val programsByEpgKey: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
@@ -30,23 +20,16 @@ internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGui
 }
 
 private suspend fun downloadXmltv(url: String): String {
-    val path = url.substringBefore('#').substringBefore('?')
-    if (!path.endsWith(".gz", ignoreCase = true)) {
-        val text = httpGetTextWithHeaders(url, epgRequestHeaders)
-        if (!text.startsWith('\u001F')) return text
-    }
-    val response = httpRequestRaw(
-        method = "GET",
+    // A guide is downloaded the same way a playlist is: it is an address the viewer
+    // typed in, it is large, a provider may serve it gzipped without saying so, and a
+    // slow EPG host can take longer than a metadata call would allow. Going through the
+    // addon client meant the same failures the playlists had.
+    return liveTvFetchPlaylist(
         url = url,
-        headers = epgRequestHeaders,
-        body = "",
-        maxResponseBodyBytes = LIVE_TV_EPG_MAX_DOWNLOAD_BYTES,
-    )
-    require(response.status in 200..299) { "Guide request failed with HTTP ${response.status}" }
-    val bytes = response.bodyBytes
-    val isGzip = bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
-    val xmlBytes = if (isGzip) liveTvGunzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES) else bytes
-    return xmlBytes.decodeToString()
+        extraHeaders = mapOf(
+            "Accept" to "application/xml, text/xml, application/gzip, application/octet-stream, */*",
+        ),
+    ).body
 }
 
 internal fun parseXmltvGuide(

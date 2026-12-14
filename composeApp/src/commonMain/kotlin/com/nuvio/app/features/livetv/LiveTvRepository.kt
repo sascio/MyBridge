@@ -19,7 +19,6 @@ import com.nuvio.app.features.livetv.recovery.LostChannels
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.features.addons.httpGetText
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -58,6 +58,7 @@ object LiveTvRepository {
      * previous addon load rather than racing it.
      */
     private var addonRefreshJob: Job? = null
+    private var addonObserverJob: Job? = null
 
     /**
      * The addon sources the current channel list was built from.
@@ -86,6 +87,14 @@ object LiveTvRepository {
             isNavigationEnabled = LiveTvStorage.loadNavigationEnabled() ?: true,
             epgSources = decodeEpgSources(LiveTvStorage.loadEpgSourcesBlob().orEmpty()),
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
+            // Read once here, so the section is present from the first frame for a
+            // viewer whose channels come from an addon. The observer below keeps it
+            // current from then on.
+            addonChannelSourceCount = discoverAddonChannelSources(
+                AddonRepository.uiState.value.addons
+                    .filter { it.isActive }
+                    .mapNotNull { it.manifest },
+            ).size,
         )
         publishNavigationVisibility()
         // Scheduled recordings look their channel up when they start; installing
@@ -94,6 +103,38 @@ object LiveTvRepository {
             _uiState.value.channels.firstOrNull { it.id == channelId }
         }
         com.nuvio.app.features.livetv.recording.LiveTvRecorder.ensureLoaded()
+        observeAddonSources()
+    }
+
+    /**
+     * Keeps the Live TV section aware of the addons that offer channels.
+     *
+     * An installed addon with a `tv` catalog is a source of Live TV on its own, so the
+     * section has to appear - and its channels load - without any playlist being set up.
+     * Watching the addon list rather than checking it once means an addon installed (or
+     * removed) while the app is running is reflected without a restart.
+     */
+    private fun observeAddonSources() {
+        if (addonObserverJob != null) return
+        addonObserverJob = scope.launch {
+            // Only an actual change to the sources is acted on: the addon state also
+            // ticks for refreshes, errors and renames, and reloading every addon's
+            // catalogue for each of those would be a download per keystroke of noise.
+            var lastSourceIds: List<String>? = null
+            AddonRepository.uiState.collect { addonsState ->
+                val sources = discoverAddonChannelSources(
+                    addonsState.addons.filter { it.isActive }.mapNotNull { it.manifest },
+                )
+                val ids = sources.map { it.id }
+                if (ids == lastSourceIds) return@collect
+                lastSourceIds = ids
+                _uiState.value = _uiState.value.copy(addonChannelSourceCount = sources.size)
+                publishNavigationVisibility()
+                // Channels are loaded the same way a refresh does it, so an addon that
+                // has just appeared does not sit there offering channels that never show.
+                refreshAddonChannels(liveTvChannelSourceSignature(_uiState.value))
+            }
+        }
     }
 
     fun ensureChannelsLoaded() {
@@ -101,7 +142,12 @@ object LiveTvRepository {
         if (channelsRequested) return
         channelsRequested = true
         val state = _uiState.value
-        if (!state.hasPlaylist) return
+        if (!state.hasPlaylist) {
+            // No playlist, but an addon may still be offering channels - the observer
+            // above has not necessarily reported yet on a cold start, so ask directly.
+            refreshAddonChannels(liveTvChannelSourceSignature(state))
+            return
+        }
         val signature = liveTvChannelSourceSignature(state)
         _uiState.value = state.copy(isLoading = true, errorMessage = null)
         refreshJob = scope.launch {
@@ -125,7 +171,7 @@ object LiveTvRepository {
 
     fun savePlaylistUrl(url: String) {
         ensureLoaded()
-        val normalized = url.trim()
+        val normalized = tidyLiveTvLink(url)
         val playlists = if (normalized.isBlank()) {
             emptyList()
         } else {
@@ -149,9 +195,9 @@ object LiveTvRepository {
         addPlaylistUrl(name = null, url = url)
     }
 
-    fun addPlaylistUrl(name: String?, url: String) {
+    fun addPlaylistUrl(name: String?, url: String, userAgent: String = "") {
         ensureLoaded()
-        val normalized = url.trim()
+        val normalized = tidyLiveTvLink(url)
         if (normalized.isBlank()) return
 
         val current = _uiState.value.playlists
@@ -159,7 +205,7 @@ object LiveTvRepository {
             return
         }
 
-        val playlists = current + createUrlPlaylist(normalized, name)
+        val playlists = current + createUrlPlaylist(normalized, name).copy(userAgent = userAgent.trim())
         persistPlaylists(playlists)
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
@@ -203,12 +249,13 @@ object LiveTvRepository {
         refresh()
     }
 
-    fun updatePlaylist(playlistId: String, name: String, source: String) {
+    fun updatePlaylist(playlistId: String, name: String, source: String, userAgent: String? = null) {
         ensureLoaded()
         val current = _uiState.value.playlists
         val existing = current.firstOrNull { it.id == playlistId } ?: return
         val normalizedName = name.trim().ifBlank { existing.name }
-        val normalizedSource = source.trim()
+        // A link pasted from a page can carry invisible characters; see [tidyLiveTvLink].
+        val normalizedSource = tidyLiveTvLink(source)
         if (normalizedSource.isBlank()) return
         if (existing.type == LiveTvPlaylistType.Url && current.any {
                 it.id != playlistId &&
@@ -224,6 +271,8 @@ object LiveTvRepository {
                 playlist.copy(
                     name = normalizedName,
                     source = normalizedSource,
+                    // Optional so an existing call site keeps the agent it already had.
+                    userAgent = userAgent?.trim() ?: playlist.userAgent,
                 )
             } else {
                 playlist
@@ -389,14 +438,18 @@ object LiveTvRepository {
         val currentState = _uiState.value
         val playlists = currentState.playlists
         if (!currentState.hasPlaylist) {
+            // Nothing is configured at all: clear what a previous configuration left,
+            // but never a channel an addon is still offering.
+            val addonChannels = _uiState.value.channels.filter { it.isAddonChannel() }
             _uiState.value = _uiState.value.copy(
                 playlistUrl = "",
                 playlists = emptyList(),
-                channels = emptyList(),
+                channels = addonChannels,
                 isLoading = false,
                 errorMessage = null,
             )
             publishNavigationVisibility()
+            refreshAddonChannels(liveTvChannelSourceSignature(currentState))
             return
         }
 
@@ -404,13 +457,18 @@ object LiveTvRepository {
         val hasEnabledPortal = (currentState.xtreamSettings.isConfigured && currentState.xtreamSettings.isEnabled) ||
             (currentState.stalkerSettings.isConfigured && currentState.stalkerSettings.isEnabled)
         if (enabledPlaylists.isEmpty() && !hasEnabledPortal) {
+            // Every source is switched off, but an addon's channels are not governed by
+            // this switch - they stay until the addon itself stops offering them. An
+            // addon-only setup lands here too, and its channels are loaded by the same
+            // call the playlist path makes at the end of a refresh.
             _uiState.value = _uiState.value.copy(
                 playlistUrl = "",
                 playlists = playlists,
-                channels = emptyList(),
+                channels = _uiState.value.channels.filter { it.isAddonChannel() },
                 isLoading = false,
                 errorMessage = null,
             )
+            refreshAddonChannels(liveTvChannelSourceSignature(currentState))
             return
         }
 
@@ -427,12 +485,17 @@ object LiveTvRepository {
                 async {
                     runCatching {
                         val payload = when (playlist.type) {
-                            LiveTvPlaylistType.Url -> httpGetText(playlist.source)
+                            LiveTvPlaylistType.Url -> downloadPlaylistPayload(playlist)
                             LiveTvPlaylistType.LocalFile -> playlist.source
                         }
+                        // A download that needed the fallback agent has stored it on the
+                        // playlist by now; the channels it yields must open with that agent,
+                        // not with the one the provider turned down.
+                        val resolved = _uiState.value.playlists
+                            .firstOrNull { it.id == playlist.id } ?: playlist
                         withContext(Dispatchers.Default) {
                             val parsed = M3uParser.parse(payload)
-                            parsed.epgUrls to parsed.toChannels(playlist)
+                            parsed.epgUrls to parsed.toChannels(resolved)
                         }
                     }
                 }
@@ -521,9 +584,13 @@ object LiveTvRepository {
             }
 
             val channels = if (keepPrevious) previousChannels else fetchedChannels
+            // The playlist list is read back from the state rather than from the snapshot
+            // this refresh started with: a download that needed the fallback agent has
+            // stored it in the meantime, and writing the old list here would lose it.
+            val currentPlaylists = _uiState.value.playlists
             _uiState.value = _uiState.value.copy(
-                playlistUrl = playlists.firstEnabledUrlSource(),
-                playlists = playlists,
+                playlistUrl = currentPlaylists.firstEnabledUrlSource(),
+                playlists = currentPlaylists,
                 channels = channels,
                 isLoading = false,
                 errorMessage = when {
@@ -600,15 +667,19 @@ object LiveTvRepository {
                 // leave the playlist channels untouched.
                 val current = _uiState.value
                 addonChannelSources.value = emptyList()
-                if (current.channels.any { it.isAddonChannel() }) {
-                    _uiState.value = current.copy(
-                        channels = current.channels.filterNot { it.isAddonChannel() },
-                        addonChannelErrors = emptyList(),
-                    )
-                }
+                _uiState.value = current.copy(
+                    addonChannelSourceCount = 0,
+                    channels = current.channels.filterNot { it.isAddonChannel() },
+                    addonChannelErrors = emptyList(),
+                )
+                publishNavigationVisibility()
                 return@launch
             }
             addonChannelSources.value = sources
+            if (_uiState.value.addonChannelSourceCount != sources.size) {
+                _uiState.value = _uiState.value.copy(addonChannelSourceCount = sources.size)
+                publishNavigationVisibility()
+            }
             val load = loadAddonChannels(sources)
             val current = _uiState.value
             // An addon that failed says nothing about whether its channels still exist, and
@@ -648,7 +719,7 @@ object LiveTvRepository {
 
     fun addEpgSource(name: String?, url: String) {
         ensureLoaded()
-        val normalized = url.trim()
+        val normalized = tidyLiveTvLink(url)
         if (normalized.isBlank()) return
         val current = _uiState.value.epgSources
         if (current.any { it.url.equals(normalized, ignoreCase = true) }) return
@@ -886,6 +957,62 @@ object LiveTvRepository {
     private fun persistFavoriteChannelIds(channelIds: Set<String>) {
         LiveTvStorage.saveFavoriteChannelIdsBlob(channelIds.sorted().joinToString("\n"))
     }
+
+    /**
+     * The agent a media player presents when a playlist's provider refuses the browser one.
+     *
+     * Some panels answer a browser's User-Agent with a web page or a flat 403 but serve the
+     * list to a player. Trying it as a second attempt, and remembering what worked, is what
+     * the reference does - and it turns "this link does not work" into a working playlist
+     * without the viewer having to find out which agent their provider wants.
+     */
+    internal const val LIVE_TV_PLAYER_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    /**
+     * Downloads a playlist, trying a second User-Agent when the first reply is not a playlist.
+     *
+     * The browser agent goes first because most providers expect it. When the answer comes
+     * back as a web page, a login form or a video file rather than a channel list, the same
+     * link is asked once more as a media player would ask. Whatever the playlist's own
+     * agent is set to is always tried first and never replaced; the fallback only applies
+     * when the playlist has no agent of its own, so a viewer who typed one keeps it.
+     */
+    private suspend fun downloadPlaylistPayload(playlist: LiveTvPlaylist): String {
+        val firstAgent = playlist.userAgent.trim().ifBlank { LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT }
+        val payload = liveTvFetchPlaylist(url = playlist.source, userAgent = firstAgent).body
+        // A link that answers 200 with a web page, a login form or a video file would
+        // otherwise be read as an empty playlist: the grid goes blank and nothing says why.
+        val rejection = liveTvPlaylistRejection(payload)
+        if (rejection == null) return payload
+
+        // The playlist has its own agent: that is the agent the provider asked for, so a
+        // different one is not the answer and the reason is reported as it is.
+        if (playlist.userAgent.isNotBlank() || firstAgent == LIVE_TV_PLAYER_USER_AGENT) {
+            throw IllegalStateException("${playlist.name} is $rejection, not a playlist")
+        }
+
+        val second = runCatching {
+            liveTvFetchPlaylist(url = playlist.source, userAgent = LIVE_TV_PLAYER_USER_AGENT).body
+        }.getOrNull()
+        if (second != null && liveTvPlaylistRejection(second) == null) {
+            // Remember what worked, so the next refresh - and every channel's own agent -
+            // uses it without paying for the failed download again.
+            rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
+            return second
+        }
+        throw IllegalStateException("The link sent $rejection instead of a channel list.")
+    }
+
+    /** Stores the agent a playlist's provider turned out to accept. */
+    private fun rememberPlaylistFallbackAgent(playlistId: String, agent: String) {
+        val current = _uiState.value.playlists
+        if (current.none { it.id == playlistId && it.userAgent != agent }) return
+        val updated = current.map { playlist ->
+            if (playlist.id == playlistId) playlist.copy(userAgent = agent) else playlist
+        }
+        persistPlaylists(updated)
+        _uiState.value = _uiState.value.copy(playlists = updated)
+    }
 }
 
 private const val LIVE_TV_MAX_RECENT_CHANNELS = 30
@@ -935,8 +1062,17 @@ private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?): List<LiveTv
             group = entry.group,
             playlistId = playlist?.id,
             playlistName = playlist?.name,
-            // The playlist's own headers win; otherwise the channel opens as VLC does.
-            headers = defaultLiveTvStreamHeaders(entry.streamUrl) + entry.headers,
+            // The channel's own headers win, then the playlist's User-Agent, then the
+            // agent a live stream opens with by default.
+            headers = if (playlist != null && playlist.effectiveUserAgent.isNotBlank() &&
+                "User-Agent" !in entry.headers
+            ) {
+                defaultLiveTvStreamHeaders(entry.streamUrl) +
+                    ("User-Agent" to playlist.effectiveUserAgent) +
+                    entry.headers
+            } else {
+                defaultLiveTvStreamHeaders(entry.streamUrl) + entry.headers
+            },
             streamType = entry.drm?.manifestType,
             epgId = entry.epgId,
             channelNumber = entry.channelNumber,
@@ -990,6 +1126,7 @@ private fun encodePlaylists(playlists: List<LiveTvPlaylist>): String =
             playlist.type.name,
             playlist.source,
             playlist.isEnabled.toString(),
+            playlist.userAgent,
         ).joinToString(playlistFieldSeparator) { escapePlaylistField(it) }
     }
 
@@ -1008,6 +1145,9 @@ private fun decodePlaylists(blob: String): List<LiveTvPlaylist> =
                 type = type,
                 source = fields.getOrNull(3)?.takeIf(String::isNotBlank) ?: return@mapNotNull null,
                 isEnabled = decodePlaylistEnabled(fields.getOrNull(4)),
+                // Optional: a list saved before this field existed has five columns, and
+                // reads back with no agent rather than being dropped.
+                userAgent = fields.getOrNull(5).orEmpty(),
             )
         }
 

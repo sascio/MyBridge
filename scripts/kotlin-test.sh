@@ -71,8 +71,11 @@ mapfile -t FILES < <(
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
     echo "$MAIN/LiveTvTitleMarks.kt"
+    echo "$MAIN/LiveTvPlaylistBody.kt"
+    echo "$MAIN/LiveTvTidyLink.kt"
     echo "$WORK/LiveTvRecordingScheduleModel.kt"
     find "$TEST" -name '*.kt'
+    echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvPlaylistFetchTest.kt"
     echo "$STUBS/kotlin-test.kt"
     echo "$WORK/LiveTvSportsSettings.kt"
     [ -n "${EXTRA_KT:-}" ] && echo "$EXTRA_KT"

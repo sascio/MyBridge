@@ -84,13 +84,43 @@ enum class LiveTvPlaylistType {
     LocalFile,
 }
 
+/**
+ * The default agent for playlist and guide downloads.
+ *
+ * Plenty of panels refuse a request with no User-Agent or one they do not recognise; a
+ * desktop browser string is what the reference uses, and it is what gets a plain web
+ * server to hand over the document.
+ */
+internal const val LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 12; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
 data class LiveTvPlaylist(
     val id: String,
     val name: String,
     val type: LiveTvPlaylistType,
     val source: String,
     val isEnabled: Boolean = true,
-)
+    /**
+     * The User-Agent this playlist's own panel expects, when the viewer set one.
+     *
+     * Plenty of panels only serve their streams to the player they were configured for.
+     * It is applied both to the download itself and to every channel the playlist
+     * declares without a User-Agent of its own - the reference does the same, and a
+     * playlist that needs one is otherwise a list of channels that will not play.
+     */
+    val userAgent: String = "",
+) {
+    /**
+     * The agent this playlist's channels open with, or blank when it has none.
+     *
+     * Deliberately *not* the browser agent the download uses: a channel with no agent of
+     * its own already opens as a media player does, and stamping the browser agent on
+     * every channel of every playlist would replace that with one most panels serve
+     * worse. The reference draws the line in exactly this place.
+     */
+    val effectiveUserAgent: String
+        get() = userAgent.trim()
+}
 
 data class LiveTvUiState(
     val playlistUrl: String = "",
@@ -139,10 +169,20 @@ data class LiveTvUiState(
     val nameCleaning: ChannelNameCleaning = ChannelNameCleaning(),
     /** How the all-channels list is ordered. */
     val channelSort: LiveTvChannelSort = LiveTvChannelSort.PLAYLIST,
+    /**
+     * Installed addons that expose a Live TV catalog, enabled or not.
+     *
+     * Counted as a source of its own: an addon offering channels is a perfectly good way
+     * to use Live TV without a playlist, and leaving it out of [hasPlaylist] meant the
+     * section disappeared from navigation and the grid was cleared for a viewer whose
+     * channels all came from addons.
+     */
+    val addonChannelSourceCount: Int = 0,
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||
-            stalkerSettings.isConfigured || xtreamSettings.isConfigured
+            stalkerSettings.isConfigured || xtreamSettings.isConfigured ||
+            addonChannelSourceCount > 0
 
     val showInNavigation: Boolean
         get() = hasPlaylist && isNavigationEnabled

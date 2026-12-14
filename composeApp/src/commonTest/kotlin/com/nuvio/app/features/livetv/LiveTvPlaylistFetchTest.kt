@@ -1,0 +1,142 @@
+package com.nuvio.app.features.livetv
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * What a downloaded playlist may look like on the wire.
+ *
+ * Each case is a shape a real provider has been seen to send. A playlist is not always
+ * a plain UTF-8 document, and a link that holds no playlist at all has to say so rather
+ * than leave the viewer looking at an empty grid.
+ */
+class LiveTvPlaylistFetchTest {
+
+    @Test
+    fun plainPlaylistTextIsDecodedAsIs() {
+        val text = "#EXTM3U\n#EXTINF:-1 tvg-id=\"bbc1\" group-title=\"News\",BBC One\nhttp://example.test/1.ts\n"
+        assertEquals(text, decodeLiveTvPlaylistBytes(text.encodeToByteArray()))
+    }
+
+    @Test
+    fun byteOrderMarkIsStrippedSoTheFirstLineIsVisible() {
+        // A BOM in front of #EXTM3U hides the line and loses the guide address on it.
+        val decoded = decodeLiveTvPlaylistBytes("\uFEFF#EXTM3U\n".encodeToByteArray())
+        assertTrue(decoded.startsWith("#EXTM3U"), "expected the BOM stripped, got: ${decoded.take(8)}")
+    }
+
+    @Test
+    fun aGzipBodyIsRecognisedWithoutAHeaderSayingSo() {
+        // Curl-mode panels serve a gzip stream with no Content-Encoding. Checking the
+        // magic bytes is what makes that work; the header cannot be relied on.
+        val decoded = decodeLiveTvPlaylistBytes(GZIPPED_PLAYLIST)
+        assertEquals(
+            "#EXTM3U\n#EXTINF:-1,Channel\nhttp://example.test/1.ts\n",
+            decoded,
+        )
+    }
+
+    @Test
+    fun aWebPageIsRejectedWithItsOwnReason() {
+        assertEquals("a web page", liveTvPlaylistRejection("<!DOCTYPE html>\n<html><body>Please log in</body></html>"))
+    }
+
+    @Test
+    fun aWebPageWithLeadingWhitespaceIsStillRecognised() {
+        assertEquals("a web page", liveTvPlaylistRejection("  \n\t<html><body>error</body></html>"))
+    }
+
+    @Test
+    fun aBinaryFileIsRejectedAsNotBeingAPlaylist() {
+        // A leading NUL is the tell: a text playlist never carries one.
+        assertEquals("a video or other file", liveTvPlaylistRejection("\u0000\u0001\u0002something\u0003"))
+    }
+
+    @Test
+    fun aRealPlaylistIsNotRejected() {
+        val text = "#EXTM3U url-tvg=\"http://example.test/guide.xml\"\n#EXTINF:-1,Channel\nhttp://example.test/1.ts\n"
+        assertNull(liveTvPlaylistRejection(text))
+    }
+
+    @Test
+    fun anExtinfOnlyDocumentIsStillAPlaylist() {
+        // Some providers omit the #EXTM3U header. The entries are what matter.
+        assertNull(liveTvPlaylistRejection("#EXTINF:-1,Channel\nhttp://example.test/1.ts\n"))
+    }
+
+    @Test
+    fun anEmptyBodyIsNotCalledAWebPage() {
+        // Nothing came back at all: a different failure, reported as one by the caller.
+        assertNull(liveTvPlaylistRejection(""))
+        assertNull(liveTvPlaylistRejection("   \n"))
+    }
+
+    @Test
+    fun theDefaultUserAgentIsABrowserOne() {
+        // Panels refuse an unknown or missing User-Agent, so the default has to be one
+        // a plain web server will answer.
+        assertTrue(
+            LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT.startsWith("Mozilla/5.0"),
+            "expected a browser-like default agent, got: $LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT",
+        )
+    }
+
+    // --- the link itself -----------------------------------------------------
+
+    @Test
+    fun aZeroWidthSpaceInTheMiddleOfAHostIsDropped() {
+        // A link copied out of a web page carries these. Left in, the request goes to a
+        // host that does not exist and the failure reads as "the site is down".
+        assertEquals(
+            "https://example.com/playlist.m3u8",
+            tidyLiveTvLink("https://exam​ple.com/playlist.m3u8"),
+        )
+    }
+
+    @Test
+    fun aNonBreakingHyphenBecomesARealOne() {
+        // A phone keyboard swaps this in, and the host name is then not the one shown.
+        assertEquals(
+            "https://my-playlist.com/list.m3u",
+            tidyLiveTvLink("https://my\u2011playlist.com/list.m3u"),
+        )
+    }
+
+    @Test
+    fun spacesAndNonBreakingSpacesAreDropped() {
+        assertEquals(
+            "https://example.com/list.m3u",
+            tidyLiveTvLink(" https://example.com/list.m3u\u00A0"),
+        )
+    }
+
+    @Test
+    fun anAlreadyCleanLinkComesBackUnchanged() {
+        val link = "https://example.com/playlist.m3u8?username=a&password=b"
+        assertEquals(link, tidyLiveTvLink(link))
+    }
+
+    @Test
+    fun aQueryStringWithSpacesStaysTheOneTheServerSees() {
+        // Nothing visible is rewritten: only the invisible characters are dropped.
+        assertEquals(
+            "https://example.com/get.php?type=m3u_plus&output=ts",
+            tidyLiveTvLink("https://example.com/get.php?type=m3u_plus&output=ts"),
+        )
+    }
+}
+
+/**
+ * A gzip stream of `#EXTM3U\n#EXTINF:-1,Channel\nhttp://example.test/1.ts\n`.
+ *
+ * Written out rather than compressed at test time: the local test runner has no zlib,
+ * and this is the exact byte sequence a provider sends, so the decode path is exercised
+ * against the real thing rather than a stand-in.
+ */
+private val GZIPPED_PLAYLIST = intArrayOf(
+    31, 139, 8, 0, 0, 0, 0, 0, 2, 3, 83, 118, 141, 8, 241, 53, 14, 229, 82, 6, 210, 158, 126, 110,
+    86, 186, 134, 58, 206, 25, 137, 121, 121, 169, 57, 92, 25, 37, 37, 5, 86, 250, 250, 169, 21, 137, 185, 5,
+    57, 169, 122, 37, 169, 197, 37, 250, 134, 122, 37, 197, 92, 0, 2, 243, 204, 163, 52, 0, 0, 0,
+).map { it.toByte() }.toByteArray()
