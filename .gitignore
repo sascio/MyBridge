@@ -50,6 +50,7 @@ scripts/*
 !scripts/kotlin-source-preflight.py
 # Local build tooling: a Kotlin compiler without Gradle, and the stubs it needs.
 !scripts/kotlin-compile.sh
+!scripts/kotlin-test.sh
 !scripts/kotlin-toolchain.sh
 !scripts/compile-stubs/
 !scripts/compile-stubs/**

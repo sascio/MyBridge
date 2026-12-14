@@ -2,6 +2,7 @@
 package kotlinx.coroutines.flow
 
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.startCoroutine
 
 interface Flow<out T> {
     suspend fun collect(collector: FlowCollector<T>)
@@ -34,14 +35,42 @@ fun <T> MutableStateFlow<T>.asStateFlow(): StateFlow<T> = this
 
 fun <T> flow(block: suspend FlowCollector<T>.() -> Unit): Flow<T> = object : Flow<T> {
     override suspend fun collect(collector: FlowCollector<T>) {
-        collector.block()
+        block(collector)
     }
 }
 
-suspend fun <T> FlowCollector<T>.emitAll(other: Flow<T>) {}
+suspend fun <T> FlowCollector<T>.emitAll(other: Flow<T>) {
+    other.collect(this)
+}
 
-fun <T, R> Flow<T>.mapLatest(transform: suspend (T) -> R): Flow<R> = this as Flow<R>
+fun <T, R> Flow<T>.mapLatest(transform: suspend (T) -> R): Flow<R> = flow {
+    // Sequential rather than "latest wins": with no dispatcher here nothing overlaps, so taking
+    // every value is the same result and does not need a cancellation scheme.
+    val upstream = this@mapLatest
+    upstream.collect(object : FlowCollector<T> {
+        override suspend fun emit(value: T) {
+            this@flow.emit(transform(value))
+        }
+    })
+}
 
 fun <T> Flow<T>.flowOn(context: CoroutineContext): Flow<T> = this
 
 fun <T> Flow<T>.buffer(capacity: Int = 64): Flow<T> = this
+
+fun <T> flowOf(value: T): Flow<T> = flow { emit(value) }
+
+fun <T> flowOf(vararg values: T): Flow<T> = flow { for (v in values) emit(v) }
+
+fun <T> Flow<T>.toList(): List<T> {
+    val out = ArrayList<T>()
+    val upstream = this
+    kotlinx.coroutines.runBlocking {
+        upstream.collect(object : FlowCollector<T> {
+            override suspend fun emit(value: T) {
+                out += value
+            }
+        })
+    }
+    return out
+}

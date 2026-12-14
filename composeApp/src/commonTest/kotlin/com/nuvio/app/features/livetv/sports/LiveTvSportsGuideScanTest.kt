@@ -66,12 +66,18 @@ class LiveTvSportsGuideScanTest {
     }
 
     @Test
-    fun `a show matching only one of the words is not a hit`() {
-        // "Arsenal v Chelsea" needs both; a show about only one side is a different programme.
+    fun `one of the slot's words is enough`() {
+        // A slot's words are alternatives, not a conjunction: a channel showing "Arsenal TV" while
+        // Arsenal play is worth offering, and the reference's own scan skipped only a slot that
+        // shared no word at all (`s.words.none { it in m }`). Requiring every word would find
+        // almost nothing, because a title rarely names both sides.
         val s = slot(listOf("Arsenal", "Chelsea"), base, base + 3 * hour, base)
-        // The reference required every word in the slot, so one word alone does not qualify.
         val hits = scan(listOf(s), listing(listOf("chan1"), base + hour, base + 3 * hour, "Arsenal TV"))
-        assertTrue(hits[0].isEmpty())
+        assertEquals(1, hits[0].size)
+
+        // What must not match is a slot sharing no word with the show.
+        val none = scan(listOf(s), listing(listOf("chan2"), base + hour, base + 3 * hour, "Coronation Street"))
+        assertTrue(none[0].isEmpty())
     }
 
     @Test

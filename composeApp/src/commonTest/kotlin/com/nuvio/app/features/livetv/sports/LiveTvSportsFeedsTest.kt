@@ -446,7 +446,7 @@ class LiveTvSportsFeedsTest {
     fun `a race weekend goes by its sessions`() {
         // Practice is over, qualifying is on now: the weekend is live and named for qualifying.
         val raw = """
-            {"events":[{"id":"12","name":"Bahrain Grand Prix","date":"2026-03-01T10:00Z",
+            {"id":"12","name":"Bahrain Grand Prix","date":"2026-03-01T10:00Z",
               "status":{"type":{"state":"pre","name":"STATUS_SCHEDULED"}},
               "competitions":[
                 {"date":"2026-03-01T10:00Z","type":{"abbreviation":"FP1","text":"Practice 1"},
@@ -455,7 +455,7 @@ class LiveTvSportsFeedsTest {
                  "status":{"type":{"state":"in"}}},
                 {"date":"2026-03-02T15:00Z","type":{"abbreviation":"R","text":"Race"},
                  "status":{"type":{"state":"pre"}}}
-              ]}]}
+              ]}
         """.trimIndent()
         // now is during qualifying (14:00 + a few minutes)
         val now = LiveTvSportsTime.parseIso("2026-03-01T14:20Z")!!
@@ -473,14 +473,14 @@ class LiveTvSportsFeedsTest {
         // The feed keeps saying "in" long after a practice session ended. Past twice its length
         // it is over, or the weekend reads as live all afternoon.
         val raw = """
-            {"events":[{"id":"13","name":"Bahrain Grand Prix","date":"2026-03-01T10:00Z",
+            {"id":"13","name":"Bahrain Grand Prix","date":"2026-03-01T10:00Z",
               "status":{"type":{"state":"pre"}},
               "competitions":[
                 {"date":"2026-03-01T10:00Z","type":{"abbreviation":"FP1","text":"Practice 1"},
                  "status":{"type":{"state":"in"}}},
                 {"date":"2026-03-02T15:00Z","type":{"abbreviation":"R","text":"Race"},
                  "status":{"type":{"state":"pre"}}}
-              ]}]}
+              ]}
         """.trimIndent()
         // Practice is 60 minutes, so it is over by 13:00. This is 14:00.
         val now = LiveTvSportsTime.parseIso("2026-03-01T14:00Z")!!
@@ -492,8 +492,8 @@ class LiveTvSportsFeedsTest {
     @Test
     fun `a race weekend with no session times falls back to the weekend itself`() {
         val raw = """
-            {"events":[{"id":"14","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
-              "competitions":[{"status":{"type":{"state":"pre"}}}]}]}
+            {"id":"14","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
+              "competitions":[{"status":{"type":{"state":"pre"}}}]}
         """.trimIndent()
         // Racing leagues are events, so this goes through the event path: the race branch declines
         // (no session has a time) and the weekend itself is shown instead of vanishing.
@@ -508,9 +508,9 @@ class LiveTvSportsFeedsTest {
         // path - which must keep it on the page rather than drop it, or a postponed grand prix
         // would silently disappear from the week.
         val raw = """
-            {"events":[{"id":"16","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
+            {"id":"16","name":"Bahrain Grand Prix","date":"2026-03-01T15:00Z",
               "status":{"type":{"state":"post","name":"STATUS_POSTPONED","description":"Postponed"}},
-              "competitions":[{"date":"2026-03-01T15:00Z","status":{"type":{"state":"post"}}}]}]}
+              "competitions":[{"date":"2026-03-01T15:00Z","status":{"type":{"state":"post"}}}]}
         """.trimIndent()
         val event = LiveTvSportsFeeds.parseEvent(racing, Feeds.root(raw)!!, nowMs = 1_000L)
         assertNotNull(event)
