@@ -424,14 +424,15 @@ val leagues: List<League> = listOf(
         else -> leagueId
     }
 
-    val regions: List<Pair<String, String>> = listOf(
-        "US" to "United States",
-        "UK" to "United Kingdom",
-        "IE" to "Ireland",
-        "CA" to "Canada",
-        "AU" to "Australia & New Zealand",
-        "OTHER" to "Somewhere else",
-    )
+    val regions: List<Pair<String, String>> =
+        listOf(
+            "US" to "United States",
+            "UK" to "United Kingdom",
+            "IE" to "Ireland",
+            "CA" to "Canada",
+            "AU" to "Australia & New Zealand",
+            "OTHER" to "Somewhere else",
+        )
 
     fun regionName(code: String): String = regions.firstOrNull { it.first == code }?.second ?: code
 
