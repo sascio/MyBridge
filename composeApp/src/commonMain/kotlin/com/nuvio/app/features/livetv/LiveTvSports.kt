@@ -57,6 +57,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import nuvio.composeapp.generated.resources.Res
+import com.nuvio.app.features.livetv.sports.GameState
+import com.nuvio.app.features.livetv.sports.League
+import com.nuvio.app.features.livetv.sports.LiveTvSportsCatalog
+import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
+import com.nuvio.app.features.livetv.sports.SportsEvent
+import com.nuvio.app.features.livetv.sports.SportsPageSource
+import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
+import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
+import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
 import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
@@ -131,16 +140,14 @@ data class LiveTvSportsUiState(
  * repository the single thing the page talks to, and keeps the builder free of this object's
  * coroutines and clock.
  */
-object LiveTvSportsRepository : com.nuvio.app.features.livetv.sports.SportsPageSource {
+object LiveTvSportsRepository : SportsPageSource {
 
-    override fun dayStart(offset: Int): Long =
-        com.nuvio.app.features.livetv.sports.LiveTvSportsDays.dayStart(offset)
+    override fun dayStart(offset: Int): Long = LiveTvSportsDays.dayStart(offset)
 
     override fun activeLeagues(
-        settings: com.nuvio.app.features.livetv.sports.LiveTvSportsSettings,
-        follows: com.nuvio.app.features.livetv.sports.LiveTvSportsFollows,
-    ): List<com.nuvio.app.features.livetv.sports.League> =
-        com.nuvio.app.features.livetv.sports.LiveTvSportsCatalog.activeLeagues(settings, follows)
+        settings: LiveTvSportsSettings,
+        follows: LiveTvSportsFollows,
+    ): List<League> = LiveTvSportsCatalog.activeLeagues(settings, follows)
 
     override val daysAhead: Int get() = DAYS_AHEAD
 
