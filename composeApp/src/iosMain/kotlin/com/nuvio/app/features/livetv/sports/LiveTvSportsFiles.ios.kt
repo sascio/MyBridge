@@ -11,7 +11,6 @@ import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeToFile
 import platform.Foundation.NSDate
 import platform.Foundation.timeIntervalSince1970
-import platform.Foundation.setAttributes
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 
@@ -68,15 +67,11 @@ internal actual object LiveTvSportsFiles {
     }
 
     actual fun touch(name: String): Boolean {
-        val target = path(name) ?: return false
-        if (!NSFileManager.defaultManager.fileExistsAtPath(target)) return false
-        return runCatching {
-            NSFileManager.defaultManager.setAttributes(
-                attributes = mapOf<Any?, Any>(NSFileModificationDate to NSDate()),
-                ofItemAtPath = target,
-                error = null,
-            )
-        }.getOrDefault(false)
+        // Dates the file as just used by writing its own contents back. Foundation's way to set an
+        // attribute, NSFileManager.setAttributes, takes an error pointer through cinterop; a cache
+        // mark is not worth that, and rewriting keeps the file's contents exactly as they were.
+        val text = read(name) ?: return false
+        return write(name, text)
     }
 
     actual fun delete(name: String): Boolean {
