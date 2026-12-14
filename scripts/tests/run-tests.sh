@@ -128,6 +128,7 @@ run "the packaged APK is inspected for credential key shapes" python3 scripts/te
 run "the packaged APK carries no PublicMetaDB API key" python3 scripts/tests/apk-no-publicmetadb-key-test.py
 run "the unreleased changelog is intact and honest" python3 scripts/tests/unreleased-changelog-test.py
 run "the Live TV emulator preserves test failures" python3 scripts/tests/live-tv-emulator-script-test.py
+run "the Live TV emulator requires executed fixture tests" python3 scripts/tests/live-tv-instrumentation-report-test.py
 run "the Kotlin source preflight catches its own error classes" python3 scripts/tests/kotlin-source-preflight-test.py
 run "commonTest stays compilable for Kotlin/Native" python3 scripts/tests/common-test-portability-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py

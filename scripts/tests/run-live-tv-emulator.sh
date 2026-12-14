@@ -8,8 +8,19 @@ log_file="${RUNNER_TEMP:-/tmp}/live-tv-fixture-gradle.log"
     -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LiveTvFixturePlaybackTest \
     --stacktrace 2>&1 | tee "$log_file"
 status=${PIPESTATUS[0]}
+if (( status == 0 )); then
+    python3 scripts/tests/verify-live-tv-instrumentation.py || status=$?
+fi
 mkdir -p emulator-evidence
 adb pull /sdcard/Android/data/com.streambridge.app/files/livetv-fixture-tests/. emulator-evidence/ || true
+if (( status == 0 )); then
+    for screenshot in channels.png player-news.png player-sport.png sports-settings.png; do
+        if [[ ! -s "emulator-evidence/$screenshot" ]]; then
+            echo "::error title=Live TV fixture::Missing screenshot: $screenshot"
+            status=1
+        fi
+    done
+fi
 if (( status != 0 )); then
     # Expose actionable compiler/build failures without dumping arbitrary logs or
     # playlist URLs into check annotations. Full logs stay in Actions.

@@ -10,14 +10,21 @@ SCRIPT = Path(__file__).resolve().parent / "run-live-tv-emulator.sh"
 
 
 class EmulatorRunnerTest(unittest.TestCase):
-    def run_fixture(self, status):
+    def run_fixture(self, status, evidence=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "gradlew").write_text(
                 "#!/bin/sh\necho 'e: file:/repo/Fixture.kt:3: unresolved reference'\n"
                 f"exit {status}\n", encoding="utf-8")
             (root / "gradlew").chmod(0o755)
-            (root / "adb").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            verifier = root / "scripts/tests/verify-live-tv-instrumentation.py"
+            verifier.parent.mkdir(parents=True)
+            verifier.write_text("import sys; sys.exit(0)\n", encoding="utf-8")
+            (root / "adb").write_text(
+                "#!/bin/sh\n" + (
+                    "for name in channels player-news player-sport sports-settings; do echo fake > emulator-evidence/$name.png; done\nexit 0\n"
+                    if evidence else "exit 1\n"
+                ), encoding="utf-8")
             (root / "adb").chmod(0o755)
             return subprocess.run(["bash", str(SCRIPT)], cwd=root, text=True,
                                   capture_output=True, env={**os.environ, "RUNNER_TEMP": tmp,
@@ -28,8 +35,13 @@ class EmulatorRunnerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 17)
         self.assertIn("::error title=Live TV fixture::e: file:/repo/Fixture.kt:3", result.stdout)
 
-    def test_success_is_not_changed_by_missing_evidence(self):
+    def test_missing_evidence_fails_a_successful_gradle_run(self):
         result = self.run_fixture(0)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Missing screenshot", result.stdout)
+
+    def test_success_with_evidence(self):
+        result = self.run_fixture(0, evidence=True)
         self.assertEqual(result.returncode, 0)
         self.assertNotIn("::error title=Live TV fixture", result.stdout)
 
