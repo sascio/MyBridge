@@ -1598,7 +1598,18 @@ class CiVerificationWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["jobs"]["build"]["permissions"], {"contents": "read", "issues": "write"})
         jobs = workflow["jobs"]
         self.assertEqual(set(jobs), {"build", "tracking-config-check", "script-tests", "telegram-readiness",
-                                    "telegram-state-verification", "telegram-reconciliation", "telegram-input-validation"})
+                                    "telegram-state-verification", "telegram-reconciliation", "telegram-input-validation",
+                                    "live-tv-emulator"})
+        emulator = jobs["live-tv-emulator"]
+        self.assertEqual(emulator["if"], "github.event_name == 'workflow_dispatch' && inputs.live_tv_emulator == true")
+        self.assertEqual(emulator["with"]["upload_evidence"], "${{ inputs.upload_artifacts == true }}")
+        emulator_workflow = yaml.safe_load((SCRIPTS.parent / ".github/workflows/live-tv-emulator.yml").read_text())
+        evidence = next(step for step in emulator_workflow["jobs"]["live-tv-fixture"]["steps"]
+                        if "actions/upload-artifact@" in step.get("uses", ""))
+        self.assertEqual(evidence["if"], "always() && inputs.upload_evidence == true")
+        emulator_setup = next(step for step in emulator_workflow["jobs"]["live-tv-fixture"]["steps"]
+                              if "gradle/actions/setup-gradle@" in step.get("uses", ""))
+        self.assertEqual(emulator_setup["with"]["cache-disabled"], "${{ inputs.upload_evidence != true }}")
         for name in ("build", "tracking-config-check", "script-tests"):
             condition = jobs[name]["if"]
             self.assertIn("inputs.telegram_readiness != true", condition)
@@ -1624,7 +1635,7 @@ class CiVerificationWorkflowTests(unittest.TestCase):
         self.assertTrue(any("telegram_state.verify_state" in step.get("run", "") for step in probe["steps"]))
         self.assertTrue(any("telegram_state.require_disabled_legacy" in step.get("run", "") for step in probe["steps"]))
         build = jobs["build"]["steps"]
-        uploads = [step for job in jobs.values() for step in job["steps"]
+        uploads = [step for job in jobs.values() for step in job.get("steps", [])
                    if "actions/upload-artifact@" in step.get("uses", "")]
         issue_updates = [step for step in build if step.get("name") in
                          {"Close resolved CI-failure issues", "Report failure log as an issue"}]

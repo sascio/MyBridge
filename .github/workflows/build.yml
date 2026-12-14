@@ -82,6 +82,8 @@ jobs:
   live-tv-emulator:
     if: github.event_name == 'workflow_dispatch' && inputs.live_tv_emulator == true
     uses: ./.github/workflows/live-tv-emulator.yml
+    with:
+      upload_evidence: ${{ inputs.upload_artifacts == true }}
     secrets:
       NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
 

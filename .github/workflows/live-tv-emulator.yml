@@ -2,7 +2,17 @@ name: Live TV emulator fixture
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_evidence:
+        description: Upload fixture screenshots and test reports
+        required: false
+        type: boolean
+        default: true
   workflow_call:
+    inputs:
+      upload_evidence:
+        type: boolean
+        default: false
     secrets:
       NUVIO_LOCAL_PROPERTIES_BASE64:
         required: false
@@ -33,6 +43,10 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           command -v cargo-ndk || cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ inputs.upload_evidence != true }}
+          dependency-graph: disabled
+          build-scan-publish: false
       - name: Configure tracking properties
         env:
           NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
@@ -57,7 +71,7 @@ jobs:
             adb pull /sdcard/Android/data/com.streambridge.app/files/livetv-fixture-tests/. emulator-evidence/ || true
             exit "$status"
       - name: Save fixture screenshots and test report
-        if: always()
+        if: always() && inputs.upload_evidence == true
         uses: actions/upload-artifact@v7
         with:
           name: live-tv-emulator-fixture
