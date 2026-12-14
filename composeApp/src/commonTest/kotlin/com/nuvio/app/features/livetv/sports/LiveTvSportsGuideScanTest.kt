@@ -136,6 +136,44 @@ class LiveTvSportsGuideScanTest {
     }
 
     @Test
+    fun `the same broadcast on three channels becomes one listing with three channels`() {
+        // A broadcaster's feed is often carried several times over; the page must not offer the
+        // same match three times because of it.
+        fun program() = com.nuvio.app.features.livetv.LiveTvEpgProgram(
+            title = "Arsenal v Chelsea",
+            startMillis = base,
+            endMillis = base + 2 * hour,
+            description = "Premier League",
+        )
+        val grouped = LiveTvSportsGuideScan.listingsFrom(
+            mapOf(
+                "c1" to listOf(program()),
+                "c2" to listOf(program()),
+                "c3" to listOf(program()),
+            ),
+        )
+
+        assertEquals(1, grouped.size)
+        assertEquals(setOf("c1", "c2", "c3"), grouped.single().channels.toSet())
+        assertEquals("Arsenal v Chelsea", grouped.single().title)
+        assertEquals("Premier League", grouped.single().description)
+    }
+
+    @Test
+    fun `two different shows starting together stay apart`() {
+        val grouped = LiveTvSportsGuideScan.listingsFrom(
+            mapOf(
+                "c1" to listOf(
+                    com.nuvio.app.features.livetv.LiveTvEpgProgram("Arsenal v Chelsea", base, base + 2 * hour),
+                    com.nuvio.app.features.livetv.LiveTvEpgProgram("News at Ten", base, base + hour),
+                ),
+            ),
+        )
+        assertEquals(2, grouped.size)
+        assertEquals(setOf("Arsenal v Chelsea", "News at Ten"), grouped.map { it.title }.toSet())
+    }
+
+    @Test
     fun `no slots means no work and no hits`() {
         val hits = LiveTvSportsGuideScan.hitsBySlot(emptyList()) { error("must not be called") }
         assertTrue(hits.isEmpty())

@@ -102,6 +102,47 @@ object LiveTvSportsGuideScan {
     }
 
     /**
+     * Turns the guide the app already holds into scan listings.
+     *
+     * The guide is kept per channel, which is the right shape for drawing it and the wrong shape
+     * for scanning it: one broadcast shown by three channels is three entries here and one match.
+     * Grouping by start and stop folds those into a single listing carrying all three channels,
+     * which is both what the scan wants and less work for it.
+     */
+    fun listingsFrom(programs: Map<String, List<LiveTvEpgProgram>>): List<Listing> {
+        // Keyed by the show's own identity - its start, its stop and its title - so the same
+        // broadcast on several channels collapses, while two different shows that happen to start
+        // together stay apart. The program travels with the key's group so its text is read once.
+        data class Show(val startMs: Long, val stopMs: Long, val title: String)
+
+        val grouped = LinkedHashMap<Show, Pair<LiveTvEpgProgram, MutableList<String>>>()
+        for ((channel, shows) in programs) {
+            for (show in shows) {
+                val key = Show(show.startMillis, show.endMillis, show.title)
+                val existing = grouped[key]
+                if (existing == null) {
+                    grouped[key] = show to mutableListOf(channel)
+                } else {
+                    existing.second.add(channel)
+                }
+            }
+        }
+        return grouped.map { (show, entry) ->
+            val program = entry.first
+            Listing(
+                channels = entry.second,
+                startMs = show.startMs,
+                stopMs = show.stopMs,
+                title = show.title,
+                description = program.description,
+                category = program.category,
+                normTitle = LiveTvSportsCatalog.norm(show.title),
+                normDescription = program.description?.let(LiveTvSportsCatalog::norm).orEmpty(),
+            )
+        }
+    }
+
+    /**
      * The words from [byFirst] that a show's cleaned-up title or description has, or null for none.
      *
      * Both texts are looked at because a channel often names the competition rather than the teams
