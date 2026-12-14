@@ -1,5 +1,7 @@
 package com.nuvio.app.features.livetv.sports
 
+import com.nuvio.app.features.livetv.LiveTvEpgProgram
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
