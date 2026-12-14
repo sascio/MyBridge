@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,20 +66,34 @@ fun LiveTvMultiviewScreen(
     onRemoveTile: (slot: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val columns = multiviewColumns(state.size)
-    Column(
+    // Each arrangement has its own pane rectangles (see LiveTvMultiviewLayout), so two channels
+    // get two usable windows instead of two letterboxed strips, and three do not waste a slot.
+    val layout = LiveTvMultiviewLayout.forPaneCount(state.size)
+    val bounds = liveTvMultiviewPaneBounds(layout)
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .background(Color.Black),
     ) {
-        state.tiles.chunked(columns).forEach { rowTiles ->
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val gap = 8.dp
+        val width = maxWidth
+        val height = maxHeight
+        bounds.forEach { pane ->
+            // A pane the arrangement has but no tile fills stays black: it is a slot the
+            // viewer can still pick a channel for, not something to collapse.
+            val tile = state.tiles.firstOrNull { it.slot == pane.id }
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (width + gap) * pane.left,
+                        y = (height + gap) * pane.top,
+                    )
+                    .size(
+                        width = (width + gap) * (pane.right - pane.left) - gap,
+                        height = (height + gap) * (pane.bottom - pane.top) - gap,
+                    ),
             ) {
-                rowTiles.forEach { tile ->
+                if (tile != null) {
                     LiveTvMultiviewTileView(
                         tile = tile,
                         isAudible = tile.slot == state.audioSlot,
@@ -89,13 +105,8 @@ fun LiveTvMultiviewScreen(
                             }
                         },
                         onRemove = { onRemoveTile(tile.slot) },
-                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-                // Keep the last row's tiles the same width as the others, so a
-                // three-tile grid does not stretch its last tile across the row.
-                repeat(columns - rowTiles.size) {
-                    Box(Modifier.weight(1f))
                 }
             }
         }
