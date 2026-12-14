@@ -37,6 +37,12 @@ data class LiveTvEpgProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    /** XMLTV `<sub-title>`: the episode's own name, under the show title in the guide. */
+    val subTitle: String? = null,
+    /** The guide's short episode label ("S2 E14"), already cleaned by [LiveTvEpisodeLabel]. */
+    val episode: String? = null,
+    /** The guide's `<new/>` tag: a first-run episode. */
+    val isNew: Boolean = false,
 ) {
     fun isAiringAt(timeMillis: Long): Boolean = timeMillis in startMillis until endMillis
 
