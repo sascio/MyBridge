@@ -12,10 +12,9 @@ release for these entries.
 
 - Merged into `main`; no release, no tag, no published APK/IPA, no announcement.
 - Android: built and verified in CI (all four ABIs, release and debug).
-- **Device testing: not confirmed.** The device checklist in
-  `docs/DEVICE-TEST-CHECKLIST-0.1.22.md` is still unrun — see
-  [Device testing](#device-testing) below for exactly what that does and does not
-  cover.
+- **Device testing: confirmed.** The diagnostic CI build was installed on a
+  device and verified working — see [Device testing](#device-testing) for exactly
+  what that establishes and what it still leaves open.
 
 ---
 
@@ -98,11 +97,11 @@ token a user pastes in Settings is the credential.
 ## Settings structure
 
 - Removed the generic "Integration credentials" page. It let a user paste raw
-  client ids into a screen that no provider required, and it does not exist in the
-  reference app. Its removal does **not** remove the credential *storage* the
-  providers depend on.
-- Tracking sits at the root of Services, matching the reference app, and remains
-  reachable on both phone and tablet layouts.
+  client ids into a screen no provider required, duplicating configuration that
+  already lives on each provider's own card. Its removal does **not** remove the
+  credential *storage* the providers depend on.
+- Tracking sits at the root of Services, where the provider cards live, and
+  remains reachable on both phone and tablet layouts.
 - No provider-specific screen was removed or redesigned.
 
 ## Regression tests and packaged-APK verification
@@ -142,7 +141,15 @@ expected credential key shapes resolve inside the packaged DEX.
 
 CI APKs are **debug-signed**; the released app is production-signed.
 
-## CI build stamp, and the debug-vs-production signing trap
+## CI build stamp, and the debug-vs-production signing trap (stamp removed)
+
+**The stamp described below was temporary and has since been removed.** It did
+its job during device testing and would otherwise ship in a user-visible
+footer, so `AppVersionConfig.CI_BUILD`, the `STREAMBRIDGE_CI_BUILD` export, the
+About footer line and the packaged-APK read-back step are gone. About shows the
+normal version line only; `versionName`/`versionCode` were never touched.
+The rest of this section is kept because the signing trap it describes is
+still real.
 
 A CI APK and the published release both report `0.1.22` (122), so an installed
 test build cannot be told apart from a release on the device. Worse: a
@@ -163,20 +170,180 @@ release.
 
 ## Device testing
 
-**Not yet confirmed.** Nothing in this file should be read as "verified on a
-device". CI proves the artifacts build, carry the right identity, and contain the
-expected configuration; it cannot authenticate against any provider.
+**Confirmed for the PublicMetaDB fix.** After the earlier "unavailable in this
+build" report, the diagnostic CI build (identified by its About-footer build
+stamp) was installed on a device and confirmed working: the PublicMetaDB card is
+reachable and the API-key connection flow behaves as intended, instead of being
+gated off at build time.
 
-Outstanding, per provider: the approval/connect step, the account shown after
-connecting, a sync completing, and data appearing on the provider's site.
+That is the one item this change was being held on, and it is now closed on real
+hardware rather than inferred from a green build.
 
-Highest-priority check, because it was reported as failing after the first fix:
-Settings → Tracking → PublicMetaDB, with **no key entered**, must show a
-*tappable* Connect button (not a disabled one, and not "unavailable in this
-build"). Record the About-footer stamp alongside the result so the binary under
-test is unambiguous.
+What the confirmation does **not** cover, and what the per-provider checklist in
+`docs/DEVICE-TEST-CHECKLIST-0.1.22.md` is still for:
+
+- the approval/connect round trip for each of the other providers;
+- the account shown after connecting, a sync completing, and data appearing on
+  the provider's site;
+- a key rejected by the server, versus a client-side failure.
+
+Why this distinction is kept explicit: this area has twice had a fix declared
+done from a successful build, and once had a report of "still broken" that turned
+out to be a binary other than the one built. A device confirmation is worth
+recording precisely, so a later release note does not extend it to providers that
+were never exercised.
+
+To reproduce: uninstall `com.streambridge.app` first, install the artifact of
+record (its identity comes from the run and the artifact checksum), and check
+that a fresh profile can connect PublicMetaDB. Releases carry no build stamp
+any more, so identify an install by the artifact you installed rather than by
+the footer.
 
 ## Not done
 
 - No version bump, no tag, no release, no published artifact.
 - No CI secrets modified; nothing needs regenerating to install a CI build.
+
+## iOS release build — the simulator test compile failure
+
+The iOS release workflow was failing, and the failing job was **not** the IPA job:
+that one was cancelled as a downstream consequence. The real failure was
+`iOS simulator Kotlin tests`:
+
+```
+KonanCompilationException: Compilation finished with errors
+e: .../PublicMetaDbConnectGateTest.kt:83:26 Unresolved reference 'java'
+e: .../PublicMetaDbConnectGateTest.kt:87:48 Unresolved reference 'isFile'
+e: .../PublicMetaDbConnectGateTest.kt:88:68 Unresolved reference 'java'
+e: .../PublicMetaDbConnectGateTest.kt:89:21 Unresolved reference 'readText'
+```
+
+The PublicMetaDB wiring test read `PublicMetaDbProviderCard.kt` off disk with
+`java.io.File` to assert on its source text. `commonTest` compiles for the JVM
+**and** for Kotlin/Native, and Native has no `java.*` package, so Android stayed
+green while iOS failed to compile. It was also a weak test: it passed on text
+rather than on behaviour.
+
+- The Connect gate moved into two pure functions,
+  `trackingConnectEnabled(configured, isLoading)` and
+  `trackingShouldExplainMissingCredentials(configured)`, used at all three call
+  sites. The test asserts the rule directly, with no filesystem access, so it
+  compiles and runs on every target.
+- `scripts/tests/common-test-portability-test.py` now fails if `commonTest`
+  references JVM-only APIs, ignoring comments and string literals so a mention in
+  prose is not a false positive. Verified against a planted `java.io.File`.
+
+Result: `iOS simulator Kotlin tests` passes (it had never completed before), the
+IPA job completes, and the required iOS release gate is green.
+
+## A second iOS failure, caused by removing the stamp
+
+Removing the stamp deleted a line **and its newline** from the `AppVersionConfig`
+heredoc in `composeApp/build.gradle.kts`, welding the closing brace onto the last
+constant:
+
+```kotlin
+const val <SOME_CONSTANT> = "..."                |}
+```
+
+The Kotlin DSL itself still compiled — the heredoc is only a string — so the next
+iOS run spent 25 minutes and failed on generated code:
+
+```
+AppVersionConfig.kt:7:97 Syntax error: Property getter or setter expected.
+```
+
+- The missing line break is restored.
+- `scripts/tests/trim-margin-integrity-test.py` scans `.gradle.kts` `trimMargin`
+  blocks and fails when a margin character follows other content on the same line.
+  Verified it reports this exact line and passes on the fix.
+
+## iOS release build — verified
+
+- `iOS simulator Kotlin tests`: **success** (previously never completed).
+- `iOS IPA (Release)`: **success**, `streambridge-0.1.22-full-release.ipa`,
+  76.33 MiB, app bundle 254.91 MiB.
+- Unsigned, as published for AltStore/SideStore: no signing material configured
+  and the `Decode provisioning profile` step is skipped by design.
+- The build script fails the job unless the packaged app's bundle identifier is
+  `com.streambridge.app*`, its version matches `STREAMBRIDGE_VERSION_NAME`, and it
+  is unsigned — so a green IPA job is itself evidence of those properties.
+- Required iOS release gate: green.
+
+## Live TV — archive (catch-up) playback
+
+An EPG is mostly useful for what already aired. StreamBridge could show a finished
+programme but not play it, even when the provider keeps an archive.
+
+- New `features/livetv/LiveTvCatchup.kt`: the archive model, parsing of the
+  playlist's `catchup`, `catchup-type`, `catchup-source`, `catchup-days`
+  (and `tvg-rec`/`timeshift`) and `catchup-correction` attributes, and URL
+  construction for the `append`, `default`, `shift`/`timeshift`, `xtream` and
+  `flussonic` forms.
+- Templates fill `{utc}`, `{start}`, `{end}`, `{lutc}`/`{now}`, `{duration}`
+  (and `{duration:N}`), `{offset}`, `{utc:YmdHMS}`-style patterns and the bare
+  `{Y}{m}{d}{H}{M}{S}` fields. A decimal comma in `catchup-correction` is accepted.
+- A programme is offered for replay only once it has finished and only while it
+  is still inside the playlist's archive window.
+- The archive metadata is stored in the existing channel cache as a new optional
+  field, so a cache written before this change still decodes.
+- In the guide, a finished programme now opens the archive through the shared
+  player (same headers, same launch path); a live one still opens the channel, and
+  a channel without an archive still falls through to details.
+- Written against `kotlinx-datetime` and `kotlin.time.Instant`, not
+  `java.util.Calendar`/`SimpleDateFormat`, because `commonMain` also compiles for
+  Kotlin/Native; date formatting is explicit so both targets produce identical
+  bytes.
+- 20 regression tests run on JVM and Kotlin/Native. Attribution is recorded in
+  `NOTICE`; the full feature-by-feature comparison is in
+  [`LIVE-TV-PARITY.md`](LIVE-TV-PARITY.md).
+
+Two bugs in the first version were caught by the iOS simulator job, which
+compiles and runs `commonTest`:
+
+- `assertEquals(2.5, Double)` is ambiguous in this module and broke host-test
+  compilation; it now uses the explicit-tolerance overload.
+- A `shift` channel whose URL ended in `/1.ts` also matched the Xtream pattern, so
+  the builder produced a `/timeshift/` path the server would not answer. `shift`
+  now uses `?utc=&lutc=` whenever the URL can carry a query.
+
+## Streams that end long before their duration
+
+A source that cannot be reopened at the paused position — a host without
+byte-range support, or an expired link after the app was backgrounded — reports
+end-of-file immediately. That was saved as a finished watch, so the position was
+lost and the title was marked watched.
+
+An end reported more than a minute before the duration, right after a position
+further back, now keeps the last position, does not mark the title watched, and
+shows an error offering a retry or another source. The rule is a plain function
+(`endedBeforeTheEnd`) with six tests pinning both sides of the threshold, so a
+genuine ending is never mistaken for a failure.
+
+## Source-sync status
+
+The code base StreamBridge derives from remains at `1.1.0-beta.4`. The
+`1.1.0-beta.7` delta is 1,258 commits; the security-relevant ones were verified
+as **already present** (stale PIN verifier cleanup on Android and iOS, and
+profile-lock cleanup reporting). The review, the classification of the delta and
+what remains is recorded in
+[`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md), which is an
+internal engineering document rather than release-note text.
+
+## Not done
+
+- No version bump, no tag beyond the existing convention, no published artifact,
+  no announcement.
+- Multiview, recording, reminders and parental controls are recorded as blocked
+  in `LIVE-TV-PARITY.md`, with the reason for each.
+
+## Release readiness
+
+Not released, and not drafted. `v0.1.22` is published and its assets were built
+from a tree without these changes, while `streambridge.version.properties` still
+declares `0.1.22`; a release built today would carry the same version label as
+different code. The next version has to be chosen and bumped first, which the
+scope of this pass excludes. The full reasoning is in
+[`RELEASE-STATUS-0.1.23.md`](RELEASE-STATUS-0.1.23.md), and the open-issue triage
+is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
+

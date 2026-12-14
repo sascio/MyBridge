@@ -83,6 +83,18 @@ def main():
     else:
         check("it does not overclaim device testing", True)
 
+    # Internal notes only: no external project, repository or author names.
+    # This file feeds release notes, which are StreamBridge's alone.
+    forbidden = re.findall(
+        r"luqman\w*|nuvio\w*|\benhanced\b|\bupstream\b|github\.com/\w+/\w+",
+        lowered,
+    )
+    check(
+        "it names no external project",
+        not forbidden,
+        f"found {sorted(set(forbidden))} -- release notes must not reference other projects",
+    )
+
     check(
         "it records that no release was published",
         "no release" in lowered or "not published" in lowered or "no tag" in lowered,

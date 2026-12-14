@@ -268,33 +268,6 @@ def main():
         result.stdout + result.stderr,
     )
 
-    print("== the CI build stamp is reported, so an APK can be matched to a run")
-    # Without this, a CI APK and the published release are indistinguishable on a
-    # device: both report 0.1.22 (122).
-    result = run(
-        CLEAN_MAP_LITERALS,
-        PERSISTENCE + ["620e22e-run48234225534"],
-        "stamped",
-        extra_args=("--print-ci-build",),
-    )
-    check(
-        "the stamp is printed",
-        "ci_build=620e22e-run48234225534" in result.stdout,
-        result.stdout,
-    )
-    check(
-        "a stamped image still passes the gate",
-        result.returncode == 0,
-        result.stdout + result.stderr,
-    )
-
-    result = run(CLEAN_MAP_LITERALS, PERSISTENCE, "unstamped", extra_args=("--print-ci-build",))
-    check(
-        "an unstamped image says so rather than failing",
-        "not a stamped CI build" in result.stdout and result.returncode == 0,
-        result.stdout + result.stderr,
-    )
-
     if failures:
         print(f"\n{len(failures)} check(s) failed")
         return 1
