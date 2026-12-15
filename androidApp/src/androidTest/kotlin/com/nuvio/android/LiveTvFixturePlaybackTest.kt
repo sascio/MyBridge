@@ -19,6 +19,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.MainActivity
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvEpgProgram
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvScreen
 import com.nuvio.app.features.livetv.LiveTvSportsRepository
@@ -154,6 +156,47 @@ class LiveTvFixturePlaybackTest {
                 screenshot("recording-hls.png")
             } finally {
                 compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
+    fun scheduledRecordingStartsForItsOwnerAfterProfileSwitch() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(video, segment).use { server ->
+            val originalProfile = ProfileRepository.activeProfileId
+            val otherProfile = if (originalProfile == 1) 2 else 1
+            var recordingId = ""
+            try {
+                val now = System.currentTimeMillis()
+                compose.runOnUiThread {
+                    val channel = LiveTvChannel(id = "scheduled-hls-fixture", name = "Scheduled fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/recording.m3u8")
+                    val program = LiveTvEpgProgram("Fixture programme", now + 124_000L, now + 140_000L)
+                    recordingId = checkNotNull(LiveTvRecorder.schedule(channel, program)).id
+                    ProfileRepository.selectProfile(otherProfile)
+                }
+                // The foreground tick only considers the selected profile. A capture for
+                // the previous owner therefore has to be started by durable OS work.
+                compose.waitUntil(90_000) {
+                    compose.runOnIdle {
+                        LiveTvRecorder.backgroundRecording(originalProfile, recordingId)?.status?.isTerminal == true
+                    }
+                }
+                compose.runOnIdle {
+                    val saved = checkNotNull(LiveTvRecorder.backgroundRecording(originalProfile, recordingId))
+                    org.junit.Assert.assertEquals(LiveTvRecordingStatus.DONE, saved.status)
+                    org.junit.Assert.assertTrue(saved.isPlayable)
+                    org.junit.Assert.assertTrue(LiveTvRecorder.recordings.value.none { it.id == recordingId })
+                }
+                org.junit.Assert.assertTrue("/segment0.ts" in server.requests)
+            } finally {
+                compose.runOnUiThread {
+                    ProfileRepository.selectProfile(originalProfile)
+                    if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId)
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "sportsSettingsUpdateTheRealSportsRepository",
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
+    "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
 
