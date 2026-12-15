@@ -257,7 +257,7 @@ object LiveTvRecorder {
                     partial == null -> 0L // Segments alone are not a playable HLS recording.
                     else -> maxOf(current.sizeBytes, LiveTvHlsStorage.size(bundle))
                 }
-                finishLiveTvRecording(current.copy(fileId = if (bundle != null) partial else partial ?: current.fileId), now, bytes, problem)
+                finishLiveTvRecording(current.copy(fileId = if (bundle != null) partial else partial ?: current.fileId), now, bytes, problem ?: current.problem)
             }
         }
         if (job != null && expectedBundle?.startsWith("hls-") == true) {
@@ -504,18 +504,22 @@ object LiveTvRecorder {
         update(profileId, recording.id) { it.copy(captureFileName = bundle) }
         val job = callbackScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val capturedBytes = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers) { bytes ->
+                val gapProblem = "Some segments were missing from the live stream"
+                val captured = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers) { bytes, hasGaps ->
                     callbackScope.launch {
                         if (handles[key]?.token == token) update(profileId, recording.id) {
-                            it.copy(sizeBytes = bytes, fileId = LiveTvHlsStorage.playlistUri(bundle) ?: it.fileId)
+                            it.copy(sizeBytes = bytes, fileId = LiveTvHlsStorage.playlistUri(bundle) ?: it.fileId,
+                                problem = if (hasGaps) gapProblem else it.problem)
                         }
                     }
                 }.capture()
                 if (handles[key]?.token == token) {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        finishLiveTvRecording(current.copy(fileId = LiveTvHlsStorage.playlistUri(bundle)),
-                            Clock.System.now().toEpochMilliseconds(), maxOf(current.sizeBytes, capturedBytes))
+                        val playlist = LiveTvHlsStorage.playlistUri(bundle)
+                        val bytes = if (playlist == null) 0L else maxOf(current.sizeBytes, captured.bytes)
+                        finishLiveTvRecording(current.copy(fileId = playlist), Clock.System.now().toEpochMilliseconds(),
+                            bytes, if (captured.hasGaps) gapProblem else null)
                     }
                 }
             } catch (cancelled: CancellationException) {

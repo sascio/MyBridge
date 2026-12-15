@@ -161,6 +161,41 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
+                        id = "rolling-hls", name = "Rolling fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/rolling.m3u8",
+                    )).id
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val saved = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertEquals("$saved", LiveTvRecordingStatus.PARTIAL, saved.status)
+                org.junit.Assert.assertTrue(saved.isPlayable)
+                val playlist = File(URI(checkNotNull(saved.fileId)))
+                val content = playlist.readText()
+                val files = content.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.toList()
+                org.junit.Assert.assertEquals(2, files.size)
+                files.forEach { org.junit.Assert.assertArrayEquals(segment, File(playlist.parentFile, it).readBytes()) }
+                org.junit.Assert.assertTrue(content.contains("#EXT-X-DISCONTINUITY"))
+                org.junit.Assert.assertTrue(content.contains("#EXT-X-ENDLIST"))
+                org.junit.Assert.assertEquals("bytes=4-${segment.size + 3}", server.requestHeaders["/packed.ts"]?.get("range"))
+                org.junit.Assert.assertTrue("/incomplete.ts" !in server.requests && "/missing.ts" !in server.requests)
+                org.junit.Assert.assertEquals(2, server.rangeAttempts.get())
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
@@ -372,6 +407,7 @@ class LiveTvFixturePlaybackTest {
         val requests: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val requestHeaders = ConcurrentHashMap<String, Map<String, String>>()
         val methods: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val rangeAttempts = java.util.concurrent.atomic.AtomicInteger()
         private val listener = thread(name = "live-tv-fixture-server") {
             while (running.get()) {
                 val connection = try { socket.accept() } catch (_: Exception) { break }
@@ -402,6 +438,18 @@ class LiveTvFixturePlaybackTest {
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
                 "/live.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n").encodeToByteArray()
+                "/rolling.m3u8" -> {
+                    val base = "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:40\n"
+                    if ("/segment0.ts" !in requests) {
+                        (base + "#EXT-X-PART-INF:PART-TARGET=0.5\n#EXTINF:2,\n/segment0.ts\n" +
+                            "#EXT-X-PART:DURATION=0.5,URI=\"/incomplete.ts\"\n" +
+                            "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"/incomplete.ts\"\n").encodeToByteArray()
+                    } else {
+                        (base + "#EXT-X-SKIP:SKIPPED-SEGMENTS=1\n#EXT-X-GAP\n#EXTINF:2,\n/missing.ts\n" +
+                            "#EXTINF:2,\n#EXT-X-BYTERANGE:${segment.size}@4\n/packed.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
+                    }
+                }
+                "/packed.ts" -> ByteArray(4) + segment + ByteArray(4)
                 "/encrypted.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXT-X-KEY:METHOD=AES-128,URI=\"/key-one\"\n#EXTINF:10,\n/enc1.ts\n" +
                     "#EXT-X-KEY:METHOD=AES-128,URI=\"/key-two\",IV=0x83\n#EXTINF:10,\n/enc2.ts\n" +
@@ -423,14 +471,18 @@ class LiveTvFixturePlaybackTest {
             val rangeStart = headers["range"]?.substringAfter("bytes=", "")?.substringBefore('-')?.toIntOrNull()
                 ?.takeIf { it in body.indices }
             val start = rangeStart ?: 0
-            val status = if (path == "/recording" && request.startsWith("HEAD ")) "405 Method Not Allowed"
+            val end = if (rangeStart == null) body.lastIndex else headers["range"]?.substringAfter('-', "")
+                ?.toIntOrNull()?.coerceIn(start, body.lastIndex) ?: body.lastIndex
+            val firstPackedRequest = path == "/packed.ts" && rangeAttempts.incrementAndGet() == 1
+            val status = if (firstPackedRequest) "503 Service Unavailable" else if (path == "/recording" && request.startsWith("HEAD ")) "405 Method Not Allowed"
                 else if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
             val output = client.getOutputStream()
-            val range = if (rangeStart != null) "Content-Range: bytes $start-${body.lastIndex}/${body.size}\r\n" else ""
+            val range = if (rangeStart != null && !firstPackedRequest) "Content-Range: bytes $start-$end/${body.size}\r\n" else ""
             val contentType = if (path == "/mislabelled") "text/plain" else if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"
-            output.write(("HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size - start}\r\n" +
+            val length = if (firstPackedRequest) 0 else end - start + 1
+            output.write(("HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: $length\r\n" +
                 "Accept-Ranges: bytes\r\n${range}Connection: close\r\n\r\n").encodeToByteArray())
-            if (!request.startsWith("HEAD ")) output.write(body, start, body.size - start)
+            if (!request.startsWith("HEAD ")) output.write(body, start, length)
             output.flush()
         }
 

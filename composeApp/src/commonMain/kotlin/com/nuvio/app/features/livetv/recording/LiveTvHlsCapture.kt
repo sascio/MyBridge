@@ -23,18 +23,19 @@ internal class LiveTvHlsCapture(
     private val bundle: String,
     private val sourceUrl: String,
     private val headers: Map<String, String>,
-    private val progress: (Long) -> Unit,
+    private val progress: (bytes: Long, hasGaps: Boolean) -> Unit,
 ) {
     private data class Data(val url: String, val bytes: ByteArray)
     private data class Range(val length: Long, val start: Long)
     private data class Key(val url: String, val iv: String?, val declaration: Int)
     private data class Init(val url: String, val range: Range?, val key: Key?)
     private class UnsupportedEncryption : IllegalArgumentException("This HLS encryption format cannot be recorded")
-    private data class Part(val sequence: Long, val url: String, val duration: Double, val discontinuity: Boolean, val range: Range?, val map: Init?, val key: Key?)
+    private data class Part(val sequence: Long, val url: String, val duration: Double, val discontinuity: Boolean, val range: Range?, val map: Init?, val key: Key?, val missing: Boolean)
     private data class Media(val target: Int, val parts: List<Part>, val ended: Boolean)
     private data class Saved(val name: String, val duration: Double, val discontinuity: Boolean, val map: String?)
     private data class Choice(val video: String, val audio: String?, val attributes: String)
     private var totalBytes = 0L
+    private var hasGaps = false
     private val client = liveTvHlsHttpClient()
 
     private suspend fun fetch(url: String, range: Range? = null, maxBytes: Int = 128 * 1024 * 1024): Data {
@@ -115,6 +116,13 @@ internal class LiveTvHlsCapture(
         val lines = text.lineSequence().map(String::trim).toList()
         val target = lines.firstOrNull { it.startsWith("#EXT-X-TARGETDURATION:") }?.substringAfter(':')?.toIntOrNull()?.coerceIn(1, 3600) ?: 6
         var sequence = lines.firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
+        val skipped = lines.firstOrNull { it.startsWith("#EXT-X-SKIP:") }
+            ?.let { attribute(it, "SKIPPED-SEGMENTS")?.toLongOrNull() } ?: 0L
+        require(sequence >= 0 && skipped >= 0 && sequence <= Long.MAX_VALUE - skipped - lines.size) {
+            "Invalid HLS media sequence"
+        }
+        sequence += skipped
+        var missing = false
         var duration = target.toDouble()
         var disc = false
         var rangeSpec: String? = null
@@ -145,12 +153,13 @@ internal class LiveTvHlsCapture(
             line.startsWith("#EXTINF:") -> duration = line.substringAfter(':').substringBefore(',').toDoubleOrNull()?.takeIf { it > 0 } ?: target.toDouble()
             line.startsWith("#EXT-X-BYTERANGE:") -> rangeSpec = line.substringAfter(':')
             line == "#EXT-X-DISCONTINUITY" -> disc = true
+            line == "#EXT-X-GAP" -> missing = true
             line.isNotBlank() && !line.startsWith('#') -> {
                 val segmentUrl = resolveLiveTvPlaylistReference(url, line)
                 val range = rangeSpec?.let { parseRange(it, if (segmentUrl == previousUrl) previousEnd else 0L) }
-                parts += Part(sequence++, segmentUrl, duration, disc, range, map, key)
+                parts += Part(sequence++, segmentUrl, duration, disc, range, map, key, missing)
                 previousUrl = segmentUrl; previousEnd = range?.let { it.start + it.length } ?: 0L
-                rangeSpec = null; disc = false; duration = target.toDouble()
+                rangeSpec = null; disc = false; missing = false; duration = target.toDouble()
             }
         }
         return Media(target, parts, lines.any { it == "#EXT-X-ENDLIST" })
@@ -175,6 +184,7 @@ internal class LiveTvHlsCapture(
             target = media.target
             if (lastSequence != null && media.parts.lastOrNull()?.sequence?.let { it < lastSequence!! } == true) {
                 lastSequence = null; gap = saved.isNotEmpty()
+                hasGaps = hasGaps || gap
             }
             val parts = if (lastSequence == null && saved.isEmpty() && !media.ended) media.parts.takeLast(3) else media.parts
             // A new poll can rotate keys at the same URI. Keep keys only for this media snapshot.
@@ -194,7 +204,17 @@ internal class LiveTvHlsCapture(
             }
             for (part in parts) {
                 if (lastSequence != null && part.sequence <= lastSequence!!) continue
-                if (lastSequence != null && part.sequence > lastSequence!! + 1) gap = true
+                if (lastSequence != null && part.sequence > lastSequence!! + 1) {
+                    gap = true
+                    hasGaps = true
+                }
+                if (part.missing) {
+                    lastSequence = part.sequence
+                    gap = true
+                    hasGaps = true
+                    progress(totalBytes, hasGaps)
+                    continue
+                }
                 if (part.map != mapKey) {
                     mapName = part.map?.let { map ->
                         val name = "${prefix}init${fileIndex++}.mp4"
@@ -206,17 +226,22 @@ internal class LiveTvHlsCapture(
                     mapKey = part.map
                 }
                 val data = segment(part.url, part.range, part.key, part.sequence)
-                val ext = part.url.substringBefore('?').substringAfterLast('.', "").lowercase().takeIf { it in setOf("ts", "m4s", "mp4", "aac", "mp3", "vtt") } ?: "bin"
+                val ext = part.url.substringBefore('?').substringAfterLast('.', "").lowercase()
+                    .takeIf { it in setOf("ts", "m4s", "mp4", "aac", "mp3", "vtt") }
+                    ?: when {
+                        part.map != null -> "m4s"
+                        data.size > 188 && data[0] == 0x47.toByte() && data[188] == 0x47.toByte() -> "ts"
+                        else -> "bin"
+                    }
                 val name = "$prefix${fileIndex++}.$ext"
                 check(LiveTvHlsStorage.write(bundle, name, data)) { "Cannot write HLS segment" }
                 totalBytes += data.size
                 saved += Saved(name, part.duration, part.discontinuity || gap, mapName)
                 gap = false; lastSequence = part.sequence
                 write(false)
-                progress(totalBytes)
+                progress(totalBytes, hasGaps)
             }
         }
-        fun interrupted() { gap = saved.isNotEmpty() }
         fun write(ended: Boolean) {
             if (saved.isEmpty()) return
             val text = buildString {
@@ -235,7 +260,9 @@ internal class LiveTvHlsCapture(
         }
     }
 
-    suspend fun capture(): Long = withContext(Dispatchers.Default) {
+    data class Result(val bytes: Long, val hasGaps: Boolean)
+
+    suspend fun capture(): Result = withContext(Dispatchers.Default) {
         var video: Track? = null
         var audio: Track? = null
         try {
@@ -263,16 +290,19 @@ internal class LiveTvHlsCapture(
                 "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:${it.attributes},AUDIO=\"aud\"\nvideo.m3u8\n"
             }
             var masterWritten = false
+            // Use the first media response itself. A short live window can move before a second GET.
+            var initialMedia = if (choice == null) parse(first.url, text) else null
             var failures = 0
             while (true) {
                 try {
-                    val media = videoTrack.read()
+                    val media = initialMedia ?: videoTrack.read()
+                    initialMedia = null
                     videoTrack.save(media)
                     audioTrack?.let { it.save(it.read()) }
                     if (!masterWritten && master != null && videoTrack.hasSegments && audioTrack?.hasSegments == true) {
                         check(LiveTvHlsStorage.write(bundle, "index.m3u8", master.encodeToByteArray()))
                         masterWritten = true
-                        progress(totalBytes)
+                        progress(totalBytes, hasGaps)
                     }
                     failures = 0
                     if (media.ended) break
@@ -280,7 +310,6 @@ internal class LiveTvHlsCapture(
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     if (error is UnsupportedEncryption || ++failures > 20) throw error
-                    videoTrack.interrupted(); audioTrack?.interrupted()
                     delay((failures * 2_000L).coerceAtMost(15_000))
                 }
             }
@@ -289,7 +318,7 @@ internal class LiveTvHlsCapture(
                 try { video?.write(true); audio?.write(true) } finally { client.close() }
             }
         }
-        totalBytes
+        Result(totalBytes, hasGaps)
     }
 }
 

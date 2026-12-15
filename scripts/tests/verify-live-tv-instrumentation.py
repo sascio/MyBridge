@@ -12,6 +12,7 @@ EXPECTED = {
     "stoppingLiveHlsSealsAPlayablePlaylist",
     "extensionlessMislabelledHlsIsRecordedAsSegments",
     "encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia",
+    "lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange",
     "manualTimeWindowStopsAtItsEndAndCanBeRemoved",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
