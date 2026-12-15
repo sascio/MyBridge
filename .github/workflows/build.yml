@@ -192,7 +192,32 @@ jobs:
           # composeApp uses the new androidKotlinMultiplatformLibrary plugin with
           # withHostTest {}, so there is no testFooDebugUnitTest task; :check runs
           # the host test suite (allTests).
-          ./gradlew :composeApp:check --continue --stacktrace 2>&1 | tee -a gradle-build.log
+          unit_log="${RUNNER_TEMP}/android-host-test.log"
+          if ./gradlew :composeApp:check --continue --stacktrace 2>&1 | tee "$unit_log"; then
+            cat "$unit_log" >> gradle-build.log
+          else
+            cat "$unit_log" >> gradle-build.log
+            python3 - "$unit_log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          def annotate(title, text):
+              escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title={title}::{escaped[:6500]}")
+          for i, line in enumerate(lines):
+              if line.startswith("* What went wrong:"):
+                  block = []
+                  for detail in lines[i + 1:i + 25]:
+                      if detail.startswith("* "):
+                          break
+                      block.append(detail)
+                  annotate("Android host-test task failure", "\n".join(block).strip())
+          failures = [line for line in lines if re.search(r"^e: file:| HTTP 429|status code 429|^> Task .* FAILED$| > .* FAILED$", line)]
+          if failures:
+              annotate("Android host-test diagnostics", "\n".join(failures[:15]))
+          PY
+            exit 1
+          fi
 
       - name: Surface failing unit tests as annotations
         # Emit each failing test

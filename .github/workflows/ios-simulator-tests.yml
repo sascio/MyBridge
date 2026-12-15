@@ -18,6 +18,11 @@ on:
         type: boolean
   workflow_dispatch:
     inputs:
+      verify_app_shell:
+        description: Build, install and launch the unsigned StreamBridge simulator app after Kotlin tests
+        required: false
+        default: false
+        type: boolean
       runner:
         description: Runner for independent verification (release gates use xcode-27)
         required: false
@@ -264,6 +269,49 @@ jobs:
           fi
           exit "${status}"
 
+      - name: Build and launch the Swift app on an iOS simulator
+        if: ${{ inputs.verify_app_shell }}
+        env:
+          NUVIO_IOS_DISTRIBUTION: full
+        run: |
+          set -euo pipefail
+          derived="${RUNNER_TEMP}/streambridge-simulator"
+          log="${RUNNER_TEMP}/ios-simulator-app.log"
+          if ! xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -sdk iphonesimulator \
+            -derivedDataPath "$derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS= build 2>&1 | tee "$log"; then
+            python3 - "$log" <<'PY'
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          errors = [line for line in lines if "error:" in line or line.startswith("** BUILD FAILED")]
+          text = "\n".join((errors or lines[-40:])[:40]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Swift simulator app build::{text[:6500]}")
+          PY
+            exit 1
+          fi
+          app="$derived/Build/Products/Debug-iphonesimulator/StreamBridge.app"
+          test -d "$app"
+          plist="$app/Info.plist"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")
+          /usr/libexec/PlistBuddy -c 'Print BGTaskSchedulerPermittedIdentifiers' "$plist" | grep -F "${bundle}.live-recordings"
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          phones = [device for runtime, devices in runtimes.items() if ".iOS-" in runtime for device in devices if device["name"].startswith("iPhone")]
+          if not phones:
+              sys.exit("No available iPhone simulator")
+          print(next((d for d in phones if d["state"] == "Booted"), phones[-1])["udid"])
+          ')
+          xcrun simctl boot "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time '9:41' || true
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch "$udid" "$bundle"
+          xcrun simctl io "$udid" screenshot "${RUNNER_TEMP}/ios-simulator-launch.png"
+          xcrun simctl terminate "$udid" "$bundle"
+
       - name: Upload simulator-test diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -271,6 +319,8 @@ jobs:
           name: iOS-simulator-test-diagnostics-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/ios-simulator-arm64-test.log
+            ${{ runner.temp }}/ios-simulator-app.log
+            ${{ runner.temp }}/ios-simulator-launch.png
             ios-simulator-diagnostics.txt
             composeApp/build/test-results/iosSimulatorArm64Test/**
             composeApp/build/reports/tests/iosSimulatorArm64Test/**
