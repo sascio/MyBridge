@@ -50,4 +50,5 @@ internal data class PlayerScreenArgs(
     val sourceAutoSelected: Boolean = false,
     /** Other URLs to try if [sourceUrl] fails; see PlayerLaunch.fallbackSourceUrls. */
     val fallbackSourceUrls: List<String> = emptyList(),
+    val playbackDrm: PlaybackDrm? = null,
 )

@@ -413,7 +413,8 @@ internal fun PlayerScreenRuntime.switchToLiveChannel(channel: LiveTvChannel) {
 private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChannel) {
     LiveTvRepository.markChannelWatched(channel)
 
-    if (channel.streamUrl == activeSourceUrl) {
+    if (channel.streamUrl == activeSourceUrl && channel.headers == activeSourceHeaders &&
+        channel.streamType == activeStreamType && channel.drm == activePlaybackDrm) {
         InAppLogger.debug("Player/LiveTV", "selected current channel id=${channel.id} name=${channel.name}")
         activeStreamTitle = channel.name
         activeStreamSubtitle = channel.group
@@ -428,6 +429,7 @@ private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChann
     }
     stopActiveP2pStream()
     activeSourceUrl = channel.streamUrl
+    activePlaybackDrm = channel.drm
     activePlaybackSourceUrl = channel.streamUrl
     activeSourceAudioUrl = null
     activeSourceHeaders = sanitizePlaybackHeaders(channel.headers)

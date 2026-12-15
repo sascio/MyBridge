@@ -136,6 +136,7 @@ expect fun PlatformPlayerSurface(
     liveStream: Boolean = false,
     /** Non-null for a multiview pane: no per-pane system playback session, and mute before load. */
     multiviewMuted: Boolean? = null,
+    playbackDrm: PlaybackDrm? = null,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,

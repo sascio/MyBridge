@@ -84,6 +84,7 @@ internal fun PlayerDestination(
         sourceFromLinkCache = launch.sourceFromLinkCache,
         sourceAutoSelected = launch.sourceAutoSelected,
         fallbackSourceUrls = launch.fallbackSourceUrls,
+        playbackDrm = launch.playbackDrm,
         onBack = onBack,
         onOpenInExternalPlayer = { request ->
             val playerLaunch = PlayerLaunch(

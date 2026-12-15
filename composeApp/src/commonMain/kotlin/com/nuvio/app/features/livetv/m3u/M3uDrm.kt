@@ -102,14 +102,16 @@ internal data class M3uDrm(
  * a channel that cannot possibly open.
  */
 internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
-    val type = (props["license_type"] ?: props["drm"])?.lowercase() ?: return null
+    val legacy = props["drm_legacy"]?.split('|', limit = 2)
+    val raw = (props["license_key"] ?: legacy?.getOrNull(1)).orEmpty().trim()
+    val type = (props["license_type"] ?: props["drm"] ?: legacy?.firstOrNull())?.lowercase()
+        ?: if (raw.isNotBlank() && !raw.startsWith("http://", true) && !raw.startsWith("https://", true)) "clearkey" else return null
     val scheme = when {
         "clearkey" in type || "org.w3" in type -> "clearkey"
         "widevine" in type -> "widevine"
         "playready" in type -> "playready"
         else -> return null
     }
-    val raw = props["license_key"].orEmpty().trim()
     // "url|Header=value&Header2=value|R{SSM}|" - the URL, then optional headers.
     val parts = raw.split('|')
     val license = parts.firstOrNull().orEmpty().trim()

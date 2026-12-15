@@ -65,6 +65,7 @@ data class PlayerLaunch(
      * rather than requiring the user to go back to the guide and guess.
      */
     val fallbackSourceUrls: List<String> = emptyList(),
+    val playbackDrm: PlaybackDrm? = null,
 )
 
 object PlayerLaunchStore {

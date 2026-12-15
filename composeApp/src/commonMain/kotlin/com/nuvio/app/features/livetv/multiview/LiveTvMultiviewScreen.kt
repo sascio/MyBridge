@@ -166,7 +166,7 @@ private fun LiveTvMultiviewTileView(
             PlatformPlayerSurface(
                 sourceUrl = tile.channel.streamUrl, sourceHeaders = tile.channel.headers, streamType = tile.channel.streamType,
                 modifier = Modifier.fillMaxSize(), playWhenReady = true, liveStream = true, resizeMode = PlayerResizeMode.Fit,
-                multiviewMuted = !isAudible || !audioPermitted, onControllerReady = onControllerReady,
+                multiviewMuted = !isAudible || !audioPermitted, playbackDrm = tile.channel.drm, onControllerReady = onControllerReady,
                 onSnapshot = { loading = it.isLoading; if (it.isEnded) failed = true }, onError = { failed = it != null },
             )
         }

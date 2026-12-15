@@ -1,5 +1,7 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.player.PlaybackDrm
+
 import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
@@ -32,6 +34,7 @@ data class LiveTvChannel(
      * Null for the majority of playlists, which carry no archive.
      */
     val catchup: LiveTvCatchup? = null,
+    val drm: PlaybackDrm? = null,
 )
 
 data class LiveTvEpgProgram(

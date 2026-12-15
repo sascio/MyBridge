@@ -16,6 +16,7 @@ internal data class ParsedM3uChannel(
     val drm: M3uDrm? = null,
     /** `tvg-shift` in minutes: hours the provider's clock is off, if given per channel. */
     val shiftMinutes: Int = 0,
+    val streamType: String? = null,
 )
 
 internal data class ParsedM3uPlaylist(
@@ -173,6 +174,7 @@ internal object M3uParser {
                         channels += channel.copy(
                             streamUrl = resolveLiveTvPlaylistReference(baseUrl, channel.streamUrl),
                             logoUrl = channel.logoUrl?.let { resolveLiveTvPlaylistReference(baseUrl, it) },
+                            streamType = pendingProps["manifest_type"]?.lowercase()?.takeIf { it.isNotBlank() },
                         )
                     }
                     pendingInfo = null

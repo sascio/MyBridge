@@ -164,6 +164,7 @@ actual fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     multiviewMuted: Boolean?,
+    playbackDrm: PlaybackDrm?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -183,7 +184,7 @@ actual fun PlatformPlayerSurface(
         initialPositionRequestKey.orEmpty(),
     )
 
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && multiviewMuted == null)
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && multiviewMuted == null && playbackDrm == null)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
@@ -207,7 +208,7 @@ actual fun PlatformPlayerSurface(
         if (message == null || castBridge?.isCasting != true) onError(message)
     }
 
-    val requestedEngine = if (multiviewMuted != null) AndroidPlaybackEngine.ExoPlayer else playbackEngine ?: playerSettings.androidPlaybackEngine
+    val requestedEngine = if (multiviewMuted != null || playbackDrm != null) AndroidPlaybackEngine.ExoPlayer else playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
     }
@@ -240,6 +241,7 @@ actual fun PlatformPlayerSurface(
             discPlaybackEnabled = discPlaybackEnabled,
             liveStream = liveStream,
             multiviewMuted = multiviewMuted,
+            playbackDrm = playbackDrm,
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = surfaceOnControllerReady,
             onSnapshot = surfaceOnSnapshot,
@@ -309,6 +311,7 @@ private fun ExoPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     multiviewMuted: Boolean?,
+    playbackDrm: PlaybackDrm?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -401,7 +404,8 @@ private fun ExoPlayerSurface(
         PlayerOutputAudioProcessor(stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled)
     }
 
-    var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
+    val drmProvider = remember(playbackDrm) { playbackDrm?.exoDrmSessionManagerProvider() }
+    var resolvedMediaItem by remember(playerSourceKey, externalSubtitles, playbackDrm) {
         mutableStateOf(
             playbackMediaItemFromUrl(
                 url = sourceUrl,
@@ -410,6 +414,14 @@ private fun ExoPlayerSurface(
             ).buildUpon()
                 .setMediaId(sourceUrl)
                 .apply {
+                    playbackDrm?.let { drm ->
+                        val uuid = when (drm.scheme) {
+                            PlaybackDrmScheme.ClearKey -> C.CLEARKEY_UUID
+                            PlaybackDrmScheme.Widevine -> C.WIDEVINE_UUID
+                            PlaybackDrmScheme.PlayReady -> C.PLAYREADY_UUID
+                        }
+                        setDrmConfiguration(MediaItem.DrmConfiguration.Builder(uuid).setLicenseUri(drm.licenseUrl).build())
+                    }
                     val subtitleConfigs = startupSubtitleConfigurations(externalSubtitles)
                     if (subtitleConfigs.isNotEmpty()) {
                         setSubtitleConfigurations(subtitleConfigs)
@@ -533,6 +545,7 @@ private fun ExoPlayerSurface(
                     .apply { setSubtitleParserFactory(ass.scripts()) }
             } ?: getAssMediaSourceFactoryCompat()
                 ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+            if (drmProvider != null) mediaSourceFactory.setDrmSessionManagerProvider(drmProvider)
             val videoSource = mediaSourceFactory.createMediaSource(videoMediaItem)
             val audioSource = mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl))
             val mergedSource = AudioDelayMediaSource(MergingMediaSource(videoSource, audioSource), audioDelayUs::get)
@@ -544,7 +557,7 @@ private fun ExoPlayerSurface(
         } else if (liveStream) {
             setMediaSource(
                 AudioDelayMediaSource(
-                    createLiveMediaSource(dataSourceFactory, extractorsFactory, videoMediaItem),
+                    createLiveMediaSource(dataSourceFactory, extractorsFactory, videoMediaItem, drmProvider),
                     audioDelayUs::get,
                 ),
             )
@@ -557,6 +570,7 @@ private fun ExoPlayerSurface(
 
     val exoPlayer = remember(
         sourceUrl,
+        playbackDrm,
         sourceAudioUrl,
         sanitizedSourceHeaders,
         sanitizedSourceResponseHeaders,
@@ -701,6 +715,7 @@ private fun ExoPlayerSurface(
                 extractorsFactory = extractorsFactory,
                 renderersFactory = renderersFactory,
                 audioDelayUsProvider = audioDelayUs::get,
+                drmSessionManagerProvider = drmProvider,
             ).also { builtPlayer ->
                 // Apply video effects only when ASS track was detected as selected.
                 // On first init videoEffectsNeeded is false. When onTracksChanged
@@ -736,6 +751,7 @@ private fun ExoPlayerSurface(
                 extractorsFactory,
             )
             aiostreamsAss?.let { mediaSourceFactory.setSubtitleParserFactory(it.scripts()) }
+            drmProvider?.let(mediaSourceFactory::setDrmSessionManagerProvider)
 
             playerBuilder
                 .setRenderersFactory(renderersFactory)

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.player.PlaybackDrm
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -34,6 +35,7 @@ private data class CachedLiveTvChannel(
      * playlist is next refreshed.
      */
     val catchup: CachedLiveTvCatchup? = null,
+    val drm: PlaybackDrm? = null,
 )
 
 @Serializable
@@ -106,6 +108,7 @@ internal object LiveTvCacheStore {
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
                     channelNumber = channel.channelNumber,
+                    drm = channel.drm,
                     catchup = channel.catchup?.let {
                         LiveTvCatchup(
                             type = it.type,
@@ -139,6 +142,7 @@ internal object LiveTvCacheStore {
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
                         channelNumber = channel.channelNumber,
+                        drm = channel.drm,
                         catchup = channel.catchup?.let {
                             CachedLiveTvCatchup(
                                 type = it.type,
@@ -206,7 +210,7 @@ internal object LiveTvCacheStore {
  * Bumped when the channel list is read differently, so lists saved by an older version are
  * loaded again (5: retain distinct playlist entries that share a stream URL).
  */
-private const val ChannelsCacheFormat = 5
+private const val ChannelsCacheFormat = 6
 
 internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildString {
     append("v").append(ChannelsCacheFormat).append(';')

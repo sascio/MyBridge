@@ -68,11 +68,17 @@ actual fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     multiviewMuted: Boolean?,
+    playbackDrm: PlaybackDrm?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
 ) {
+    if (playbackDrm.isUnsupportedByMpv()) {
+        LaunchedEffect(playbackDrm) { onError("This source requires a DRM license system that is unavailable on iOS.") }
+        return
+    }
+
     sanitizePlaybackResponseHeaders(sourceResponseHeaders)
     val latestOnControllerReady = rememberUpdatedState(onControllerReady)
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
@@ -474,7 +480,7 @@ actual fun PlatformPlayerSurface(
     }
 
     // Load file and set initial state
-    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles) {
+    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, playbackDrm) {
         InAppLogger.info(
             "Player/iOS",
             "load mpv url=${InAppLogger.redactUrl(sourceUrl)} audio=${!sourceAudioUrl.isNullOrBlank()} " +
@@ -487,6 +493,7 @@ actual fun PlatformPlayerSurface(
             audioUrl = sourceAudioUrl,
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
+            demuxerOptions = playbackDrm.mpvDemuxerLavfOptions(),
         )
         if (playWhenReady) {
             InAppLogger.debug("Player/iOS", "initial play requested")

@@ -176,7 +176,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvingTorrentInfoHash = activeTorrentInfoHash
 
         selectedPlayerQualityId = null
-        val shouldInspectHls = activeTorrentInfoHash == null &&
+        val shouldInspectHls = activePlaybackDrm == null && activeTorrentInfoHash == null &&
             activeSourceAudioUrl == null &&
             activeSourceUrl.contains(".m3u8", ignoreCase = true)
         val waitForQuality = shouldInspectHls && !isLiveTvPlayback
@@ -346,6 +346,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     animeContent = animeContentState.value,
                     discPlaybackEnabled = !isLiveTvPlayback && !parentMetaType.equals("live", ignoreCase = true),
                     liveStream = isLiveTvPlayback,
+                    playbackDrm = activePlaybackDrm,
                     onInitialPositionHandled = { key, handled ->
                         if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
                             initialSeekApplied = handled
@@ -749,7 +750,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 openQualityPanel()
             },
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
+                ?.takeUnless { activePlaybackDrm != null || ServerStreams.isServerSourceId(activeProviderAddonId) }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles

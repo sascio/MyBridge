@@ -51,6 +51,7 @@ fun PlayerScreen(
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
     fallbackSourceUrls: List<String> = emptyList(),
+    playbackDrm: PlaybackDrm? = null,
 ) {
     PlayerScreenContent(
         PlayerScreenArgs(
@@ -99,6 +100,7 @@ fun PlayerScreen(
             sourceFromLinkCache = sourceFromLinkCache,
             sourceAutoSelected = sourceAutoSelected,
             fallbackSourceUrls = fallbackSourceUrls,
+            playbackDrm = playbackDrm,
         )
     )
 }

@@ -29,6 +29,7 @@ data class ChannelSnapshot(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    val licenseRequired: Boolean = false,
 ) {
     fun toChannel(): LiveTvChannel = LiveTvChannel(
         id = key,
@@ -64,6 +65,7 @@ data class ChannelSnapshot(
             streamType = channel.streamType,
             stalkerCommand = channel.stalkerCommand,
             epgId = channel.epgId,
+            licenseRequired = channel.drm != null,
         )
     }
 }

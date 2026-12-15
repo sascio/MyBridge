@@ -61,7 +61,7 @@ fun PlayerLiveProgrammeControls(
                 Text(now?.title ?: stringResource(Res.string.live_tv_epg_now), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 156.dp))
             }
-            FilledTonalButton(onClick = {
+            if (channel.drm == null || active != null) FilledTonalButton(onClick = {
                 onInteraction()
                 if (profileId == ProfileRepository.activeProfileId) {
                     val original = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == channel.id } ?: channel

@@ -79,6 +79,7 @@ mapfile -t FILES < <(
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
+    echo "$MAIN/../player/PlaybackDrm.kt"
     echo "$MAIN/multiview/LiveTvMultiviewModel.kt"
     echo "$MAIN/multiview/LiveTvMultiviewLayout.kt"
     echo "$MAIN/LiveTvParental.kt"

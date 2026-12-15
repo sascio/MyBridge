@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -76,8 +77,10 @@ internal fun createLiveMediaSource(
     dataSourceFactory: DataSource.Factory,
     extractorsFactory: ExtractorsFactory,
     mediaItem: MediaItem,
+    drmSessionManagerProvider: DrmSessionManagerProvider? = null,
 ): MediaSource =
     DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+        .apply { drmSessionManagerProvider?.let(::setDrmSessionManagerProvider) }
         .setLoadErrorHandlingPolicy(LiveLoadErrorPolicy)
         .createMediaSource(mediaItem)
 

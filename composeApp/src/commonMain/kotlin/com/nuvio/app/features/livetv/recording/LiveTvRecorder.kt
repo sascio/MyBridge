@@ -578,6 +578,7 @@ object LiveTvRecorder {
                 if (requiresProfile && ProfileRepository.activeProfileId != profileId) {
                     throw CancellationException("Profile changed while preparing recording")
                 }
+                if (recording.channelSnapshot?.licenseRequired == true || playable.drm != null) error("This channel requires a playback license that cannot be saved offline.")
                 if (playable.streamUrl.isBlank()) error("No playable stream was returned for this channel")
                 val hls = isHlsRecordingUrl(playable.streamUrl) ||
                     playable.streamType?.let { it.contains("hls", true) || it.contains("mpegurl", true) || it.contains("m3u8", true) } == true ||

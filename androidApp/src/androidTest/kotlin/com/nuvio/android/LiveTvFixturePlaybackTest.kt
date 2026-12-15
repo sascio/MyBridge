@@ -128,6 +128,40 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun kodiClearKeyPlaylistDecodesProtectedVideo() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("livetv/clear-key.mp4").use { it.readBytes() }
+        FixtureServer(video).use { server ->
+            val url = "http://127.0.0.1:${server.port}/protected.m3u"
+            var selected by mutableStateOf<LiveTvChannel?>(null)
+            var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
+            var error: String? = null
+            try {
+                compose.runOnUiThread {
+                    LiveTvRepository.addPlaylistUrl("Protected fixture", url)
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            val channel = selected
+                            if (channel == null) LiveTvScreen(onChannelClick = { selected = it })
+                            else PlatformPlayerSurface(channel.streamUrl, sourceHeaders = channel.headers,
+                                liveStream = true, modifier = Modifier.fillMaxSize(), playbackDrm = channel.drm,
+                                onControllerReady = {}, onSnapshot = { snapshot = it }, onError = { error = it })
+                        }
+                    }
+                }
+                compose.waitUntil(45_000) { LiveTvRepository.uiState.value.channels.any { it.playlistName == "Protected fixture" } }
+                compose.onNodeWithText("Protected Fixture Channel").performClick()
+                compose.waitUntil(35_000) { compose.runOnIdle { error != null || (snapshot.videoWidth > 0 && snapshot.positionMs > 500L) } }
+                compose.runOnIdle { assertNull(error); org.junit.Assert.assertTrue(snapshot.videoWidth > 0) }
+            } finally {
+                compose.runOnUiThread {
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
     fun addonChannelsLoadAcrossPagesStayVisibleOnFailureAndTuneWithHeaders() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
@@ -803,7 +837,11 @@ class LiveTvFixturePlaybackTest {
                 "/fixture-addon/stream/tv/fixture-one.json" -> """{"streams":[]}""".encodeToByteArray()
                 "/fixture-addon/stream/tv/fixture-two.json" ->
                     """{"streams":[{"name":"720p","url":"http://127.0.0.1:$port/addon-video.mp4","behaviorHints":{"proxyHeaders":{"request":{"X-Fixture-Token":"addon-fixture"}}}}]}""".encodeToByteArray()
-                "/addon-video.mp4" -> video
+                "/protected.m3u" -> ("#EXTM3U\n#EXTINF:-1,Protected Fixture Channel\n" +
+                    "#KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey\n" +
+                    "#KODIPROP:inputstream.adaptive.license_key=0123456789abcdef0123456789abcdef:fedcba9876543210fedcba9876543210\n" +
+                    "/protected.mp4\n").encodeToByteArray()
+                "/protected.mp4", "/addon-video.mp4" -> video
                 "/entry/catalog" -> "<html><a href='list.m3u'>Open playlist</a></html>".encodeToByteArray()
                 "/entry/list.m3u" -> if (headers["cookie"] == "fixture_session=one") {
                     ("#EXTM3U\n#EXTINF:-1 group-title=\"News\",Fixture News\n../news.mp4\n" +

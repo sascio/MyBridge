@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "addonChannelsLoadAcrossPagesStayVisibleOnFailureAndTuneWithHeaders",
+    "kodiClearKeyPlaylistDecodesProtectedVideo",
     "sportsSettingsUpdateTheRealSportsRepository",
     "multiviewChangesLayoutAndAudioWithoutLosingATileAfterRemoval",
     "customGroupCanShowAChannelFromAHiddenProviderGroup",
