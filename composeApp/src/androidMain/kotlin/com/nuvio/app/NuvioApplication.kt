@@ -30,6 +30,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         DnsPlatform.initialize(this)
         com.nuvio.app.features.livetv.LiveTvStorage.initialize(this)
+        com.nuvio.app.features.livetv.LiveTvNotificationPlatform.initialize(this)
         com.nuvio.app.features.livetv.recording.LiveTvHlsStorage.initialize(this)
         com.nuvio.app.features.livetv.recording.AndroidLiveTvRecordingWakeups.initialize(this)
     }

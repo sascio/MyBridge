@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,7 @@ private data class ReminderPayload(
     val programmeTitle: String,
     val startMillis: Long,
     val endMillis: Long,
+    val group: String? = null,
 )
 
 @Serializable
@@ -46,13 +48,19 @@ object LiveTvParentalAndRemindersRepository {
     private val _reminders = MutableStateFlow<List<LiveTvReminder>>(emptyList())
     val reminders: StateFlow<List<LiveTvReminder>> = _reminders.asStateFlow()
 
-    private var hasLoaded = false
+    private var loadedProfile: Int? = null
 
     fun ensureLoaded() {
-        if (hasLoaded) return
-        hasLoaded = true
+        val owner = ProfileRepository.activeProfileId
+        if (loadedProfile == owner) return
+        if (loadedProfile != null) {
+            LiveTvParentalGate.lockAll()
+            LiveTvReminderTracker.reset()
+        }
+        loadedProfile = owner
         _parentalSettings.value = decodeParental(LiveTvStorage.loadParentalSettingsBlob())
         _reminders.value = decodeReminders(LiveTvStorage.loadRemindersBlob())
+        LiveTvReminderNotifications.sync()
     }
 
     /** Reload profile-scoped settings and discard session unlocks before showing another profile. */
@@ -60,8 +68,8 @@ object LiveTvParentalAndRemindersRepository {
         LiveTvParentalGate.lockAll()
         LiveTvReminderTracker.reset()
         com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository.clear()
-        val wasLoaded = hasLoaded
-        hasLoaded = false
+        val wasLoaded = loadedProfile != null
+        loadedProfile = null
         if (wasLoaded) ensureLoaded()
     }
 
@@ -82,6 +90,7 @@ object LiveTvParentalAndRemindersRepository {
             )
             LiveTvStorage.saveParentalSettingsBlob(json.encodeToString(payload))
         }
+        LiveTvReminderNotifications.sync()
     }
 
     /** Locks or unlocks [group] by name, leaving the PIN untouched. */
@@ -104,13 +113,15 @@ object LiveTvParentalAndRemindersRepository {
             programmeTitle = programme.title,
             startMillis = programme.startMillis,
             endMillis = programme.endMillis,
+            group = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == channel.id }?.group ?: channel.group.orEmpty(),
         )
         val before = _reminders.value
         val after = toggleLiveTvReminder(before, reminder)
         _reminders.value = after
         persistReminders(after)
-        // True when the reminder was added, so the UI can confirm it.
-        return after.size > before.size
+        val added = after.size > before.size
+        LiveTvReminderNotifications.sync(askPermission = added)
+        return added
     }
 
     fun hasReminder(channelId: String, programme: LiveTvEpgProgram): Boolean {
@@ -124,6 +135,7 @@ object LiveTvParentalAndRemindersRepository {
         val after = _reminders.value.filterNot { it.key == reminder.key }
         _reminders.value = after
         persistReminders(after)
+        LiveTvReminderNotifications.sync()
     }
 
     /** Drops reminders for programmes that finished a while ago. */
@@ -133,6 +145,7 @@ object LiveTvParentalAndRemindersRepository {
         if (after.size != _reminders.value.size) {
             _reminders.value = after
             persistReminders(after)
+            LiveTvReminderNotifications.sync()
         }
     }
 
@@ -150,6 +163,7 @@ object LiveTvParentalAndRemindersRepository {
                         programmeTitle = it.programmeTitle,
                         startMillis = it.startMillis,
                         endMillis = it.endMillis,
+                        group = it.group,
                     )
                 },
             )
@@ -176,6 +190,7 @@ object LiveTvParentalAndRemindersRepository {
                     programmeTitle = it.programmeTitle,
                     startMillis = it.startMillis,
                     endMillis = it.endMillis,
+                    group = it.group,
                 )
             }
         }.getOrDefault(emptyList())

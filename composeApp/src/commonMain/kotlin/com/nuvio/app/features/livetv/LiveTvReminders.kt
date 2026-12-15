@@ -16,6 +16,7 @@ data class LiveTvReminder(
     val programmeTitle: String,
     val startMillis: Long,
     val endMillis: Long,
+    val group: String? = null,
 ) {
     /** Identity used for storage and for "already shown" bookkeeping. */
     val key: String get() = "$channelId|$startMillis"
@@ -95,3 +96,29 @@ object LiveTvReminderTracker {
         _shown.value = emptySet()
     }
 }
+
+internal data class LiveTvNotification(
+    val id: String,
+    val title: String?,
+    val channel: String?,
+    val fireAtMillis: Long,
+    val expiresAtMillis: Long,
+)
+
+internal fun liveTvNotificationPlan(
+    profile: Int,
+    reminders: List<LiveTvReminder>,
+    settings: LiveTvParentalSettings,
+    nowMillis: Long,
+): List<LiveTvNotification> = reminders.asSequence()
+    .filter { it.startMillis > nowMillis && it.endMillis > it.startMillis }
+    .distinctBy { it.key }.sortedBy { it.startMillis }.take(16).map { reminder ->
+        val redact = settings.isEnabled && (reminder.group == null || liveTvGroupIsLocked(reminder.group, settings, emptySet()))
+        LiveTvNotification(
+            id = "streambridge.live-tv.$profile.${reminder.key}",
+            title = reminder.programmeTitle.takeUnless { redact },
+            channel = reminder.channelName.takeUnless { redact },
+            fireAtMillis = maxOf(nowMillis + 1_000, reminder.startMillis - LiveTvReminderLeadMillis),
+            expiresAtMillis = minOf(reminder.endMillis, reminder.startMillis + LiveTvReminderGraceMillis),
+        )
+    }.toList()

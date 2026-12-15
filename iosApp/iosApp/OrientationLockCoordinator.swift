@@ -51,7 +51,12 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        if notification.request.identifier.hasPrefix("streambridge.live-tv.") {
+            // The in-app programme reminder offers Watch with the active profile's PIN gate.
+            completionHandler([])
+        } else {
+            completionHandler([.banner, .list, .sound])
+        }
     }
 
     func userNotificationCenter(

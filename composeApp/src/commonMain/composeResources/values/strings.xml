@@ -3390,6 +3390,8 @@
     <string name="live_tv_parental_set_pin">Set PIN</string>
     <string name="live_tv_parental_clear_pin">Remove PIN</string>
     <string name="live_tv_parental_pin_saved">PIN saved. Locked groups stay locked until you close the app.</string>
+    <string name="live_tv_reminder_notifications">Live TV reminders</string>
+    <string name="live_tv_reminder_notification_private">A programme you set a reminder for is about to start.</string>
     <string name="live_tv_reminder_add">Remind me</string>
     <string name="live_tv_reminder_remove">Cancel reminder</string>
     <string name="live_tv_reminder_added">Reminder set for “%1$s”.</string>

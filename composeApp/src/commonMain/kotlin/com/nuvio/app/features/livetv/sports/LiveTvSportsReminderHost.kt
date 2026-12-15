@@ -94,20 +94,9 @@ internal fun LiveTvSportsReminderHost(
             }
             if (needsEvents && due == null) {
                 val events = LiveTvSportsRepository.uiState.value.detailedEvents
-                val manual = follows.reminders.map { reminder ->
-                    events.firstOrNull { it.id == reminder.eventId } ?: SportsEvent(
-                        id = reminder.eventId, leagueId = "", startMs = reminder.startMs,
-                        state = GameState.PRE, title = reminder.title,
-                    )
-                }
-                val automatic = if (settings.remindMyTeams) events.filter { event ->
-                    event.state == GameState.PRE && event.hasTime && event.source != EventSource.GUIDE &&
-                        (event.leagueId in follows.leagues ||
-                            event.sides.any { follows.followsTeam(event.leagueId, it.team.id) } ||
-                            (event.leagueId in follows.pins && LiveTvSportsCatalog.league(event.leagueId)?.kind == LeagueKind.EVENT))
-                } else emptyList()
+                val reminders = liveTvSportsReminderEvents(events, follows, settings)
                 val lead = settings.remindMinutes.coerceAtLeast(0) * 60_000L
-                val next = (manual + automatic).distinctBy { it.id }.firstOrNull { event ->
+                val next = reminders.firstOrNull { event ->
                     event.id !in shown && event.hasTime && now >= event.startMs - lead - 30_000L &&
                         now < event.startMs + 10 * 60_000L
                 }

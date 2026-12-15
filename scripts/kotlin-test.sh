@@ -78,6 +78,9 @@ mapfile -t FILES < <(
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
+    echo "$MAIN/LiveTvParental.kt"
+    echo "$MAIN/LiveTvReminders.kt"
+    echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvReminderNotificationTest.kt"
     echo "$MAIN/LiveTvChannelRefresh.kt"
     echo "$MAIN/recording/LiveTvRecordingModel.kt"
     echo "$MAIN/recording/LiveTvSeriesSchedule.kt"

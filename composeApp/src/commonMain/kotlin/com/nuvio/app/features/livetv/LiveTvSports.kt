@@ -207,13 +207,16 @@ object LiveTvSportsRepository : SportsPageSource {
         val updated = transform(_settings.value)
         _settings.value = updated
         LiveTvStorage.saveSportsSettingsBlob(updated.toJson())
+        LiveTvReminderNotifications.sync()
     }
 
     fun updateFollows(transform: (LiveTvSportsFollows) -> LiveTvSportsFollows) {
         ensureLoaded()
-        val updated = transform(_follows.value)
+        val before = _follows.value
+        val updated = transform(before)
         _follows.value = updated
         LiveTvStorage.saveSportsFollowsBlob(updated.toJson())
+        LiveTvReminderNotifications.sync(askPermission = updated.reminders.any { reminder -> before.reminders.none { it.eventId == reminder.eventId } })
     }
 
     fun markSetUp() = updateFollows { it.copy(setUp = true) }
@@ -354,6 +357,7 @@ object LiveTvSportsRepository : SportsPageSource {
                 detailedEvents = events,
                 updatedAtMillis = nowMillis,
             )
+            LiveTvReminderNotifications.sync()
         }
     }
 
