@@ -208,14 +208,16 @@ fun LiveTvScreen(
     val uncategorizedLabel = stringResource(Res.string.live_tv_group_uncategorized)
     val chooseCategoryLabel = stringResource(Res.string.live_tv_filter_choose_category)
 
-    val categoryOptions = remember(
-        uiState.channels,
-        allChannelsLabel,
-        favoritesLabel,
-        uncategorizedLabel,
-    ) {
+    // Derive categories from the same visibility and display-name rules as the
+    // channel list. Otherwise hidden groups remain selectable and renamed groups
+    // cannot be opened from the category chips.
+    val categoryChannels = remember(uiState.channels, uiState.visibilityRules()) {
+        val shown = liveTvChannelVisibility(uiState.channels, uiState.visibilityRules()).visible
+        applyChannelDisplayOverrides(shown, uiState.displayOverrides, uiState.nameCleaning)
+    }
+    val categoryOptions = remember(categoryChannels, allChannelsLabel, favoritesLabel, uncategorizedLabel) {
         buildLiveTvCategoryFilterOptions(
-            channels = uiState.channels,
+            channels = categoryChannels,
             allChannelsLabel = allChannelsLabel,
             favoritesLabel = favoritesLabel,
             uncategorizedLabel = uncategorizedLabel,
@@ -265,8 +267,8 @@ fun LiveTvScreen(
         uiState.favoriteChannelIds.isNotEmpty() &&
             uiState.channels.any { it.id in uiState.favoriteChannelIds }
     }
-    val categoryChips = remember(categoryOptions, uiState.channels, uncategorizedLabel) {
-        val hasUncategorized = uiState.channels.any { it.group.isNullOrBlank() }
+    val categoryChips = remember(categoryOptions, categoryChannels, uncategorizedLabel) {
+        val hasUncategorized = categoryChannels.any { it.group.isNullOrBlank() }
         categoryOptions
             .filter { it.mode == LiveTvChannelFilterMode.Category }
             .filter { hasUncategorized || it.categoryName != uncategorizedLabel }
@@ -329,30 +331,27 @@ fun LiveTvScreen(
     val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
-    // Every playback path, including multiview, uses the same parental gate.
+    // Display-name overrides must never change the group used for parental checks.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+    var pendingLockedGroup by remember { mutableStateOf("") }
     var pendingLockedAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
     val playUnlocked: (LiveTvChannel) -> Unit = { channel ->
         LiveTvRepository.markChannelWatched(channel)
         onChannelClick(channel)
     }
-    val playChannel: (LiveTvChannel) -> Unit = { channel ->
-        if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
-            pendingLockedAction = playUnlocked
+    val gatedChannel: (LiveTvChannel, (LiveTvChannel) -> Unit) -> Unit = { channel, action ->
+        val originalGroup = uiState.channels.firstOrNull { it.id == channel.id }?.group ?: channel.group
+        if (liveTvGroupIsLocked(originalGroup, parentalSettings, unlockedGroups)) {
+            pendingLockedGroup = originalGroup.orEmpty()
+            pendingLockedAction = action
             pendingLockedChannel = channel
         } else {
-            playUnlocked(channel)
+            action(channel)
         }
     }
+    val playChannel: (LiveTvChannel) -> Unit = { channel -> gatedChannel(channel, playUnlocked) }
     val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
-        { channel ->
-            if (liveTvGroupIsLocked(channel.group, parentalSettings, unlockedGroups)) {
-                pendingLockedAction = add
-                pendingLockedChannel = channel
-            } else {
-                add(channel)
-            }
-        }
+        { channel -> gatedChannel(channel, add) }
     }
 
     // Reminders due while watching live TV are offered here; Watch tunes the channel.
@@ -366,7 +365,7 @@ fun LiveTvScreen(
 
     pendingLockedChannel?.let { locked ->
         LiveTvPinDialog(
-            groupName = locked.group.orEmpty(),
+            groupName = pendingLockedGroup,
             settings = parentalSettings,
             onUnlocked = {
                 val action = pendingLockedAction
@@ -721,7 +720,9 @@ fun LiveTvScreen(
                             }
                             when {
                                 program.isAiringAt(epgNowMillis) -> playChannel(channel)
-                                catchupUrl != null -> onCatchupClick(channel, program, catchupUrl)
+                                catchupUrl != null -> gatedChannel(channel) { approved ->
+                                    onCatchupClick(approved, program, catchupUrl)
+                                }
                                 else -> guideChannelId = channel.id
                             }
                         },
@@ -869,7 +870,8 @@ fun LiveTvScreen(
                     }
                     if (visibleChannels.isEmpty()) {
                         if (matchingCategories.isEmpty()) {
-                            val hiddenCount = uiState.hiddenChannelIds.size + uiState.hiddenGroupIds.size
+                            val hiddenCount = uiState.hiddenChannelIds.size + uiState.hiddenGroupIds.size +
+                                uiState.hiddenPlaylistIds.size + uiState.hiddenGroupTags.size
                             item {
                                 HomeEmptyStateCard(
                                     title = stringResource(Res.string.live_tv_no_matching_channels_title),
@@ -1845,7 +1847,7 @@ internal fun LiveTvUiState.visibilityRules(): LiveTvVisibilityRules = LiveTvVisi
     hiddenChannels = hiddenChannelIds,
     hiddenGroups = hiddenGroupIds,
     groupTagFilters = hiddenGroupTags,
-    keptChannelIds = keptChannelIds,
+    keptChannelIds = keptChannelIds + favoriteChannelIds,
     channelSort = channelSort,
     overrides = displayOverrides,
     cleaning = nameCleaning,
@@ -1861,11 +1863,10 @@ internal fun filterLiveTvChannels(
     uncategorizedGroupName: String,
     rules: LiveTvVisibilityRules = LiveTvVisibilityRules(),
 ): List<LiveTvChannel> {
-    // Hiding first, then naming: the viewer searches and sorts by the name they see, not by
-    // the provider's decoration. Doing it the other way round means typing "ESPN" fails on a
-    // channel displayed as "ESPN".
-    val named = applyChannelDisplayOverrides(channels, rules.overrides, rules.cleaning)
-    val visible = liveTvChannelVisibility(named, rules).visible
+    // Visibility is keyed by provider group identity, not its display override.
+    // Apply display names after filtering but before searching and sorting.
+    val allowed = liveTvChannelVisibility(channels, rules).visible
+    val visible = applyChannelDisplayOverrides(allowed, rules.overrides, rules.cleaning)
     val normalizedQuery = searchQuery.trim().lowercase()
     val recentOrder = recentChannelIds.withIndex().associate { (index, id) -> id to index }
     val filtered = visible

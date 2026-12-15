@@ -15,6 +15,7 @@ import com.nuvio.app.features.livetv.addon.vanishedAddonChannels
 import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
 import com.nuvio.app.features.livetv.filter.ChannelDisplayOverridesCodec
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
+import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import com.nuvio.app.features.livetv.m3u.ParsedM3uChannel
@@ -120,6 +121,7 @@ object LiveTvRepository {
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
             // A group or channel the viewer hid stays hidden across launches.
             hiddenGroupIds = readStoredLineSet(LiveTvStorage.loadHiddenGroupIdsBlob()),
+            hiddenPlaylistIds = readStoredLineSet(LiveTvStorage.loadHiddenPlaylistIdsBlob()),
             hiddenChannelIds = readStoredLineSet(LiveTvStorage.loadHiddenChannelIdsBlob()),
             // The viewer's own names and numbers, read back with the playlists so the
             // first frame already shows them.
@@ -335,6 +337,7 @@ object LiveTvRepository {
     fun removePlaylist(playlistId: String) {
         ensureLoaded()
         val playlists = _uiState.value.playlists.filterNot { it.id == playlistId }
+        if (playlistId in _uiState.value.hiddenPlaylistIds) setPlaylistHidden(playlistId, hidden = false)
         persistPlaylists(playlists)
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
@@ -994,6 +997,17 @@ object LiveTvRepository {
         _uiState.value = _uiState.value.copy(hiddenChannelIds = updated)
     }
 
+    /** Hide a playlist for the active profile without disabling source refresh. */
+    fun setPlaylistHidden(playlistId: String, hidden: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.playlists.none { it.id == playlistId }) return
+        val current = _uiState.value.hiddenPlaylistIds
+        val updated = if (hidden) current + playlistId else current - playlistId
+        if (updated == current) return
+        LiveTvStorage.saveHiddenPlaylistIdsBlob(updated.sorted().joinToString("\n"))
+        _uiState.value = _uiState.value.copy(hiddenPlaylistIds = updated)
+    }
+
     /** Hides a group from the grid, or brings it back. Takes the group name as shown. */
     fun setGroupHidden(group: String, hidden: Boolean) {
         ensureLoaded()
@@ -1100,7 +1114,8 @@ object LiveTvRepository {
         val key = tag.trim()
         if (key.isBlank()) return
         val current = _uiState.value.hiddenGroupTags
-        val updated = if (hidden) current + key else current - key
+        val equivalent = current.filter { LiveTvGroupTags.normalize(it) == LiveTvGroupTags.normalize(key) }.toSet()
+        val updated = if (hidden) current + key else current - equivalent
         if (updated == current) return
         LiveTvStorage.saveHiddenGroupTagsBlob(updated.sorted().joinToString("\n"))
         _uiState.value = _uiState.value.copy(hiddenGroupTags = updated)
@@ -1139,10 +1154,17 @@ object LiveTvRepository {
     /** Brings back every channel and group the viewer had hidden. */
     fun showAllHiddenChannels() {
         ensureLoaded()
-        if (_uiState.value.hiddenChannelIds.isEmpty() && _uiState.value.hiddenGroupIds.isEmpty()) return
+        val state = _uiState.value
+        if (state.hiddenChannelIds.isEmpty() && state.hiddenGroupIds.isEmpty() &&
+            state.hiddenPlaylistIds.isEmpty() && state.hiddenGroupTags.isEmpty()) return
         LiveTvStorage.saveHiddenChannelIdsBlob("")
         LiveTvStorage.saveHiddenGroupIdsBlob("")
-        _uiState.value = _uiState.value.copy(hiddenChannelIds = emptySet(), hiddenGroupIds = emptySet())
+        LiveTvStorage.saveHiddenPlaylistIdsBlob("")
+        LiveTvStorage.saveHiddenGroupTagsBlob("")
+        _uiState.value = state.copy(
+            hiddenChannelIds = emptySet(), hiddenGroupIds = emptySet(),
+            hiddenPlaylistIds = emptySet(), hiddenGroupTags = emptySet(),
+        )
     }
 
     private fun loadRecentChannelIds(): List<String> =

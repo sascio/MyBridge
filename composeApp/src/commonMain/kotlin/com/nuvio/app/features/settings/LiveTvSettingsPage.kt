@@ -105,6 +105,8 @@ import nuvio.composeapp.generated.resources.live_tv_settings_playlist_source_loc
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_local
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_type_url
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_url_label
+import nuvio.composeapp.generated.resources.live_tv_settings_playlist_visibility
+import nuvio.composeapp.generated.resources.live_tv_settings_playlist_visibility_hint
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_hint
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_user_agent_label
 import nuvio.composeapp.generated.resources.live_tv_settings_reload_channels
@@ -198,6 +200,7 @@ internal fun LazyListScope.liveTvSettingsContent(
                     onLocalPlaylistAdded = LiveTvRepository::addLocalPlaylist,
                     onPlaylistUpdated = LiveTvRepository::updatePlaylist,
                     onPlaylistEnabledChanged = LiveTvRepository::setPlaylistEnabled,
+                    onPlaylistVisibilityChanged = { id, shown -> LiveTvRepository.setPlaylistHidden(id, !shown) },
                     onPlaylistRemoved = LiveTvRepository::removePlaylist,
                 )
             }
@@ -1085,6 +1088,7 @@ private fun LiveTvPlaylistSourcesRow(
     onLocalPlaylistAdded: (String?, String?, String) -> Unit,
     onPlaylistUpdated: (playlistId: String, name: String, source: String, userAgent: String) -> Unit,
     onPlaylistEnabledChanged: (playlistId: String, isEnabled: Boolean) -> Unit,
+    onPlaylistVisibilityChanged: (playlistId: String, shown: Boolean) -> Unit,
     onPlaylistRemoved: (String) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -1210,6 +1214,8 @@ private fun LiveTvPlaylistSourcesRow(
                 uiState.playlists.forEach { playlist ->
                     LiveTvPlaylistRow(
                         playlist = playlist,
+                        visible = playlist.id !in uiState.hiddenPlaylistIds,
+                        onVisibilityChanged = { shown -> onPlaylistVisibilityChanged(playlist.id, shown) },
                         onUpdate = { name, source, userAgent -> onPlaylistUpdated(playlist.id, name, source, userAgent) },
                         onEnabledChanged = { isEnabled -> onPlaylistEnabledChanged(playlist.id, isEnabled) },
                         onRemove = { onPlaylistRemoved(playlist.id) },
@@ -1223,6 +1229,8 @@ private fun LiveTvPlaylistSourcesRow(
 @Composable
 private fun LiveTvPlaylistRow(
     playlist: LiveTvPlaylist,
+    visible: Boolean,
+    onVisibilityChanged: (Boolean) -> Unit,
     onUpdate: (name: String, source: String, userAgent: String) -> Unit,
     onEnabledChanged: (Boolean) -> Unit,
     onRemove: () -> Unit,
@@ -1355,6 +1363,17 @@ private fun LiveTvPlaylistRow(
                         checked = playlist.isEnabled,
                         onCheckedChange = onEnabledChanged,
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(Res.string.live_tv_settings_playlist_visibility), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(Res.string.live_tv_settings_playlist_visibility_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = visible, onCheckedChange = onVisibilityChanged)
                 }
 
                 Row(

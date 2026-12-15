@@ -1136,6 +1136,8 @@
     <string name="live_tv_settings_playlist_type_url">URL playlist</string>
     <string name="live_tv_settings_playlist_type_local">Local M3U file</string>
     <string name="live_tv_settings_playlist_source_local">Stored local M3U content</string>
+    <string name="live_tv_settings_playlist_visibility">Show on this profile</string>
+    <string name="live_tv_settings_playlist_visibility_hint">Hide its channels without disabling the playlist.</string>
     <string name="live_tv_settings_playlist_enabled">Enabled</string>
     <string name="live_tv_settings_playlist_disabled">Disabled</string>
     <string name="live_tv_settings_edit_playlist">Edit</string>

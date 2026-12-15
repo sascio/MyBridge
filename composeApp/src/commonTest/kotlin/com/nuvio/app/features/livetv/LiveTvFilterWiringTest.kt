@@ -143,6 +143,16 @@ class LiveTvFilterWiringTest {
     }
 
     @Test
+    fun groupOverridesDoNotDefeatHiddenProviderGroups() {
+        val state = LiveTvUiState(
+            channels = channels,
+            hiddenGroupIds = setOf("p1::US | Sports"),
+            displayOverrides = ChannelDisplayOverrides(groupNames = mapOf("p1::US | Sports" to "Sport")),
+        )
+        assertEquals(listOf("BBC One", "CNN", "Al Jazeera"), filter(state).map { it.name })
+    }
+
+    @Test
     fun playlistOrderIgnoresAGroupThatWouldOtherwiseSortFirst() {
         // Hiding must not disturb the remaining order.
         val state = LiveTvUiState(
@@ -166,14 +176,14 @@ class LiveTvFilterWiringTest {
 
     @Test
     fun favouritesStillWorkTogetherWithHiding() {
-        // A favourite that has since been hidden by a tag rule must not reappear in the
-        // favourites list - otherwise hiding is advisory rather than applied.
+        // Favourites survive group-tag filters, but a directly hidden channel does not.
         val state = LiveTvUiState(
             channels = channels,
             favoriteChannelIds = setOf("2", "3"),
             hiddenGroupTags = setOf("US"),
+            hiddenChannelIds = setOf("2"),
         )
         val result = filter(state, mode = LiveTvChannelFilterMode.Favorites)
-        assertEquals(emptyList(), result.map { it.name })
+        assertEquals(listOf("ESPN"), result.map { it.name })
     }
 }

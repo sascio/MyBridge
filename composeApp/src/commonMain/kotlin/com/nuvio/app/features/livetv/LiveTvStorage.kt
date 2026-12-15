@@ -53,6 +53,10 @@ internal expect object LiveTvStorage {
     fun loadHiddenGroupIdsBlob(): String?
     fun saveHiddenGroupIdsBlob(blob: String)
 
+    /** Playlists hidden in this profile, independent of whether a source is enabled. */
+    fun loadHiddenPlaylistIdsBlob(): String?
+    fun saveHiddenPlaylistIdsBlob(blob: String)
+
     /** Individually hidden channels, by id, one per line. */
     fun loadHiddenChannelIdsBlob(): String?
     fun saveHiddenChannelIdsBlob(blob: String)

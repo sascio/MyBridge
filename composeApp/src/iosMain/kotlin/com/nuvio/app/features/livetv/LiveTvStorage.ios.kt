@@ -13,6 +13,7 @@ actual object LiveTvStorage {
     private const val recordingsBlobKey = "recordings_blob"
     private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
     private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
+    private const val hiddenPlaylistIdsBlobKey = "hidden_playlist_ids_blob"
     private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
     private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
     private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
@@ -193,6 +194,13 @@ actual object LiveTvStorage {
             blob,
             forKey = ProfileScopedKey.of(hiddenGroupIdsBlobKey),
         )
+    }
+
+    actual fun loadHiddenPlaylistIdsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey))
+
+    actual fun saveHiddenPlaylistIdsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(hiddenPlaylistIdsBlobKey))
     }
 
     actual fun loadHiddenChannelIdsBlob(): String? =

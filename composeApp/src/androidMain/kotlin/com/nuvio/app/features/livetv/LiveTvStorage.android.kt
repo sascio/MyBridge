@@ -14,6 +14,7 @@ actual object LiveTvStorage {
     private const val recordingsBlobKey = "recordings_blob"
     private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
     private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
+    private const val hiddenPlaylistIdsBlobKey = "hidden_playlist_ids_blob"
     private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
     private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
     private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
@@ -209,6 +210,13 @@ actual object LiveTvStorage {
             ?.edit()
             ?.putString(ProfileScopedKey.of(hiddenGroupIdsBlobKey), blob)
             ?.apply()
+    }
+
+    actual fun loadHiddenPlaylistIdsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey), null)
+
+    actual fun saveHiddenPlaylistIdsBlob(blob: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey), blob)?.apply()
     }
 
     actual fun loadHiddenChannelIdsBlob(): String? =
