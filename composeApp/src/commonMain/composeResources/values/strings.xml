@@ -1108,6 +1108,14 @@
     <string name="live_tv_custom_group_empty">No custom groups yet. Create a group to keep channels together.</string>
     <string name="live_tv_custom_group_select_channels">Select the channels to include</string>
     <string name="live_tv_custom_group_remove">Delete %1$s?</string>
+    <string name="live_tv_custom_group_order">Channel order</string>
+    <string name="live_tv_custom_group_no_members">Select channels before arranging them.</string>
+    <string name="live_tv_custom_group_unavailable_channel">Unavailable channel</string>
+    <string name="live_tv_custom_group_remove_channel">Remove %1$s from this group</string>
+    <string name="live_tv_custom_group_move_up">Move %1$s up</string>
+    <string name="live_tv_custom_group_move_down">Move %1$s down</string>
+    <string name="live_tv_custom_group_copy_channel">Copy to group</string>
+    <string name="live_tv_custom_group_already_added">Already added</string>
     <string name="live_tv_custom_group_remove_message">This removes the group, not its channels.</string>
     <string name="live_tv_filter_choose_category">Choose Category</string>
     <string name="live_tv_categories">Categories</string>

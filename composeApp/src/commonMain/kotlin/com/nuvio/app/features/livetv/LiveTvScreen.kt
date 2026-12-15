@@ -29,6 +29,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -211,7 +212,8 @@ fun LiveTvScreen(
     val visibility = remember(uiState.hiddenGroupIds, uiState.hiddenChannelIds, uiState.hiddenPlaylistIds,
         uiState.hiddenGroupTags, uiState.keptChannelIds, uiState.favoriteChannelIds, uiState.customGroups,
         uiState.channelSort, uiState.displayOverrides, uiState.nameCleaning) { uiState.visibilityRules() }
-    var guideChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var guideChannelId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var copyChannelId by remember(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val guideScrollState = rememberScrollState()
     val guideDensity = LocalDensity.current
@@ -336,6 +338,13 @@ fun LiveTvScreen(
     // Parental controls -----------------------------------------------------------------------
     val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
     val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val visibleEpg = remember(uiState.epgPrograms, uiState.channels, parentalSettings, unlockedGroups) {
+        if (!parentalSettings.isEnabled) uiState.epgPrograms else {
+            val hidden = uiState.channels.asSequence().filter { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+                .mapTo(hashSetOf()) { it.id }
+            uiState.epgPrograms.filterKeys { it !in hidden }
+        }
+    }
     val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     val seriesRules by LiveTvRecorder.seriesRules.collectAsStateWithLifecycle()
@@ -362,6 +371,9 @@ fun LiveTvScreen(
         }
     }
     val playChannel: (LiveTvChannel) -> Unit = { channel -> gatedChannel(channel, playUnlocked) }
+    val openChannelDetails: (LiveTvChannel) -> Unit = { channel ->
+        gatedChannel(channel) { guideChannelId = it.id }
+    }
     val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
         { channel -> gatedChannel(channel, add) }
     }
@@ -769,12 +781,12 @@ fun LiveTvScreen(
                 when {
                     guideChannels.isNotEmpty() -> liveTvGuideRows(
                         channels = guideChannels,
-                        epgPrograms = uiState.epgPrograms,
+                        epgPrograms = visibleEpg,
                         scrollState = guideScrollState,
                         windowStart = guideWindowStart,
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
-                        onChannelDetails = { guideChannelId = it.id },
+                        onChannelDetails = openChannelDetails,
                         onArchiveClick = { channel, programme ->
                             val now = Clock.System.now().toEpochMilliseconds()
                             buildLiveTvCatchupUrl(channel, programme, now)?.let { archiveUrl ->
@@ -975,7 +987,8 @@ fun LiveTvScreen(
                             favoriteChannelIds = uiState.favoriteChannelIds,
                             onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
                             onPlayClick = playChannel,
-                            epgPrograms = uiState.epgPrograms,
+                            onGuideClick = openChannelDetails,
+                            epgPrograms = visibleEpg,
                             nowMillis = epgNowMillis,
                         )
                     } else {
@@ -985,9 +998,9 @@ fun LiveTvScreen(
                             uncategorizedGroupName = uncategorizedLabel,
                             onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
                             onPlayClick = playChannel,
-                            epgPrograms = uiState.epgPrograms,
+                            epgPrograms = visibleEpg,
                             nowMillis = epgNowMillis,
-                            onGuideClick = { channel -> guideChannelId = channel.id },
+                            onGuideClick = openChannelDetails,
                             onMultiviewClick = addToMultiview,
                         )
                     }
@@ -1021,14 +1034,39 @@ fun LiveTvScreen(
                         if (customGroupId == id) customGroupId = null
                     }
                 },
+                onMove = { id, direction ->
+                    if (ProfileRepository.activeProfileId == owner) LiveTvRepository.moveCustomGroup(id, direction)
+                },
                 onDismiss = { customGroupsOpen = false },
+            )
+        }
+
+        val copySource = visibleChannels.firstOrNull { it.id == copyChannelId }
+        if (copySource != null) {
+            val owner = ProfileRepository.activeProfileId
+            fun copyToGroup(action: (LiveTvChannel) -> String?) {
+                copyChannelId = null
+                if (ProfileRepository.activeProfileId == owner) gatedChannel(copySource) { approved ->
+                    action(approved)?.let { groupId ->
+                        customGroupId = groupId
+                        filterMode = LiveTvChannelFilterMode.All
+                        selectedCategoryName = null
+                        searchQuery = ""
+                    }
+                }
+            }
+            LiveTvCopyChannelDialog(copySource, uiState.customGroups,
+                onCopy = { groupId -> copyToGroup { if (LiveTvRepository.addToCustomGroup(groupId, it.id)) groupId else null } },
+                onCreate = { name -> copyToGroup { LiveTvRepository.saveCustomGroup(null, name, listOf(it.id)) } },
+                onDismiss = { copyChannelId = null },
             )
         }
 
         programmeDetails?.let { (channelId, selection) ->
             val channel = visibleChannels.firstOrNull { it.id == channelId }
             val program = uiState.epgPrograms[channelId]?.firstOrNull { it.startMillis == selection.startMillis } ?: selection
-            if (channel != null) {
+            val sourceGroup = uiState.channels.firstOrNull { it.id == channelId }?.group
+            if (channel != null && !liveTvGroupIsLocked(sourceGroup, parentalSettings, unlockedGroups)) {
                 val isAiring = program.isAiringAt(epgNowMillis)
                 val archive = if (isAiring) null else runCatching { buildLiveTvCatchupUrl(channel, program, epgNowMillis) }.getOrNull()
                 val isUpcoming = program.startMillis > epgNowMillis
@@ -1062,6 +1100,7 @@ fun LiveTvScreen(
         }
 
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
+            ?.takeUnless { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
                 channel = guideChannel,
@@ -1099,6 +1138,10 @@ fun LiveTvScreen(
                 },
                 onRenumberChannel = { number ->
                     LiveTvRepository.setChannelNumberOverride(guideChannel.id, number)
+                },
+                onCopyToGroup = {
+                    guideChannelId = null
+                    copyChannelId = guideChannel.id
                 },
                 onRenameGroup = { name ->
                     LiveTvRepository.setGroupNameOverride(
@@ -1161,6 +1204,7 @@ private fun LazyListScope.liveTvChannelGrid(
     favoriteChannelIds: Set<String>,
     onFavoriteClick: (LiveTvChannel) -> Unit,
     onPlayClick: (LiveTvChannel) -> Unit,
+    onGuideClick: (LiveTvChannel) -> Unit,
     epgPrograms: Map<String, List<LiveTvEpgProgram>>,
     nowMillis: Long,
 ) {
@@ -1185,6 +1229,7 @@ private fun LazyListScope.liveTvChannelGrid(
                         ?.let(::liveTvProgramDisplayTitle),
                     onFavoriteClick = { onFavoriteClick(channel) },
                     onPlayClick = { onPlayClick(channel) },
+                    onGuideClick = { onGuideClick(channel) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1195,6 +1240,7 @@ private fun LazyListScope.liveTvChannelGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvChannelGridCell(
     channel: LiveTvChannel,
@@ -1202,12 +1248,12 @@ private fun LiveTvChannelGridCell(
     currentProgramTitle: String?,
     onFavoriteClick: () -> Unit,
     onPlayClick: () -> Unit,
+    onGuideClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
-        modifier = modifier,
-        onClick = onPlayClick,
+        modifier = modifier.clip(tokens.shapes.compactCard).combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick),
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {

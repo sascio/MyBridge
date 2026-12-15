@@ -1025,6 +1025,20 @@ object LiveTvRepository {
         replaceCustomGroups(_uiState.value.customGroups.filterNot { it.id == id })
     }
 
+    fun moveCustomGroup(id: String, direction: Int) {
+        ensureLoaded()
+        val groups = _uiState.value.customGroups
+        val reordered = liveTvMoveGroupItem(groups, groups.indexOfFirst { it.id == id }, direction)
+        if (reordered !== groups) replaceCustomGroups(reordered)
+    }
+
+    fun addToCustomGroup(id: String, channelId: String): Boolean {
+        ensureLoaded()
+        val group = _uiState.value.customGroups.firstOrNull { it.id == id } ?: return false
+        if (channelId in group.channelIds) return false
+        return saveCustomGroup(id, group.name, group.channelIds + channelId) != null
+    }
+
     private fun replaceCustomGroups(groups: List<LiveTvCustomGroup>) {
         LiveTvStorage.saveCustomGroupsBlob(Json.encodeToString(groups))
         _uiState.value = _uiState.value.copy(customGroups = groups)

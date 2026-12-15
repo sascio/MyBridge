@@ -149,8 +149,21 @@ class LiveTvFixturePlaybackTest {
                     org.junit.Assert.assertEquals(listOf(state.channels.first { it.name == "Fixture Sport" }.id),
                         state.customGroups.first { it.name == "My sports" }.channelIds)
                 }
+                compose.onNodeWithText("Custom groups").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("Edit group").performClick()
+                compose.onNodeWithText("Fixture News").performClick()
+                compose.onNodeWithText("Channel order").performClick()
+                compose.onNodeWithContentDescription("Move Fixture News up").performClick()
+                compose.onNodeWithText("Save").performClick()
+                val expectedOrder = compose.runOnIdle {
+                    val byName = LiveTvRepository.uiState.value.channels.associateBy { it.name }
+                    listOf(byName.getValue("Fixture News").id, byName.getValue("Fixture Sport").id)
+                }
                 compose.runOnUiThread { LiveTvRepository.onProfileChanged() }
-                compose.runOnIdle { org.junit.Assert.assertTrue(LiveTvRepository.uiState.value.customGroups.any { it.name == "My sports" }) }
+                compose.runOnIdle {
+                    org.junit.Assert.assertEquals(expectedOrder,
+                        LiveTvRepository.uiState.value.customGroups.single { it.name == "My sports" }.channelIds)
+                }
             } finally {
                 compose.runOnUiThread {
                     LiveTvRepository.uiState.value.customGroups.filter { it.name == "My sports" }

@@ -79,6 +79,7 @@ import nuvio.composeapp.generated.resources.live_tv_epg_programme_details
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.live_tv_button_play
+import nuvio.composeapp.generated.resources.live_tv_custom_group_copy_channel
 import nuvio.composeapp.generated.resources.live_tv_channel_actions
 import nuvio.composeapp.generated.resources.live_tv_channel_number
 import nuvio.composeapp.generated.resources.live_tv_channel_number_hint
@@ -234,6 +235,7 @@ fun LiveTvEpgGuideSheet(
     onRenumberChannel: ((Int?) -> Unit)? = null,
     /** The viewer's own name for the channel's group. */
     onRenameGroup: ((String?) -> Unit)? = null,
+    onCopyToGroup: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -329,6 +331,7 @@ fun LiveTvEpgGuideSheet(
                     onRenameChannel = onRenameChannel,
                     onRenumberChannel = onRenumberChannel,
                     onRenameGroup = onRenameGroup,
+                    onCopyToGroup = onCopyToGroup,
                 )
             }
         }
@@ -580,6 +583,7 @@ private fun ChannelOverflowMenu(
     onRenameChannel: ((String?) -> Unit)? = null,
     onRenumberChannel: ((Int?) -> Unit)? = null,
     onRenameGroup: ((String?) -> Unit)? = null,
+    onCopyToGroup: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // Typed as the interface on purpose: `mutableStateOf(None)` infers the object's own
@@ -597,6 +601,12 @@ private fun ChannelOverflowMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            if (onCopyToGroup != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.live_tv_custom_group_copy_channel)) },
+                    onClick = { expanded = false; onCopyToGroup() },
+                )
+            }
             if (onRenameChannel != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.live_tv_rename_channel)) },

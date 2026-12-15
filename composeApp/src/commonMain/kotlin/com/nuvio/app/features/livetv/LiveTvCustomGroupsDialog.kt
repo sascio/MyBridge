@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,12 +9,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +43,7 @@ internal fun LiveTvCustomGroupsDialog(
     channels: List<LiveTvChannel>,
     onSave: (String?, String, List<String>) -> Unit,
     onRemove: (String) -> Unit,
+    onMove: (String, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<LiveTvCustomGroup?>(null) }
@@ -65,9 +71,10 @@ internal fun LiveTvCustomGroupsDialog(
             text = {
                 if (groups.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_empty))
                 else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                    items(groups, key = { it.id }) { group ->
+                    itemsIndexed(groups, key = { _, group -> group.id }) { index, group ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(group.name, Modifier.weight(1f))
+                            LiveTvGroupOrderButtons(group.name, index, groups.size) { onMove(group.id, it) }
                             IconButton(onClick = { editing = group }) {
                                 Icon(Icons.Rounded.Edit, stringResource(Res.string.live_tv_custom_group_edit))
                             }
@@ -96,7 +103,9 @@ private fun LiveTvCustomGroupEditor(
     onDismiss: () -> Unit,
 ) {
     var name by remember(initial.id) { mutableStateOf(initial.name) }
-    var selected by remember(initial.id) { mutableStateOf(initial.channelIds.toSet()) }
+    var selected by remember(initial.id) { mutableStateOf(initial.channelIds.distinct()) }
+    var ordering by remember(initial.id) { mutableStateOf(false) }
+    val channelsById = remember(channels) { channels.associateBy { it.id } }
     var search by remember(initial.id) { mutableStateOf("") }
     val filtered = remember(channels, search) {
         val query = search.trim()
@@ -108,20 +117,41 @@ private fun LiveTvCustomGroupEditor(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) }, singleLine = true)
-                Text(stringResource(Res.string.live_tv_custom_group_select_channels), style = MaterialTheme.typography.labelMedium)
-                OutlinedTextField(search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) }, singleLine = true)
-                if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
-                    items(filtered, key = { it.id }) { channel ->
-                        val checked = channel.id in selected
-                        Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
-                            selected = if (it) selected + channel.id else selected - channel.id
-                        }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Column {
-                                Text(channel.name)
-                                channel.group?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !ordering, onClick = { ordering = false }, label = { Text(stringResource(Res.string.live_tv_custom_group_select_channels)) })
+                    FilterChip(selected = ordering, onClick = { ordering = true }, label = { Text(stringResource(Res.string.live_tv_custom_group_order)) })
+                }
+                if (ordering) {
+                    if (selected.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_no_members))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
+                        itemsIndexed(selected, key = { _, id -> id }) { index, id ->
+                            val label = channelsById[id]?.name ?: stringResource(Res.string.live_tv_custom_group_unavailable_channel)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, Modifier.weight(1f))
+                                LiveTvGroupOrderButtons(label, index, selected.size) { direction ->
+                                    selected = liveTvMoveGroupItem(selected, index, direction)
+                                }
+                                IconButton(onClick = { selected = selected - id }) {
+                                    Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_custom_group_remove_channel, label))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) }, singleLine = true)
+                    if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
+                        items(filtered, key = { it.id }) { channel ->
+                            val checked = channel.id in selected
+                            Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
+                                selected = if (it) selected + channel.id else selected - channel.id
+                            }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Column {
+                                    Text(channel.name)
+                                    channel.group?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                }
                             }
                         }
                     }
@@ -129,9 +159,60 @@ private fun LiveTvCustomGroupEditor(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, selected.toList()) }, enabled = name.isNotBlank()) {
+            TextButton(onClick = { onSave(name, selected) }, enabled = name.isNotBlank()) {
                 Text(stringResource(Res.string.action_save))
             }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun LiveTvGroupOrderButtons(label: String, index: Int, count: Int, onMove: (Int) -> Unit) {
+    IconButton(onClick = { onMove(-1) }, enabled = index > 0) {
+        Icon(Icons.Rounded.ArrowUpward, stringResource(Res.string.live_tv_custom_group_move_up, label))
+    }
+    IconButton(onClick = { onMove(1) }, enabled = index + 1 < count) {
+        Icon(Icons.Rounded.ArrowDownward, stringResource(Res.string.live_tv_custom_group_move_down, label))
+    }
+}
+
+@Composable
+internal fun LiveTvCopyChannelDialog(
+    channel: LiveTvChannel,
+    groups: List<LiveTvCustomGroup>,
+    onCopy: (String) -> Unit,
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.live_tv_custom_group_copy_channel)) },
+        text = {
+            if (creating) {
+                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) }, singleLine = true)
+            } else {
+                Column {
+                    Text(channel.name, style = MaterialTheme.typography.labelLarge)
+                    if (groups.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_empty))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                        items(groups, key = { it.id }) { group ->
+                            val exists = channel.id in group.channelIds
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !exists) { onCopy(group.id) }.padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(group.name, Modifier.weight(1f))
+                                if (exists) Text(stringResource(Res.string.live_tv_custom_group_already_added), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (creating) TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text(stringResource(Res.string.action_save)) }
+            else TextButton(onClick = { creating = true }) { Text(stringResource(Res.string.live_tv_custom_group_new)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
