@@ -161,6 +161,33 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun extensionlessMislabelledHlsIsRecordedAsSegments() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(video, segment).use { server ->
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
+                        id = "mislabelled-hls", name = "Mislabelled fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/mislabelled",
+                    )).id
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val recording = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertTrue(recording.isPlayable)
+                org.junit.Assert.assertTrue("/segment0.ts" in server.requests)
+                org.junit.Assert.assertTrue(File(URI(checkNotNull(recording.fileId))).readText().startsWith("#EXTM3U"))
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun stoppingLiveHlsSealsAPlayablePlaylist() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
@@ -305,7 +332,7 @@ class LiveTvFixturePlaybackTest {
                     "#EXTINF:-1 group-title=\"News\",Fixture News\n/news.mp4\n" +
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()
                 "/news.mp4", "/sport.mp4" -> video
-                "/recording", "/recording.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
+                "/recording", "/recording.m3u8", "/mislabelled" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
                 "/live.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
@@ -320,7 +347,7 @@ class LiveTvFixturePlaybackTest {
                 else if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
             val output = client.getOutputStream()
             val range = if (rangeStart != null) "Content-Range: bytes $start-${body.lastIndex}/${body.size}\r\n" else ""
-            val contentType = if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"
+            val contentType = if (path == "/mislabelled") "text/plain" else if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"
             output.write(("HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size - start}\r\n" +
                 "Accept-Ranges: bytes\r\n${range}Connection: close\r\n\r\n").encodeToByteArray())
             if (!request.startsWith("HEAD ")) output.write(body, start, body.size - start)
