@@ -16,11 +16,10 @@ private const val LIVE_TV_PLAYLIST_GUNZIP_MAX_BYTES = 256 * 1024 * 1024
  */
 internal fun liveTvPlaylistRejection(body: String): String? {
     if (body.isBlank()) return null
-    if (body.contains("#EXTM3U", ignoreCase = true) || body.contains("#EXTINF", ignoreCase = true)) return null
-    val binary = body.take(1024).any { char -> char.code == 0 || char.code < 0x09 }
-    if (binary) return "a video or other file"
     val trimmed = body.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     if (trimmed.startsWith("<")) return "a web page"
+    val binary = body.take(1024).any { char -> char.code == 0 || char.code < 0x09 }
+    if (binary) return "a video or other file"
     return null
 }
 
@@ -134,4 +133,44 @@ private fun hasLiveTvPlaylistContent(body: String): Boolean = body.lineSequence(
         trimmed.startsWith("http://", ignoreCase = true) ||
         trimmed.startsWith("https://", ignoreCase = true) ||
         trimmed.startsWith("rtsp://", ignoreCase = true)
+}
+
+private val playlistLandingTags = Regex("""<(a|link)\b([^<>]{0,4096})>""", RegexOption.IGNORE_CASE)
+private val playlistLandingAttributes = Regex("""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+))""")
+private val playlistLandingIgnore = Regex("""<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val playlistLandingOrigin = Regex("""^(https?)://([^/?#\\]+)(?:[/?#]|$)""", RegexOption.IGNORE_CASE)
+
+/**
+ * A provider's landing page can advertise a playlist instead of redirecting to it. Follow an
+ * unambiguous same-origin M3U link, not JavaScript, login forms, arbitrary links or other hosts.
+ */
+internal fun findLiveTvPlaylistLandingLink(html: String, baseUrl: String): String? {
+    if (liveTvPlaylistRejection(html) != "a web page") return null
+    fun origin(url: String): String? {
+        val match = playlistLandingOrigin.find(url) ?: return null
+        val scheme = match.groupValues[1].lowercase()
+        val authority = match.groupValues[2].lowercase()
+        if ('@' in authority) return null
+        return "$scheme://${authority.removeSuffix(if (scheme == "https") ":443" else ":80")}"
+    }
+    val sameOrigin = origin(baseUrl) ?: return null
+    val named = linkedSetOf<String>()
+    val advertised = linkedSetOf<String>()
+    val document = playlistLandingIgnore.replace(html.take(128 * 1024), "")
+    for (tag in playlistLandingTags.findAll(document)) {
+        val attrs = playlistLandingAttributes.findAll(tag.groupValues[2]).associate { match ->
+            match.groupValues[1].lowercase() to match.groupValues.drop(2).firstOrNull { it.isNotEmpty() }.orEmpty()
+        }
+        val raw = attrs["href"]?.trim()?.takeIf { it.isNotEmpty() && it.none { c -> c.isWhitespace() || c == '\\' || (c.code < 32 || c.code == 127) } } ?: continue
+        val href = raw.replace(Regex("&(?:amp|#38|#x26);", RegexOption.IGNORE_CASE), "&")
+        val target = resolveLiveTvPlaylistReference(baseUrl, href).substringBefore('#')
+        if (origin(target) != sameOrigin || target == baseUrl.substringBefore('#')) continue
+        val mediaType = attrs["type"]?.substringBefore(';')?.trim()?.lowercase()
+        val isPlaylistType = mediaType in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl", "audio/x-mpegurl", "audio/mpegurl")
+        val path = target.substringBefore('?').lowercase()
+        if (isPlaylistType) advertised += target
+        else if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path.endsWith(".m3u.gz") || path.endsWith(".m3u8.gz")) named += target
+    }
+    return if (advertised.isNotEmpty()) advertised.singleOrNull() else named.singleOrNull()
 }

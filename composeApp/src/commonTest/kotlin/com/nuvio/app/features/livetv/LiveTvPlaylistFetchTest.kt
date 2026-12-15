@@ -75,6 +75,25 @@ class LiveTvPlaylistFetchTest {
     }
 
     @Test
+    fun resolvesAnAdvertisedPlaylistAgainstTheLandingPageWithoutGuessing() {
+        val page = """<html><!-- <a href="other.m3u"> -->
+            <script>const bait = '<link type="audio/x-mpegurl" href="ignored.m3u">';</script>
+            <a href="general.m3u">Archive</a>
+            <link rel="alternate" type="audio/x-mpegurl" href="../live?token=one%2Ftwo&amp;mode=m3u">#EXTM3U</html>"""
+        assertEquals("https://example.test/live?token=one%2Ftwo&mode=m3u",
+            findLiveTvPlaylistLandingLink(page, "https://example.test/catalog/index.html"))
+    }
+
+    @Test
+    fun ignoresAmbiguousCrossOriginOrDowngradedLandingLinks() {
+        val base = "https://example.test/"
+        assertNull(findLiveTvPlaylistLandingLink("<a href='a.m3u'>A</a><a href='b.m3u'>B</a>", base))
+        assertNull(findLiveTvPlaylistLandingLink("<a href='//other.test/a.m3u'>A</a>", base))
+        assertNull(findLiveTvPlaylistLandingLink("<a href='http://example.test/a.m3u'>A</a>", base))
+        assertNull(findLiveTvPlaylistLandingLink("<a href='javascript:load.m3u'>A</a>", base))
+    }
+
+    @Test
     fun hlsManifestIsDistinguishedFromChannelPlaylist() {
         assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nsegment.ts"))
         assertTrue(isLiveTvHlsManifest("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8"))

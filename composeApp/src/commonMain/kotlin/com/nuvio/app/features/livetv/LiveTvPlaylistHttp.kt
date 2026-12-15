@@ -31,4 +31,20 @@ internal expect suspend fun liveTvFetchPlaylist(
     lastModified: String? = null,
     referer: String? = null,
     extraHeaders: Map<String, String> = emptyMap(),
+    followLandingLink: Boolean = false,
 ): LiveTvPlaylistDownload
+
+/** At most one advertised link, in the same cookie session as the landing response. */
+internal suspend fun loadLiveTvPlaylistDocument(
+    url: String,
+    followLandingLink: Boolean,
+    fetch: suspend (String, String?) -> LiveTvPlaylistDownload,
+): LiveTvPlaylistDownload {
+    val initial = fetch(url, null)
+    if (!followLandingLink || initial.notModified) return initial
+    val target = findLiveTvPlaylistLandingLink(initial.body, initial.finalUrl) ?: return initial
+    val scheme = initial.finalUrl.substringBefore("://")
+    val authority = initial.finalUrl.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+    // The origin is sufficient for landing-page providers, without forwarding path/query tokens.
+    return fetch(target, "$scheme://$authority/")
+}

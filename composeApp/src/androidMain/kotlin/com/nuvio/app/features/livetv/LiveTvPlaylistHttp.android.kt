@@ -71,63 +71,53 @@ internal object LiveTvPlaylistHttp {
         lastModified: String? = null,
         referer: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
-    ): LiveTvPlaylistDownload {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", userAgent?.takeIf { it.isNotBlank() } ?: LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT)
-            .header("Accept", "*/*")
-            .apply {
-                etag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
-                lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
-                referer?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
-                extraHeaders.forEach { (key, value) ->
-                    if (key.isNotBlank() && value.isNotBlank()) header(key, value)
-                }
-            }
-            .build()
-
-        return withContext(Dispatchers.IO) {
-            // A per-download jar allows a panel to set a session cookie on a redirect
-            // without carrying provider cookies into a different playlist or profile.
-            val requestClient = client.newBuilder().cookieJar(PlaylistRedirectCookieJar()).build()
+        followLandingLink: Boolean = false,
+        httpClient: OkHttpClient = client,
+    ): LiveTvPlaylistDownload = withContext(Dispatchers.IO) {
+        val requestClient = httpClient.newBuilder().cookieJar(PlaylistRedirectCookieJar()).build()
+        loadLiveTvPlaylistDocument(url, followLandingLink) { target, landingReferer ->
+            val request = Request.Builder().url(target)
+                .header("User-Agent", userAgent?.takeIf { it.isNotBlank() } ?: LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT)
+                .header("Accept", "*/*")
+                .apply {
+                    if (landingReferer == null) {
+                        etag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
+                        lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
+                    }
+                    (landingReferer ?: referer)?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
+                    extraHeaders.forEach { (key, value) ->
+                        if (key.isNotBlank() && value.isNotBlank()) header(key, value)
+                    }
+                }.build()
             requestClient.newCall(request).execute().use { response ->
                 val status = response.code
                 if (status == 304) {
-                    return@withContext LiveTvPlaylistDownload(
-                        body = "",
+                    LiveTvPlaylistDownload("", status, response.request.url.toString(), etag, lastModified, notModified = true)
+                } else {
+                    if (!response.isSuccessful) throw LiveTvPlaylistHttpException(status)
+                    val stream = response.body?.byteStream() ?: throw IOException("Empty response while downloading playlist")
+                    // Never truncate a legitimate catalogue partway through an entry.
+                    val bytes = ByteArrayOutputStream(1 shl 16).use { buffer ->
+                        val chunk = ByteArray(1 shl 16)
+                        while (true) {
+                            val read = stream.read(chunk)
+                            if (read <= 0) break
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    }
+                    LiveTvPlaylistDownload(
+                        body = decodeLiveTvPlaylistBytes(bytes, response.headers["Content-Type"]),
                         status = status,
                         finalUrl = response.request.url.toString(),
-                        etag = etag,
-                        lastModified = lastModified,
-                        notModified = true,
+                        etag = response.header("ETag"),
+                        lastModified = response.header("Last-Modified"),
                     )
                 }
-                if (!response.isSuccessful) {
-                    throw LiveTvPlaylistHttpException(status)
-                }
-                val stream = response.body?.byteStream()
-                    ?: throw IOException("Empty response while downloading playlist")
-                // Read the whole stream: no cap, no truncation marker. A playlist that stops
-                // halfway is missing channels the viewer can see in other players.
-                val bytes = ByteArrayOutputStream(1 shl 16).use { buffer ->
-                    val chunk = ByteArray(1 shl 16)
-                    while (true) {
-                        val read = stream.read(chunk)
-                        if (read <= 0) break
-                        buffer.write(chunk, 0, read)
-                    }
-                    buffer.toByteArray()
-                }
-                LiveTvPlaylistDownload(
-                    body = decodeLiveTvPlaylistBytes(bytes, response.headers["Content-Type"]),
-                    status = status,
-                    finalUrl = response.request.url.toString(),
-                    etag = response.header("ETag"),
-                    lastModified = response.header("Last-Modified"),
-                )
             }
         }
     }
+
 }
 
 /** Session cookies are isolated to one download and matched by domain/path by OkHttp. */
@@ -157,6 +147,7 @@ internal actual suspend fun liveTvFetchPlaylist(
     lastModified: String?,
     referer: String?,
     extraHeaders: Map<String, String>,
+    followLandingLink: Boolean,
 ): LiveTvPlaylistDownload = LiveTvPlaylistHttp.fetch(
     url = url,
     userAgent = userAgent,
@@ -164,4 +155,5 @@ internal actual suspend fun liveTvFetchPlaylist(
     lastModified = lastModified,
     referer = referer,
     extraHeaders = extraHeaders,
+    followLandingLink = followLandingLink,
 )

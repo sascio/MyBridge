@@ -59,7 +59,7 @@ class LiveTvFixturePlaybackTest {
             var selected by mutableStateOf<LiveTvChannel?>(null)
             var snapshot = PlayerPlaybackSnapshot()
             var playbackError: String? = null
-            val playlistUrl = "http://127.0.0.1:${server.port}/list.m3u?fixture=1"
+            val playlistUrl = "http://127.0.0.1:${server.port}/?fixture=1"
             try {
                 compose.runOnUiThread {
                     LiveTvRepository.addPlaylistUrl(name = "Fixture", url = playlistUrl)
@@ -86,6 +86,8 @@ class LiveTvFixturePlaybackTest {
                 compose.waitUntil(60_000) {
                     LiveTvRepository.uiState.value.channels.count { it.playlistName == "Fixture" } == 2
                 }
+                org.junit.Assert.assertTrue("/entry/catalog" in server.requests)
+                org.junit.Assert.assertEquals("fixture_session=one", server.requestHeaders["/entry/list.m3u"]?.get("cookie"))
                 compose.onNodeWithText("Fixture News").assertIsDisplayed()
                 compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
                 screenshot("channels.png")
@@ -541,7 +543,19 @@ class LiveTvFixturePlaybackTest {
             requests.add(path)
             methods.add("${request.substringBefore(' ')} $path")
             requestHeaders[path] = headers.toMap()
+            if (path == "/") {
+                client.getOutputStream().apply {
+                    write("HTTP/1.1 302 Found\r\nLocation: /entry/catalog\r\nSet-Cookie: fixture_session=one; Path=/entry\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
+                    flush()
+                }
+                return@use
+            }
             val body = when (path) {
+                "/entry/catalog" -> "<html><a href='list.m3u'>Open playlist</a></html>".encodeToByteArray()
+                "/entry/list.m3u" -> if (headers["cookie"] == "fixture_session=one") {
+                    ("#EXTM3U\n#EXTINF:-1 group-title=\"News\",Fixture News\n../news.mp4\n" +
+                        "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n../sport.mp4\n").encodeToByteArray()
+                } else ByteArray(0)
                 "/list.m3u" -> ("#EXTM3U\n" +
                     "#EXTINF:-1 group-title=\"News\",Fixture News\n/news.mp4\n" +
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()

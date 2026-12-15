@@ -5,6 +5,7 @@ import com.nuvio.app.features.livetv.m3u.M3uParser
 import okio.Buffer
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -26,6 +27,30 @@ class LiveTvPlaylistHttpAndroidTest {
             server.enqueue(MockResponse().setBody("#EXTM3U\n"))
             server.start()
             assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.url("/list").toString()) }
+        }
+    }
+
+    @Test
+    fun trustedHttpsLandingCanAdvertiseAnExtensionlessCatalogueUsingSessionCookie() = runBlocking {
+        val identity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val serverCertificates = HandshakeCertificates.Builder().heldCertificate(identity).build()
+        val trusted = HandshakeCertificates.Builder().addTrustedCertificate(identity.certificate).build()
+        val client = OkHttpClient.Builder().sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager).build()
+        MockWebServer().use { server ->
+            server.useHttps(serverCertificates.sslSocketFactory(), false)
+            server.enqueue(MockResponse().setHeader("Set-Cookie", "session=fixture; Secure; Path=/")
+                .setBody("<html><link rel='alternate' type='application/vnd.apple.mpegurl' href='/feed?part=one&amp;kind=m3u'></html>"))
+            server.enqueue(MockResponse().setBody("#EXTM3U\n#EXTINF:-1,Fixture News\n/v/live.m3u8"))
+            server.start()
+            val result = LiveTvPlaylistHttp.fetch(server.url("/").toString(), followLandingLink = true, httpClient = client)
+            assertEquals("/", server.takeRequest().path)
+            val feed = server.takeRequest()
+            assertEquals("/feed?part=one&kind=m3u", feed.path)
+            assertEquals("session=fixture", feed.getHeader("Cookie"))
+            assertEquals(server.url("/").toString(), feed.getHeader("Referer"))
+            val channel = M3uParser.parse(result.body, baseUrl = result.finalUrl).channels.single()
+            assertEquals("Fixture News", channel.name)
+            assertEquals(server.url("/v/live.m3u8").toString(), channel.streamUrl)
         }
     }
 

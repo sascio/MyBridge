@@ -51,40 +51,38 @@ internal actual suspend fun liveTvFetchPlaylist(
     lastModified: String?,
     referer: String?,
     extraHeaders: Map<String, String>,
+    followLandingLink: Boolean,
 ): LiveTvPlaylistDownload {
     val client = playlistHttpClient()
     try {
-        val response = client.get(url) {
-            header(HttpHeaders.UserAgent, userAgent?.takeIf { it.isNotBlank() } ?: LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT)
-            header(HttpHeaders.Accept, "*/*")
-            etag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
-            lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
-            referer?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
-            extraHeaders.forEach { (key, value) ->
-                if (key.isNotBlank() && value.isNotBlank()) header(key, value)
+        return loadLiveTvPlaylistDocument(url, followLandingLink) { target, landingReferer ->
+            val response = client.get(target) {
+                header(HttpHeaders.UserAgent, userAgent?.takeIf { it.isNotBlank() } ?: LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT)
+                header(HttpHeaders.Accept, "*/*")
+                if (landingReferer == null) {
+                    etag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
+                    lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
+                }
+                (landingReferer ?: referer)?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
+                extraHeaders.forEach { (key, value) ->
+                    if (key.isNotBlank() && value.isNotBlank()) header(key, value)
+                }
+            }
+            val status = response.status.value
+            val finalUrl = response.call.request.url.toString()
+            if (status == 304) {
+                LiveTvPlaylistDownload("", status, finalUrl, etag, lastModified, notModified = true)
+            } else {
+                if (status !in 200..299) throw LiveTvPlaylistHttpException(status)
+                LiveTvPlaylistDownload(
+                    body = decodeLiveTvPlaylistBytes(response.body<ByteArray>(), response.headers["Content-Type"]),
+                    status = status,
+                    finalUrl = finalUrl,
+                    etag = response.headers["ETag"],
+                    lastModified = response.headers["Last-Modified"],
+                )
             }
         }
-        val bytes = response.body<ByteArray>()
-        if (response.status.value == 304) {
-            return LiveTvPlaylistDownload(
-                body = "",
-                status = 304,
-                finalUrl = response.call.request.url.toString(),
-                etag = etag,
-                lastModified = lastModified,
-                notModified = true,
-            )
-        }
-        if (response.status.value !in 200..299) {
-            throw LiveTvPlaylistHttpException(response.status.value)
-        }
-        return LiveTvPlaylistDownload(
-            body = decodeLiveTvPlaylistBytes(bytes, response.headers["Content-Type"]),
-            status = response.status.value,
-            finalUrl = response.call.request.url.toString(),
-            etag = response.headers["ETag"],
-            lastModified = response.headers["Last-Modified"],
-        )
     } finally {
         client.close()
     }

@@ -555,14 +555,15 @@ object LiveTvRepository {
                         val resolved = _uiState.value.playlists
                             .firstOrNull { it.id == playlist.id } ?: playlist
                         withContext(Dispatchers.Default) {
-                            val parsed = if (finalUrl != null && isLiveTvHlsManifest(payload)) {
+                            val isDirectHls = finalUrl != null && isLiveTvHlsManifest(payload)
+                            val parsed = if (isDirectHls && finalUrl != null) {
                                 // HLS #EXTINF lines describe segments, not TV channels. Give
                                 // the player the manifest itself so it can select and refresh them.
                                 ParsedM3uPlaylist(emptyList(), listOf(ParsedM3uChannel(name = resolved.name, streamUrl = finalUrl)))
                             } else {
                                 M3uParser.parse(payload, baseUrl = finalUrl)
                             }
-                            parsed.epgUrls to parsed.toChannels(resolved)
+                            parsed.epgUrls to parsed.toChannels(resolved, forceHls = isDirectHls)
                         }
                     }
                 }
@@ -1274,21 +1275,22 @@ object LiveTvRepository {
             firstAgent = firstAgent,
             fallbackAgent = LIVE_TV_PLAYER_USER_AGENT.takeIf { playlist.userAgent.isBlank() },
         ) { agent ->
-            val download = liveTvFetchPlaylist(url = playlist.source, userAgent = agent)
+            val download = liveTvFetchPlaylist(url = playlist.source, userAgent = agent, followLandingLink = true)
             finalUrl = download.finalUrl
             download.body
         }
         currentCoroutineContext().ensureActive()
-        if (result.usedFallback) rememberPlaylistFallbackAgent(playlist.id, LIVE_TV_PLAYER_USER_AGENT)
+        if (result.usedFallback) rememberPlaylistFallbackAgent(playlist, LIVE_TV_PLAYER_USER_AGENT)
         return result.body to finalUrl
     }
 
     /** Stores the agent a playlist's provider turned out to accept. */
-    private fun rememberPlaylistFallbackAgent(playlistId: String, agent: String) {
+    private fun rememberPlaylistFallbackAgent(source: LiveTvPlaylist, agent: String) {
         val current = _uiState.value.playlists
-        if (current.none { it.id == playlistId && it.userAgent != agent }) return
+        fun stillMatches(playlist: LiveTvPlaylist) = playlist.id == source.id && playlist.source == source.source && playlist.userAgent.isBlank()
+        if (current.none(::stillMatches)) return
         val updated = current.map { playlist ->
-            if (playlist.id == playlistId) playlist.copy(userAgent = agent) else playlist
+            if (stillMatches(playlist)) playlist.copy(userAgent = agent) else playlist
         }
         persistPlaylists(updated)
         _uiState.value = _uiState.value.copy(playlists = updated)
@@ -1338,7 +1340,7 @@ internal fun parseM3uPlaylist(
     playlist: LiveTvPlaylist? = null,
 ): List<LiveTvChannel> = M3uParser.parse(payload).toChannels(playlist)
 
-private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?): List<LiveTvChannel> {
+private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?, forceHls: Boolean = false): List<LiveTvChannel> {
     val seen = HashSet<ParsedM3uChannel>(channels.size)
     val mapped = ArrayList<LiveTvChannel>(channels.size)
     channels.forEach { entry ->
@@ -1364,7 +1366,7 @@ private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?): List<LiveTv
             } else {
                 defaultLiveTvStreamHeaders(entry.streamUrl) + entry.headers
             },
-            streamType = entry.drm?.manifestType,
+            streamType = if (forceHls) "hls" else entry.drm?.manifestType,
             epgId = entry.epgId,
             channelNumber = entry.channelNumber,
             catchup = entry.catchup,
