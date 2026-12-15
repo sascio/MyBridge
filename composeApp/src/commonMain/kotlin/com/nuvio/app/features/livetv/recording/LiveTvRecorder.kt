@@ -472,7 +472,9 @@ object LiveTvRecorder {
             try {
                 val capturedBytes = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers) { bytes ->
                     callbackScope.launch {
-                        if (handles[key]?.token == token) update(profileId, recording.id) { it.copy(sizeBytes = bytes) }
+                        if (handles[key]?.token == token) update(profileId, recording.id) {
+                            it.copy(sizeBytes = bytes, fileId = LiveTvHlsStorage.playlistUri(bundle) ?: it.fileId)
+                        }
                     }
                 }.capture()
                 if (handles[key]?.token == token) {

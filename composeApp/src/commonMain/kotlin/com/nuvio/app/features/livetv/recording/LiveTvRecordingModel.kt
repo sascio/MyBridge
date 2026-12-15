@@ -78,7 +78,8 @@ data class LiveTvRecording(
     /** Whether the user can play what was captured. */
     val isPlayable: Boolean
         get() = fileId != null && sizeBytes > 0L &&
-            (status == LiveTvRecordingStatus.DONE || status == LiveTvRecordingStatus.PARTIAL)
+            (status == LiveTvRecordingStatus.DONE || status == LiveTvRecordingStatus.PARTIAL ||
+                (status == LiveTvRecordingStatus.RECORDING && captureFileName?.startsWith("hls-") == true))
 
     val isInProgress: Boolean
         get() = status == LiveTvRecordingStatus.RECORDING || status == LiveTvRecordingStatus.SCHEDULED

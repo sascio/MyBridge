@@ -202,6 +202,7 @@ internal class LiveTvHlsCapture(
                     if (!masterWritten && master != null && videoTrack.hasSegments && audioTrack?.hasSegments == true) {
                         check(LiveTvHlsStorage.write(bundle, "index.m3u8", master.encodeToByteArray()))
                         masterWritten = true
+                        progress(totalBytes)
                     }
                     failures = 0
                     if (media.ended) break

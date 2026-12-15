@@ -160,7 +160,8 @@ private fun LiveTvRecordingRow(
                         contentDescription = stringResource(Res.string.live_tv_recording_stop),
                     )
                 }
-            } else if (recording.isPlayable) {
+            }
+            if (recording.isPlayable) {
                 IconButton(onClick = onOpen) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,

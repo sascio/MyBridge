@@ -2044,7 +2044,8 @@ internal fun MainAppContent(
                                         streamSubtitle = recording.channelName,
                                         providerName = "Live TV",
                                         providerAddonId = "live-tv",
-                                        contentType = "live",
+                                        // A saved recording is seekable media, not the current live channel.
+                                        contentType = "recording",
                                         videoId = recording.id,
                                         parentMetaId = recording.channelId,
                                         parentMetaType = "live",

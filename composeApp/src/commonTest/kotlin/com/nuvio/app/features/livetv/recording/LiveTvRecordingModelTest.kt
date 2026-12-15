@@ -179,6 +179,16 @@ class LiveTvRecordingModelTest {
     }
 
     @Test
+    fun hlsRecordingCanBeWatchedOnceItsPlaylistAndSegmentsAreReady() {
+        val running = startManualLiveTvRecording(channel, now).copy(
+            captureFileName = "hls-1-fixture", fileId = "file:///index.m3u8", sizeBytes = 50_000,
+        )
+        assertTrue(running.isPlayable)
+        assertFalse(running.copy(fileId = null).isPlayable)
+        assertFalse(running.copy(captureFileName = "ordinary.mp4").isPlayable)
+    }
+
+    @Test
     fun aLongForgottenScheduleIsDroppedButARecentOneIsKept() {
         val planned = planLiveTvRecording(channel, program(), now)
         val day = 24 * 60 * 60_000L
