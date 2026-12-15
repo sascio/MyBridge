@@ -136,6 +136,7 @@ object LiveTvRecorder {
     private val handles = mutableMapOf<CaptureKey, Capture>()
     private val preparations = mutableMapOf<CaptureKey, Job>()
     private val hlsJobs = mutableMapOf<CaptureKey, Job>()
+    private val settling = mutableSetOf<CaptureKey>()
     private var sequence = 0L
     private var activeProfile: Int? = null
 
@@ -213,19 +214,35 @@ object LiveTvRecorder {
     }
 
     private fun stop(profileId: Int, recordingId: String, now: Long) {
+        settleCapture(profileId, recordingId, now, problem = null, cancelWakeup = true)
+    }
+
+    /** Wait until HLS has sealed its playlist before exposing a final result. */
+    private fun settleCapture(profileId: Int, recordingId: String, now: Long, problem: String?, cancelWakeup: Boolean) {
         val recording = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return
         if (!recording.isInProgress) return
-        // Remove the generation before cancellation: callbacks already queued for this
-        // transfer must not change a completed capture or a newly-started one.
         val key = CaptureKey(profileId, recordingId)
-        LiveTvRecordingWakeups.cancel(profileId, recordingId)
+        if (!settling.add(key)) return
+        if (cancelWakeup) LiveTvRecordingWakeups.cancel(profileId, recordingId)
         preparations.remove(key)?.cancel()
         handles.remove(key)?.handle?.cancel()
-        update(profileId, recordingId) { current ->
-            val partial = current.captureFileName?.let(::resolveCaptureUri)
-            val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
-                ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
-            finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, bytes)
+        val job = hlsJobs[key]
+        val expectedBundle = recording.captureFileName
+        fun finish() {
+            update(profileId, recordingId) { current ->
+                if (!current.isInProgress || current.captureFileName != expectedBundle) return@update current
+                val partial = current.captureFileName?.let(::resolveCaptureUri)
+                val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
+                    ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
+                finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, bytes, problem)
+            }
+        }
+        if (job != null && expectedBundle?.startsWith("hls-") == true) {
+            callbackScope.launch {
+                try { job.join(); finish() } finally { settling.remove(key) }
+            }
+        } else {
+            try { finish() } finally { settling.remove(key) }
         }
     }
 
@@ -324,15 +341,7 @@ object LiveTvRecorder {
         loadProfile(profileId)
         val current = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return
         if (current.status != LiveTvRecordingStatus.RECORDING) return
-        val key = CaptureKey(profileId, recordingId)
-        preparations.remove(key)?.cancel()
-        handles.remove(key)?.handle?.cancel()
-        val partial = current.captureFileName?.let(::resolveCaptureUri)
-        val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
-            ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
-        update(profileId, recordingId) {
-            finishLiveTvRecording(it.copy(fileId = partial ?: it.fileId), nowMillis, bytes, "Recording was interrupted")
-        }
+        settleCapture(profileId, recordingId, nowMillis, "Recording was interrupted", cancelWakeup = false)
     }
 
     private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
