@@ -2300,6 +2300,8 @@ internal fun MainAppContent(
                 // Keep reminder state and a pending PIN scoped to the active profile.
                 androidx.compose.runtime.key(activePlaybackProfileId) {
                     var reminderChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+                    var pendingProgrammeReminder by remember { mutableStateOf<com.nuvio.app.features.livetv.LiveTvReminder?>(null) }
+                    var completedProgrammeReminder by remember { mutableStateOf<com.nuvio.app.features.livetv.LiveTvReminder?>(null) }
                     val reminderParental by com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
                         .parentalSettings.collectAsStateWithLifecycle()
                     val reminderUnlocked by com.nuvio.app.features.livetv.LiveTvParentalGate
@@ -2311,14 +2313,16 @@ internal fun MainAppContent(
                             false
                         } else {
                             if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
+                                pendingProgrammeReminder = reminder
                                 reminderChannel = channel
+                                false
                             } else {
                                 LiveTvRepository.markChannelWatched(channel)
                                 onLiveTvChannelClick(channel)
+                                true
                             }
-                            true
                         }
-                    })
+                    }, completedReminder = completedProgrammeReminder)
                     com.nuvio.app.features.livetv.sports.LiveTvSportsReminderHost(
                         onWatch = { channel ->
                             if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
@@ -2339,10 +2343,15 @@ internal fun MainAppContent(
                             settings = reminderParental,
                             onUnlocked = {
                                 reminderChannel = null
+                                completedProgrammeReminder = pendingProgrammeReminder
+                                pendingProgrammeReminder = null
                                 LiveTvRepository.markChannelWatched(channel)
                                 onLiveTvChannelClick(channel)
                             },
-                            onDismiss = { reminderChannel = null },
+                            onDismiss = {
+                                reminderChannel = null
+                                pendingProgrammeReminder = null
+                            },
                         )
                     }
                 }

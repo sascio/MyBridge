@@ -45,6 +45,7 @@ import kotlin.time.ExperimentalTime
 @Composable
 internal fun LiveTvReminderHost(
     onWatch: (LiveTvReminder) -> Boolean,
+    completedReminder: LiveTvReminder? = null,
 ) {
     var due by remember { mutableStateOf<LiveTvDueReminder?>(null) }
 
@@ -67,6 +68,12 @@ internal fun LiveTvReminderHost(
         }
     }
 
+    LaunchedEffect(completedReminder) {
+        if (completedReminder != null && due?.reminder == completedReminder) {
+            LiveTvParentalAndRemindersRepository.removeReminder(completedReminder)
+            due = null
+        }
+    }
     val current = due ?: return
     // Goes away by itself, so it cannot block the UI forever if ignored.
     LaunchedEffect(current.reminder.key) {
