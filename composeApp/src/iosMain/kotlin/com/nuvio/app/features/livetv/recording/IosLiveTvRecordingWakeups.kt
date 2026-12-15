@@ -16,6 +16,8 @@ import platform.BackgroundTasks.BGProcessingTaskRequest
 import platform.BackgroundTasks.BGTask
 import platform.BackgroundTasks.BGTaskScheduler
 import platform.Foundation.NSDate
+import platform.Foundation.NSBundle
+import platform.Foundation.NSLog
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.UIKit.UIApplication
@@ -25,7 +27,7 @@ import platform.UIKit.UIBackgroundTaskInvalid
 /** Installs iOS background processing at application launch, before the OS delivers tasks. */
 @OptIn(ExperimentalForeignApi::class)
 object IosLiveTvRecordingWakeups {
-    private const val identifier = "com.streambridge.app.live-recordings"
+    private val identifier: String get() = (NSBundle.mainBundle.bundleIdentifier ?: "com.streambridge.app") + ".live-recordings"
     private const val storageKey = "live_recording_wakeups"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val json = Json { ignoreUnknownKeys = true }
@@ -99,7 +101,9 @@ object IosLiveTvRecordingWakeups {
             requiresExternalPower = false
             earliestBeginDate = NSDate.dateWithTimeIntervalSinceNow(((next - now()).coerceAtLeast(0L)).toDouble() / 1_000.0)
         }
-        BGTaskScheduler.sharedScheduler.submitTaskRequest(request, null)
+        if (!BGTaskScheduler.sharedScheduler.submitTaskRequest(request, null)) {
+            NSLog("Live TV: iOS did not accept the background recording request")
+        }
     }
 
     private fun handle(task: BGTask) {
