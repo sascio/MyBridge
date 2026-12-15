@@ -147,6 +147,27 @@ class LiveTvChannelVisibilityTest {
     }
 
     @Test
+    fun parentalHiddenBareGroupIsWithheldAcrossPlaylists() {
+        val result = liveTvChannelVisibility(
+            listOf(channel("a", "News", "p1"), channel("b", "News", "p2"), channel("c", "Sports", "p1")),
+            LiveTvVisibilityRules(parentalHiddenGroups = setOf("News")),
+        )
+        assertEquals(listOf("c"), ids(result))
+        assertEquals(setOf("p1::News", "p2::News"), result.lockedIds)
+        assertEquals(3, result.shown.size)
+    }
+
+    @Test
+    fun parentalHiddenScopedGroupDoesNotAffectAnotherPlaylist() {
+        val result = liveTvChannelVisibility(
+            listOf(channel("a", "News", "p1"), channel("b", "News", "p2")),
+            LiveTvVisibilityRules(parentalHiddenGroups = setOf("p1::News")),
+        )
+        assertEquals(listOf("b"), ids(result))
+        assertEquals(setOf("p1::News"), result.lockedIds)
+    }
+
+    @Test
     fun notHiddenKeepsTagFilteredGroupsOutOfThePickerButKeepsHiddenGroups() {
         // A group hidden *as a group* can still supply custom groups, so it stays in
         // `notHidden` while leaving `shown`. A tag-filtered group is gone from both.

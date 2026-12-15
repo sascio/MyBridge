@@ -81,11 +81,15 @@ internal fun liveTvChannelVisibility(
 
     val lockedIds = HashSet<String>()
     shown.map { LiveTvGroupTags.groupIdOf(it) }.distinct().forEach { groupId ->
-        if (groupId in rules.lockedGroups || groupId.substringAfter("::") in rules.lockedGroups) {
+        val bareName = groupId.substringAfter("::")
+        if (groupId in rules.lockedGroups || bareName in rules.lockedGroups ||
+            groupId in rules.parentalHiddenGroups || bareName in rules.parentalHiddenGroups
+        ) {
+            // Always store the scoped id: visible is filtered by that id below. Adding a
+            // bare parental group name directly would leave scoped channels visible.
             lockedIds += groupId
         }
     }
-    rules.parentalHiddenGroups.forEach { lockedIds += it }
 
     return LiveTvChannelVisibility(
         notHidden = notHidden,
