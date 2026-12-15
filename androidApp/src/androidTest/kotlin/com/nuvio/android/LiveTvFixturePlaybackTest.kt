@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -195,7 +196,9 @@ class LiveTvFixturePlaybackTest {
                 compose.onNodeWithText("Fixture Sport").assertDoesNotExist()
                 compose.onNodeWithText("Custom groups").performScrollTo().performClick()
                 compose.onNodeWithText("New group").performClick()
-                compose.onNode(hasSetTextAction() and hasText("Group name")).performTextInput("My sports")
+                val nameField = compose.onNode(hasSetTextAction() and hasText("Group name"))
+                nameField.performTextInput("My sports")
+                nameField.performImeAction()
                 compose.onNodeWithText("Fixture Sport").performClick()
                 compose.onNodeWithText("Save").performClick()
                 compose.onNodeWithText("Fixture Sport").assertIsDisplayed()

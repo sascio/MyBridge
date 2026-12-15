@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -32,7 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -102,6 +106,8 @@ private fun LiveTvCustomGroupEditor(
     onSave: (String, List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
+    val done = KeyboardActions(onDone = { focusManager.clearFocus() })
     var name by remember(initial.id) { mutableStateOf(initial.name) }
     var selected by remember(initial.id) { mutableStateOf(initial.channelIds.distinct()) }
     var ordering by remember(initial.id) { mutableStateOf(false) }
@@ -116,10 +122,13 @@ private fun LiveTvCustomGroupEditor(
         title = { Text(stringResource(if (initial.id.isBlank()) Res.string.live_tv_custom_group_new else Res.string.live_tv_custom_group_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) },
+                    singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = !ordering, onClick = { ordering = false }, label = { Text(stringResource(Res.string.live_tv_custom_group_select_channels)) })
-                    FilterChip(selected = ordering, onClick = { ordering = true }, label = { Text(stringResource(Res.string.live_tv_custom_group_order)) })
+                    FilterChip(selected = ordering, onClick = { focusManager.clearFocus(); ordering = true }, label = { Text(stringResource(Res.string.live_tv_custom_group_order)) })
                 }
                 if (ordering) {
                     if (selected.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_no_members))
@@ -138,7 +147,10 @@ private fun LiveTvCustomGroupEditor(
                         }
                     }
                 } else {
-                    OutlinedTextField(search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) }, singleLine = true)
+                    OutlinedTextField(
+                        search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) },
+                        singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
+                    )
                     if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
                         items(filtered, key = { it.id }) { channel ->
