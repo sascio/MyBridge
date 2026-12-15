@@ -354,15 +354,6 @@ fun LiveTvScreen(
         { channel -> gatedChannel(channel, add) }
     }
 
-    // Reminders due while watching live TV are offered here; Watch tunes the channel.
-    LiveTvReminderHost(
-        onWatch = { reminder ->
-            uiState.channels.firstOrNull { it.id == reminder.channelId }?.let { channel ->
-                playChannel(channel)
-            }
-        },
-    )
-
     pendingLockedChannel?.let { locked ->
         LiveTvPinDialog(
             groupName = pendingLockedGroup,

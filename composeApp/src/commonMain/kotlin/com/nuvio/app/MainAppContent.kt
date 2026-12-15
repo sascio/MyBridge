@@ -2260,6 +2260,44 @@ internal fun MainAppContent(
             }
             }
 
+            if (ownsAppRuntime) {
+                // Keep reminder state and a pending PIN scoped to the active profile.
+                androidx.compose.runtime.key(activePlaybackProfileId) {
+                    var reminderChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+                    val reminderParental by com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+                        .parentalSettings.collectAsStateWithLifecycle()
+                    val reminderUnlocked by com.nuvio.app.features.livetv.LiveTvParentalGate
+                        .unlockedGroups.collectAsStateWithLifecycle()
+                    com.nuvio.app.features.livetv.LiveTvReminderHost(onWatch = { reminder ->
+                        val channel = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == reminder.channelId }
+                        if (channel == null) {
+                            LiveTvRepository.ensureChannelsLoaded()
+                            false
+                        } else {
+                            if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
+                                reminderChannel = channel
+                            } else {
+                                LiveTvRepository.markChannelWatched(channel)
+                                onLiveTvChannelClick(channel)
+                            }
+                            true
+                        }
+                    })
+                    reminderChannel?.let { channel ->
+                        com.nuvio.app.features.livetv.LiveTvPinDialog(
+                            groupName = channel.group.orEmpty(),
+                            settings = reminderParental,
+                            onUnlocked = {
+                                reminderChannel = null
+                                LiveTvRepository.markChannelWatched(channel)
+                                onLiveTvChannelClick(channel)
+                            },
+                            onDismiss = { reminderChannel = null },
+                        )
+                    }
+                }
+            }
+
             MiniPlayerHost(
                 hostedRoute = hostedPlayerRoute,
                 topPlayerRoute = topPlayerRoute,

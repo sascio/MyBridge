@@ -58,9 +58,11 @@ object LiveTvParentalAndRemindersRepository {
     /** Reload profile-scoped settings and discard session unlocks before showing another profile. */
     fun onProfileChanged() {
         LiveTvParentalGate.lockAll()
+        LiveTvReminderTracker.reset()
         com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository.clear()
+        val wasLoaded = hasLoaded
         hasLoaded = false
-        ensureLoaded()
+        if (wasLoaded) ensureLoaded()
     }
 
     // --- parental -----------------------------------------------------------------

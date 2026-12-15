@@ -36,16 +36,15 @@ import kotlin.time.ExperimentalTime
 /**
  * Offers a reminder when its programme is about to start.
  *
- * Lives next to the Live TV screen rather than at app level so it costs nothing
- * when the user is not watching live TV, and it only ever surfaces a programme
- * the user explicitly asked to be reminded about. The reference does this with a
+ * Lives next to app navigation so reminders appear while browsing or playing,
+ * and only surfaces programmes the user explicitly asked to be reminded about. The reference does this with a
  * ten-second poll and a two-minute auto-dismiss; the same shape is kept, but the
  * decision logic is in [LiveTvReminders] so it can be tested without a clock.
  */
 @OptIn(ExperimentalTime::class)
 @Composable
 internal fun LiveTvReminderHost(
-    onWatch: (LiveTvReminder) -> Unit,
+    onWatch: (LiveTvReminder) -> Boolean,
 ) {
     var due by remember { mutableStateOf<LiveTvDueReminder?>(null) }
 
@@ -54,6 +53,9 @@ internal fun LiveTvReminderHost(
         while (true) {
             val now = Clock.System.now().toEpochMilliseconds()
             LiveTvParentalAndRemindersRepository.prune(now)
+            if (LiveTvParentalAndRemindersRepository.reminders.value.isNotEmpty()) {
+                LiveTvRepository.ensureChannelsLoaded()
+            }
             if (due == null) {
                 val candidate = LiveTvParentalAndRemindersRepository.nextDue(now)
                 if (candidate != null) {
@@ -69,11 +71,17 @@ internal fun LiveTvReminderHost(
     // Goes away by itself, so it cannot block the UI forever if ignored.
     LaunchedEffect(current.reminder.key) {
         delay(120_000L)
-        if (due == current) due = null
+        if (due == current) {
+            LiveTvParentalAndRemindersRepository.removeReminder(current.reminder)
+            due = null
+        }
     }
 
     val reminder = current.reminder
-    BasicAlertDialog(onDismissRequest = { due = null }) {
+    BasicAlertDialog(onDismissRequest = {
+        LiveTvParentalAndRemindersRepository.removeReminder(reminder)
+        due = null
+    }) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,9 +132,12 @@ internal fun LiveTvReminderHost(
                             Text(stringResource(Res.string.live_tv_reminder_dismiss))
                         }
                         TextButton(onClick = {
-                            LiveTvParentalAndRemindersRepository.removeReminder(reminder)
-                            due = null
-                            onWatch(reminder)
+                            // Keep the reminder if the playlist has not loaded or no
+                            // longer contains this channel; the user can still dismiss it.
+                            if (onWatch(reminder)) {
+                                LiveTvParentalAndRemindersRepository.removeReminder(reminder)
+                                due = null
+                            }
                         }) {
                             Text(stringResource(Res.string.live_tv_reminder_watch))
                         }
