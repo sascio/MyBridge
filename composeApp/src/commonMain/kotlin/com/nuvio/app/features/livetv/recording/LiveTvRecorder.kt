@@ -135,6 +135,7 @@ object LiveTvRecorder {
     private data class Capture(val token: Long, val handle: DownloadsTaskHandle)
     private val handles = mutableMapOf<CaptureKey, Capture>()
     private val preparations = mutableMapOf<CaptureKey, Job>()
+    private val hlsJobs = mutableMapOf<CaptureKey, Job>()
     private var sequence = 0L
     private var activeProfile: Int? = null
 
@@ -186,6 +187,7 @@ object LiveTvRecorder {
         if (existing?.isInProgress == true) return existing
         replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), planned))
         if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(profileId, planned, channel)
+        LiveTvRecordingWakeups.schedule(profileId, planned.id, planned.startedAtMillis)
         return planned
     }
 
@@ -196,6 +198,7 @@ object LiveTvRecorder {
         val recording = startManualLiveTvRecording(channel, Clock.System.now().toEpochMilliseconds())
         replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), recording))
         beginCapture(profileId, recording, channel)
+        LiveTvRecordingWakeups.schedule(profileId, recording.id, recording.startedAtMillis)
         return recording
     }
 
@@ -212,6 +215,7 @@ object LiveTvRecorder {
         // Remove the generation before cancellation: callbacks already queued for this
         // transfer must not change a completed capture or a newly-started one.
         val key = CaptureKey(profileId, recordingId)
+        LiveTvRecordingWakeups.cancel(profileId, recordingId)
         preparations.remove(key)?.cancel()
         handles.remove(key)?.handle?.cancel()
         update(profileId, recordingId) { current ->
@@ -224,13 +228,19 @@ object LiveTvRecorder {
         ensureLoaded()
         val profileId = checkNotNull(activeProfile)
         val key = CaptureKey(profileId, recordingId)
+        val hlsJob = hlsJobs[key]
+        LiveTvRecordingWakeups.cancel(profileId, recordingId)
         preparations.remove(key)?.cancel()
         handles.remove(key)?.handle?.cancel()
         val old = recordingsByProfile.getValue(profileId)
         val removed = old.firstOrNull { it.id == recordingId } ?: return
         replace(profileId, old.filterNot { it.id == recordingId })
         if (removed.captureFileName?.startsWith("hls-") == true) {
-            LiveTvHlsStorage.remove(removed.captureFileName)
+            val bundle = removed.captureFileName
+            LiveTvHlsStorage.remove(bundle)
+            // A write already executing at cancellation may finish after the first delete.
+            // Delete again after the capture exits so removed files cannot reappear.
+            hlsJob?.invokeOnCompletion { LiveTvHlsStorage.remove(bundle) }
         } else {
             removed.fileId?.let { DownloadsPlatformDownloader.removeFile(it) }
             removed.captureFileName?.let { DownloadsPlatformDownloader.removePartialFile(it) }
@@ -263,6 +273,37 @@ object LiveTvRecorder {
         if (retained.size != current.size) replace(profileId, retained)
     }
 
+    /** Invoked on the main dispatcher by the platform wakeup for one owning profile. */
+    fun startScheduledFromBackground(profileId: Int, recordingId: String, nowMillis: Long): Boolean {
+        loadProfile(profileId)
+        val recording = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return false
+        if (recording.status == LiveTvRecordingStatus.RECORDING) return true
+        if (recording.status != LiveTvRecordingStatus.SCHEDULED || nowMillis < recording.startedAtMillis) return false
+        if (recording.stopAtMillis > 0L && nowMillis >= recording.stopAtMillis) {
+            update(profileId, recording.id) { finishLiveTvRecording(it, nowMillis, 0, "Scheduled time passed while recording was unavailable") }
+            return false
+        }
+        val channel = recording.channelSnapshot?.toChannel()
+            ?: if (profileId == ProfileRepository.activeProfileId) LiveTvRecordingChannels.find(recording.channelId) else null
+        if (channel == null) {
+            update(profileId, recording.id) { finishLiveTvRecording(it, nowMillis, 0, "The scheduled channel is no longer available") }
+            return false
+        }
+        update(profileId, recording.id) { it.copy(status = LiveTvRecordingStatus.RECORDING) }
+        beginCapture(profileId, recording, channel)
+        return true
+    }
+
+    fun backgroundRecording(profileId: Int, recordingId: String): LiveTvRecording? {
+        loadProfile(profileId)
+        return recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId }
+    }
+
+    fun stopBackgroundRecording(profileId: Int, recordingId: String, nowMillis: Long) {
+        loadProfile(profileId)
+        stop(profileId, recordingId, nowMillis)
+    }
+
     private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
         val key = CaptureKey(profileId, recording.id)
         if (key in handles || key in preparations) return
@@ -272,12 +313,10 @@ object LiveTvRecorder {
                 // Add-on streams and portal commands are resolved only at tune-in;
                 // recording their empty/expired catalogue URL cannot produce a video.
                 val requiresProfile = channel.isAddonChannel() || !channel.stalkerCommand.isNullOrBlank()
-                val playable = if (ProfileRepository.activeProfileId == profileId) {
+                val playable = if (requiresProfile) {
+                    check(ProfileRepository.activeProfileId == profileId) { "This channel must be resolved in its original profile" }
                     LiveTvRepository.prepareForPlayback(channel)
-                } else {
-                    check(!requiresProfile) { "This channel must be resolved in its original profile" }
-                    channel
-                }
+                } else channel
                 currentCoroutineContext().ensureActive()
                 if (requiresProfile && ProfileRepository.activeProfileId != profileId) {
                     throw CancellationException("Profile changed while preparing recording")
@@ -418,6 +457,8 @@ object LiveTvRecorder {
             }
         }
         handles[key] = Capture(token, object : DownloadsTaskHandle { override fun cancel() { job.cancel() } })
+        hlsJobs[key] = job
+        job.invokeOnCompletion { callbackScope.launch { if (hlsJobs[key] === job) hlsJobs.remove(key) } }
         job.start()
     }
 
@@ -473,4 +514,16 @@ object LiveTvRecordingChannels {
 
     internal fun find(channelId: String): com.nuvio.app.features.livetv.LiveTvChannel? =
         lookup(channelId)
+}
+
+/** Platform-owned durable wakeups; handlers are installed before the recorder is used. */
+object LiveTvRecordingWakeups {
+    private var enqueue: ((Int, String, Long) -> Unit)? = null
+    private var cancelWork: ((Int, String) -> Unit)? = null
+    fun install(schedule: (Int, String, Long) -> Unit, cancel: (Int, String) -> Unit) {
+        enqueue = schedule
+        cancelWork = cancel
+    }
+    internal fun schedule(profileId: Int, id: String, startMillis: Long) { enqueue?.invoke(profileId, id, startMillis) }
+    internal fun cancel(profileId: Int, id: String) { cancelWork?.invoke(profileId, id) }
 }
