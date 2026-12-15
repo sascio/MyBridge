@@ -575,7 +575,7 @@ fun LiveTvScreen(
                                     onClick = onOpenMultiview,
                                 )
                             }
-                            if (onOpenRecordings != null && recordings.isNotEmpty()) {
+                            if (onOpenRecordings != null) {
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.FiberManualRecord,
                                     contentDescription = stringResource(Res.string.live_tv_recordings_title),

@@ -261,6 +261,38 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun manualTimeWindowStopsAtItsEndAndCanBeRemoved() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    val now = System.currentTimeMillis()
+                    val channel = LiveTvChannel(id = "manual-window", name = "Manual window",
+                        streamUrl = "http://127.0.0.1:${server.port}/live.m3u8")
+                    val scheduled = checkNotNull(LiveTvRecorder.scheduleManual(channel, "Exact window", now + 3_000, now + 12_000))
+                    recordingId = scheduled.id
+                    org.junit.Assert.assertEquals(LiveTvRecordingStatus.SCHEDULED, scheduled.status)
+                    org.junit.Assert.assertEquals(now + 3_000, scheduled.startedAtMillis)
+                    org.junit.Assert.assertEquals(now + 12_000, scheduled.stopAtMillis)
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val saved = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertTrue("$saved", saved.isPlayable)
+                val playlist = File(URI(checkNotNull(saved.fileId)))
+                org.junit.Assert.assertTrue(playlist.readText().contains("#EXT-X-ENDLIST"))
+                compose.runOnUiThread { LiveTvRecorder.remove(recordingId) }
+                compose.waitUntil(10_000) { !playlist.exists() }
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun sportsSettingsUpdateTheRealSportsRepository() {
         compose.runOnUiThread { LiveTvSportsRepository.refreshIfStale() }
         val original = LiveTvSportsRepository.settings.value

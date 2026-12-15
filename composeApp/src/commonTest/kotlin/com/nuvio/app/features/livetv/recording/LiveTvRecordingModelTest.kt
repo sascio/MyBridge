@@ -33,6 +33,21 @@ class LiveTvRecordingModelTest {
     )
 
     @Test
+    fun manualTimeWindowUsesExactTimesAndKeepsSource() {
+        val planned = requireNotNull(planManualLiveTvRecording(channel, "Fixture", now + 60_000, now + 120_000, now))
+        assertEquals(LiveTvRecordingStatus.SCHEDULED, planned.status)
+        assertEquals(now + 60_000, planned.startedAtMillis)
+        assertEquals(now + 120_000, planned.stopAtMillis)
+        assertEquals(channel, planned.channelSnapshot?.toChannel())
+        val late = requireNotNull(planManualLiveTvRecording(channel, "", now - 60_000, now + 60_000, now))
+        assertEquals(LiveTvRecordingStatus.RECORDING, late.status)
+        assertEquals(now, late.startedAtMillis)
+        assertEquals(channel.name, late.title)
+        assertEquals(null, planManualLiveTvRecording(channel, "", now - 60_000, now, now))
+        assertEquals(null, planManualLiveTvRecording(channel, "", now + 60_000, now + 60_000, now))
+    }
+
+    @Test
     fun aScheduledRecordingStartsEarlyAndRunsLong() {
         val planned = planLiveTvRecording(channel, program(), now)
         // Two minutes of padding at each end: broadcasts overrun.

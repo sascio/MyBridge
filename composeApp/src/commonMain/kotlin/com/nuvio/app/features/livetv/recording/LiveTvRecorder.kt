@@ -211,6 +211,20 @@ object LiveTvRecorder {
         return recording
     }
 
+    /** Schedule a channel without requiring guide listings. Times are the viewer's exact window. */
+    fun scheduleManual(channel: LiveTvChannel, title: String, startMillis: Long, stopMillis: Long): LiveTvRecording? {
+        ensureLoaded()
+        val now = Clock.System.now().toEpochMilliseconds()
+        val planned = planManualLiveTvRecording(channel, title, startMillis, stopMillis, now) ?: return null
+        val owner = checkNotNull(activeProfile)
+        val existing = recordingsByProfile.getValue(owner).firstOrNull { it.id == planned.id }
+        if (existing != null) return existing
+        replace(owner, upsertLiveTvRecording(recordingsByProfile.getValue(owner), planned))
+        if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(owner, planned, channel)
+        LiveTvRecordingWakeups.schedule(owner, planned.id, planned.startedAtMillis)
+        return planned
+    }
+
     /** Stops a running capture. A scheduled recording is cancelled without starting it. */
     fun stop(recordingId: String) {
         ensureLoaded()

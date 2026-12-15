@@ -9,6 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
+import com.nuvio.app.features.livetv.visibilityRules
+import com.nuvio.app.features.livetv.recording.LiveTvRecordingChannelPicker
+import com.nuvio.app.features.livetv.recording.ManualLiveTvRecordingDialog
 import com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
 import com.nuvio.app.features.livetv.LiveTvParentalGate
 import com.nuvio.app.features.livetv.LiveTvPinDialog
@@ -34,6 +39,12 @@ internal fun LiveTvRecordingsDestination(
     LiveTvParentalAndRemindersRepository.ensureLoaded()
     val settings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
     val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val channelState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
+    var pickingChannel by remember { mutableStateOf(false) }
+    var schedulingChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+    var schedulingProfile by remember { mutableStateOf<Int?>(null) }
+    var pendingChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+    var pendingChannelProfile by remember { mutableStateOf<Int?>(null) }
     var pending by remember { mutableStateOf<LiveTvRecording?>(null) }
     var pendingProfile by remember { mutableStateOf<Int?>(null) }
     fun group(recording: LiveTvRecording): String? =
@@ -56,7 +67,59 @@ internal fun LiveTvRecordingsDestination(
             onDismiss = { pending = null; pendingProfile = null },
         )
     }
+    if (pickingChannel) {
+        LiveTvRecordingChannelPicker(
+            channels = liveTvChannelVisibility(channelState.channels, channelState.visibilityRules()).visible,
+            onChoose = { channel ->
+                pickingChannel = false
+                val owner = ProfileRepository.activeProfileId
+                if (liveTvGroupIsLocked(channel.group, settings, unlocked)) {
+                    pendingChannel = channel
+                    pendingChannelProfile = owner
+                } else {
+                    schedulingChannel = channel
+                    schedulingProfile = owner
+                }
+            },
+            onDismiss = { pickingChannel = false },
+        )
+    }
+    pendingChannel?.let { channel ->
+        LiveTvPinDialog(
+            groupName = channel.group.orEmpty(), settings = settings,
+            onUnlocked = {
+                val owner = pendingChannelProfile
+                pendingChannel = null
+                pendingChannelProfile = null
+                val state = LiveTvRepository.uiState.value
+                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible.firstOrNull { it.id == channel.id }
+                if (owner == ProfileRepository.activeProfileId && current != null &&
+                    !liveTvGroupIsLocked(current.group, LiveTvParentalAndRemindersRepository.parentalSettings.value, LiveTvParentalGate.unlockedGroups.value)) {
+                    schedulingChannel = current
+                    schedulingProfile = owner
+                }
+            },
+            onDismiss = { pendingChannel = null; pendingChannelProfile = null },
+        )
+    }
+    schedulingChannel?.let { channel ->
+        ManualLiveTvRecordingDialog(channel = channel, onDismiss = { schedulingChannel = null; schedulingProfile = null },
+            onSchedule = { title, start, stop ->
+                val state = LiveTvRepository.uiState.value
+                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible.firstOrNull { it.id == channel.id }
+                if (schedulingProfile == ProfileRepository.activeProfileId && current != null &&
+                    !liveTvGroupIsLocked(current.group, LiveTvParentalAndRemindersRepository.parentalSettings.value, LiveTvParentalGate.unlockedGroups.value)) {
+                    LiveTvRecorder.scheduleManual(current, title, start, stop)
+                }
+                schedulingChannel = null
+                schedulingProfile = null
+            })
+    }
     LiveTvRecordingsScreen(
+        onNewRecording = {
+            LiveTvRepository.ensureChannelsLoaded()
+            pickingChannel = true
+        },
         onOpen = { recording ->
             if (liveTvGroupIsLocked(group(recording), settings, unlocked)) {
                 pendingProfile = ProfileRepository.activeProfileId

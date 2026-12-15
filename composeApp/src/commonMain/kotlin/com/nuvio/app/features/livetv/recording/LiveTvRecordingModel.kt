@@ -146,6 +146,29 @@ internal fun startManualLiveTvRecording(
     startedAtMillis = nowMillis,
 )
 
+/** A viewer-chosen time window, without programme padding. */
+internal fun planManualLiveTvRecording(
+    channel: LiveTvChannel,
+    title: String,
+    startMillis: Long,
+    stopMillis: Long,
+    nowMillis: Long,
+): LiveTvRecording? {
+    if (startMillis < 0L || stopMillis <= startMillis || stopMillis <= nowMillis) return null
+    return LiveTvRecording(
+        id = "rec-manual-${channel.id}-$startMillis",
+        channelId = channel.id,
+        channelName = channel.name,
+        channelLogoUrl = channel.logoUrl,
+        channelSnapshot = ChannelSnapshot.of(channel),
+        title = title.trim().ifBlank { channel.name },
+        source = LiveTvRecordingSource.MANUAL,
+        status = if (startMillis <= nowMillis) LiveTvRecordingStatus.RECORDING else LiveTvRecordingStatus.SCHEDULED,
+        startedAtMillis = maxOf(startMillis, nowMillis),
+        stopAtMillis = stopMillis,
+    )
+}
+
 /** Which scheduled recordings should begin capturing at [nowMillis]. */
 internal fun liveTvRecordingsToStart(
     recordings: List<LiveTvRecording>,

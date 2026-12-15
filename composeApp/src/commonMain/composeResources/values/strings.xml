@@ -3401,6 +3401,16 @@
     <string name="live_tv_multiview_replaced">Channel replaced.</string>
     <string name="live_tv_multiview_hint">Tap a tile to hear it, tap again to open it full screen.</string>
     <string name="live_tv_recordings_title">Recordings</string>
+    <string name="live_tv_recording_new">New recording</string>
+    <string name="live_tv_recording_choose_channel">Choose a channel</string>
+    <string name="live_tv_recording_manual_title">Schedule a recording</string>
+    <string name="live_tv_recording_name">Recording name</string>
+    <string name="live_tv_recording_date">Date (YYYY-MM-DD)</string>
+    <string name="live_tv_recording_time">Start time (HH:MM)</string>
+    <string name="live_tv_recording_duration">Length in minutes</string>
+    <string name="live_tv_recording_now">Start now</string>
+    <string name="live_tv_recording_invalid_window">Enter a valid future date, time and length.</string>
+    <string name="live_tv_recording_schedule_action">Schedule</string>
     <string name="live_tv_recording_empty">No recordings yet. Record from a channel or a guide listing.</string>
     <string name="live_tv_recording_start">Record</string>
     <string name="live_tv_recording_stop">Stop recording</string>

@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_recording_delete
 import nuvio.composeapp.generated.resources.live_tv_recording_empty
 import nuvio.composeapp.generated.resources.live_tv_recording_open
+import nuvio.composeapp.generated.resources.live_tv_recording_new
 import nuvio.composeapp.generated.resources.live_tv_recording_status_done
 import nuvio.composeapp.generated.resources.live_tv_recording_status_failed
 import nuvio.composeapp.generated.resources.live_tv_recording_status_partial
@@ -51,35 +53,32 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun LiveTvRecordingsScreen(
     onOpen: (LiveTvRecording) -> Unit,
+    onNewRecording: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     val sorted = recordings.sortedByDescending { it.startedAtMillis }
-
-    if (sorted.isEmpty()) {
-        Column(
-            modifier = modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.live_tv_recordings_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = stringResource(Res.string.live_tv_recording_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(Res.string.live_tv_recordings_title),
+                    style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onNewRecording) { Text(stringResource(Res.string.live_tv_recording_new)) }
+            }
+        }
+        if (sorted.isEmpty()) {
+            item {
+                Text(stringResource(Res.string.live_tv_recording_empty),
+                    modifier = Modifier.padding(vertical = 32.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         items(items = sorted, key = { it.id }) { recording ->
             LiveTvRecordingRow(
                 recording = recording,
