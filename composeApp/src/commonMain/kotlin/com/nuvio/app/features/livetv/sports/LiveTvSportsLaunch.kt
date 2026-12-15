@@ -14,6 +14,8 @@ object LiveTvSportsLaunch {
     private var openPicker = false
     private var openArrange = false
     private var pendingEvent: String? = null
+    private val _eventRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val eventRevision: kotlinx.coroutines.flow.StateFlow<Long> = _eventRevision
     private var openFrom: Origin? = null
 
     /** Where a game was opened from (a page's route and its name), for Back on the game page. */
@@ -94,6 +96,7 @@ object LiveTvSportsLaunch {
     fun openEvent(id: String, from: Origin? = null) {
         pendingEvent = id
         openFrom = from
+        _eventRevision.value += 1
     }
 
     fun takeOpenEvent(): String? = pendingEvent.also { pendingEvent = null }

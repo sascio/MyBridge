@@ -119,10 +119,20 @@ fun LiveTvSportsScreen(
 
     var day by rememberSaveable { mutableStateOf(0) }
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
-    var openEventId by rememberSaveable { mutableStateOf(LiveTvSportsLaunch.takeOpenEvent()) }
+    var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    val eventRevision by LiveTvSportsLaunch.eventRevision.collectAsStateWithLifecycle()
     var tableLeagueId by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(eventRevision) {
+        LiveTvSportsLaunch.takeOpenEvent()?.let { eventId ->
+            openEventId = eventId
+            tableLeagueId = null
+            pickerOpen = false
+            settingsOpen = false
+        }
+    }
 
     val events = sportsState.detailedEvents
     val channels = remember(liveState.channels, liveState.visibilityRules()) {
