@@ -404,6 +404,27 @@ object LiveTvSportsRepository : SportsPageSource {
             (root["events"] as? JsonArray)?.size
         } ?: 0
 
+    /** Teams for the picker, including countries from related national competitions. */
+    suspend fun teams(league: League): List<TeamInfo> {
+        suspend fun oneLeague(candidate: League): List<TeamInfo> {
+            val path = candidate.espnPath ?: return emptyList()
+            val url = "https://site.api.espn.com/apis/site/v2/sports/$path/teams?limit=1000"
+            val raw = feedCache.getOrLoadSuspending("teams:$url", maxAgeMs = 7 * 24 * 60 * 60_000L) {
+                httpGetTextWithHeaders(url, headers)
+            }
+            return LiveTvSportsFeeds.parseTeams(candidate, raw)
+        }
+        if (!league.national) return oneLeague(league).sortedBy { (it.location ?: it.fullName).lowercase() }
+        val countries = linkedMapOf<String, TeamInfo>()
+        for (candidate in LiveTvSportsCatalog.leagues.filter { it.national && it.nationalGroup == league.nationalGroup }) {
+            val found = try { oneLeague(candidate) } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { emptyList() }
+            found.forEach { team -> countries.putIfAbsent(team.id, team.copy(leagueId = league.id)) }
+        }
+        return countries.values.sortedBy { it.fullName.lowercase() }
+    }
+
     /** Loads a league's table, keeping an actionable error instead of a permanent spinner. */
     fun loadStandings(leagueId: String) {
         if (_standings.value.containsKey(leagueId) || leagueId in loadingStandings) return

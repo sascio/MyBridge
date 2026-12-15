@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -761,11 +762,37 @@ private fun SportsTeamsPicker(
         }
     }
 
-    val teams = remember(events, query) {
+    var selectedLeagueId by rememberSaveable { mutableStateOf<String?>(null) }
+    var teams by remember { mutableStateOf<List<TeamInfo>>(emptyList()) }
+    var teamsLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(query, selectedLeagueId, settings) {
         val needle = LiveTvSportsCatalog.norm(query).trim()
-        events.flatMap { it.sides }.map { it.team }.distinctBy { it.key }
-            .filter { team -> needle.isBlank() || LiveTvSportsCatalog.norm(team.name + " " + team.fullName + " " + team.abbr).contains(needle) }
-            .sortedBy { it.name.lowercase() }
+        teams = emptyList()
+        if (needle.length >= 2) {
+            kotlinx.coroutines.delay(350)
+            teamsLoading = true
+            try {
+                fun searchable(league: League) = league.espnPath != null && league.kind == LeagueKind.TEAMS && !league.national
+                val priority = (LiveTvSportsCatalog.activeLeagues(settings, follows).filter(::searchable) +
+                    LiveTvSportsCatalog.ordered(settings).filter(::searchable) +
+                    LiveTvSportsCatalog.leagues.filter { it.national }.distinctBy { it.nationalGroup }).distinctBy { it.id }
+                teamPickerSearchResults(priority, needle, LiveTvSportsRepository::teams).collect { teams = it }
+            } finally { teamsLoading = false }
+        } else {
+            val league = selectedLeagueId?.let(LiveTvSportsCatalog::league)
+            if (league != null) {
+                teamsLoading = true
+                try {
+                    teams = LiveTvSportsRepository.teams(league)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    teams = emptyList()
+                } finally { teamsLoading = false }
+            } else {
+                teams = events.flatMap { it.sides }.map { it.team }.distinctBy { it.key }.sortedBy { it.name.lowercase() }
+            }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -792,7 +819,9 @@ private fun SportsTeamsPicker(
         )
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             if (teams.isNotEmpty()) {
-                item(key = "heading:teams") { SectionHeading("Teams in upcoming and recent events") }
+                item(key = "heading:teams") {
+                    SectionHeading(selectedLeagueId?.let { LiveTvSportsCatalog.league(it)?.name } ?: "Teams")
+                }
                 items(teams, key = { "team:" + it.key }) { team ->
                     val following = follows.followsTeam(team.leagueId, team.id)
                     Row(
@@ -814,13 +843,16 @@ private fun SportsTeamsPicker(
                     }
                 }
             }
+            if (teamsLoading) item(key = "loading:teams") {
+                CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+            }
             item(key = "heading:leagues") { SectionHeading("Leagues") }
             items(leagues, key = { "league:" + it.id }) { league ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onToggleLeague(league) }
+                        .clickable { selectedLeagueId = league.id; query = "" }
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -830,10 +862,12 @@ private fun SportsTeamsPicker(
                         Text(league.name, color = tokens.colors.textPrimary, fontWeight = FontWeight.Medium)
                         Text(league.sport.label, color = tokens.colors.textSecondary, fontSize = 12.sp)
                     }
-                    if (league.id in follows.leagues) {
-                        Icon(Icons.Rounded.Star, contentDescription = "Following", tint = Color(0xFFF5C542))
-                    } else {
-                        Icon(Icons.Rounded.StarBorder, contentDescription = "Follow", tint = tokens.colors.textSecondary)
+                    IconButton(onClick = { onToggleLeague(league) }) {
+                        if (league.id in follows.leagues) {
+                            Icon(Icons.Rounded.Star, contentDescription = "Following", tint = Color(0xFFF5C542))
+                        } else {
+                            Icon(Icons.Rounded.StarBorder, contentDescription = "Follow", tint = tokens.colors.textSecondary)
+                        }
                     }
                 }
             }
