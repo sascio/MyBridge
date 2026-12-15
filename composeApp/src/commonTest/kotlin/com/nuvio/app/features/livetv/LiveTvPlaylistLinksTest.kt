@@ -63,7 +63,7 @@ class LiveTvPlaylistLinksTest {
     }
 
     @Test
-    fun `an existing format parameter is replaced, not duplicated`() {
+    fun `an existing format parameter is replaced not duplicated`() {
         val link = "http://host/x/y?output_format=mpegts&token=1"
         assertEquals(
             "http://host/x/y?token=1&output_format=hls",

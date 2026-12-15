@@ -100,7 +100,7 @@ class LiveTvSportsAddonSourceTest {
     }
 
     @Test
-    fun `with no time to judge by, a dated list is neither refused nor preferred`() {
+    fun `with no time to judge by a dated list is neither refused nor preferred`() {
         // With no day to compare against, "today" neither adds nor refuses: a today list ranks
         // the same as any other undated list that names the sport.
         assertEquals(

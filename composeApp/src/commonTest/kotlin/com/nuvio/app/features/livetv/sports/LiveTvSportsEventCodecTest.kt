@@ -65,7 +65,7 @@ class LiveTvSportsEventCodecTest {
     }
 
     @Test
-    fun `a side keeps its team's colours, logo and record`() {
+    fun `a side keeps its team's colours logo and record`() {
         val decoded = LiveTvSportsEventCodec.decode(LiveTvSportsEventCodec.encode(listOf(game())))!!
         val h = decoded[0].home!!
         assertEquals("359", h.team.id)

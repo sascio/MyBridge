@@ -86,7 +86,7 @@ class LiveTvSportsDaysTest {
     }
 
     @Test
-    fun `ESPN dates are US Eastern, not the viewer's`() {
+    fun `ESPN dates are US Eastern not the viewer's`() {
         // 2026-01-06 04:30 UTC is 2026-01-05 23:30 in New York: still the 5th for ESPN,
         // even though it is already the 6th in UTC.
         assertEquals("20260105", LiveTvSportsDays.espnDayKey(utc(20_459, 4) + 30 * 60_000L))

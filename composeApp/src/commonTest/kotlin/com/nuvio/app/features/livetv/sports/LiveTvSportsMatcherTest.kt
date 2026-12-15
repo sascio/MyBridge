@@ -304,7 +304,7 @@ class LiveTvSportsMatcherTest {
     // ---- ranking, quality and regions
 
     @Test
-    fun `your group's channel is offered first, and the picture quality breaks a tie`() {
+    fun `your group's channel is offered first and the picture quality breaks a tie`() {
         val result = match(
             events = listOf(game()),
             channels = listOf(
@@ -351,7 +351,7 @@ class LiveTvSportsMatcherTest {
     }
 
     @Test
-    fun `a channel's region is read from its group, its name prefix and its tags`() {
+    fun `a channel's region is read from its group its name prefix and its tags`() {
         assertEquals("UK", LiveTvSportsMatcher.channelRegionCode(channel("a", "UK: Sky Sports 1", group = "Sports")))
         assertEquals("US", LiveTvSportsMatcher.channelRegionCode(channel("b", "ESPN", group = "USA Sports")))
         assertEquals("IE", LiveTvSportsMatcher.channelRegionCode(channel("c", "RTE [IE]", group = "Sports")))

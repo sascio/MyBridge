@@ -65,7 +65,7 @@ class LiveTvSportsWatchPolicyTest {
     // ---- filters
 
     @Test
-    fun `the chips are My Sports, All Events, Live Now and then the sports on`() {
+    fun `the chips are My Sports All Events Live Now and then the sports on`() {
         val games = listOf(
             LiveTvSportsWatchPolicy.Game(event(id = "a", leagueId = "soccer/eng.1"), emptyList()),
             LiveTvSportsWatchPolicy.Game(event(id = "b", leagueId = "basketball/nba"), emptyList()),
@@ -218,7 +218,7 @@ class LiveTvSportsWatchPolicyTest {
     }
 
     @Test
-    fun `a game keeps its channel matches, one per channel`() {
+    fun `a game keeps its channel matches one per channel`() {
         val games = LiveTvSportsWatchPolicy.games(
             listOf(event(id = "a", state = GameState.LIVE)),
             mapOf("a" to listOf(match("c1"), match("c1"), match("c2"))),
@@ -258,7 +258,7 @@ class LiveTvSportsWatchPolicyTest {
     )
 
     @Test
-    fun `the rows are Live Now, Coming Up and This Week`() {
+    fun `the rows are Live Now Coming Up and This Week`() {
         val live = event(id = "l", state = GameState.LIVE)
         val upcoming = event(id = "u", startMs = now + 10 * minute)
         val weekLong = event(id = "w", leagueId = "golf/pga", state = GameState.LIVE)

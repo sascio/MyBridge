@@ -116,7 +116,7 @@ class LiveTvSportsUiTest {
     }
 
     @Test
-    fun `a short event with no time is all day, not starts`() {
+    fun `a short event with no time is all day not starts`() {
         val event = game(hasTime = false, endMs = now + 2 * 3_600_000L)
         assertEquals("All day", LiveTvSportsUi.startLabel(event, use24h = true))
     }
@@ -291,7 +291,7 @@ class LiveTvSportsUiTest {
     }
 
     @Test
-    fun `the clock reads the device's own hour, not UTC`() {
+    fun `the clock reads the device's own hour not UTC`() {
         // The label is built from the epoch plus the device offset, so two moments either side of
         // a daylight change can differ by more than their distance apart.
         val offset = kotlin.math.abs(liveTvOffsets(now))

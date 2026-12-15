@@ -326,7 +326,7 @@ class LiveTvSportsExtrasTest {
     // ---- match info
 
     @Test
-    fun `the ground, the city and the referee are read`() {
+    fun `the ground the city and the referee are read`() {
         val root = json(
             """{"gameInfo":{
                 "venue":{"fullName":"Emirates Stadium","address":{"city":"London","country":"GB"}},
@@ -346,7 +346,7 @@ class LiveTvSportsExtrasTest {
     }
 
     @Test
-    fun `the referee is the one named, not merely the first`() {
+    fun `the referee is the one named not merely the first`() {
         val root = json(
             """{"gameInfo":{"officials":[
                 {"displayName":"Assistant One","order":1,"position":{"name":"Assistant"}},

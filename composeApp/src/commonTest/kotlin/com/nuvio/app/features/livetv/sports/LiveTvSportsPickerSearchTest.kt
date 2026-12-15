@@ -82,7 +82,7 @@ class LiveTvSportsPickerSearchTest {
     }
 
     @Test
-    fun `a club in several competitions appears once, under its first`() {
+    fun `a club in several competitions appears once under its first`() {
         runTest {
             // Arsenal is in the Premier League and the Champions League; teamFamily keeps them
             // the same club, so one row is shown, in the league that was searched first.

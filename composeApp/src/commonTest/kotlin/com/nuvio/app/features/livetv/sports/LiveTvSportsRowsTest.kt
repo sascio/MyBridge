@@ -53,7 +53,7 @@ class LiveTvSportsRowsTest {
     // ---- row keys and ordering ----
 
     @Test
-    fun `row keys cover teams, leagues, pins and names`() {
+    fun `row keys cover teams leagues pins and names`() {
         val keys = LiveTvSportsRows.rowKeys(
             follows(
                 teams = listOf(arsenal),

@@ -97,7 +97,7 @@ class LiveTvSportsPageListsTest {
     }
 
     @Test
-    fun `a tournament with no time shows on the day it finished, not its whole run`() {
+    fun `a tournament with no time shows on the day it finished not its whole run`() {
         // A three-day tournament that started two days ago and finished today.
         val now = base + 18 * HOUR
         val over = event("t", "golf/pga", base - 2 * DAY, GameState.POST, hasTime = false, endMs = base + 16 * HOUR)
@@ -127,7 +127,7 @@ class LiveTvSportsPageListsTest {
     }
 
     @Test
-    fun `a long event under way is on today and the days ahead, but not before today`() {
+    fun `a long event under way is on today and the days ahead but not before today`() {
         val now = base + 12 * HOUR
         // Started yesterday, still running.
         val running = event("r", "tennis/atp", base - DAY, GameState.LIVE, hasTime = false, endMs = base + 2 * DAY)
@@ -204,7 +204,7 @@ class LiveTvSportsPageListsTest {
     }
 
     @Test
-    fun `golf in progress all week is a week-long row, not live now until a channel shows it`() {
+    fun `golf in progress all week is a week-long row not live now until a channel shows it`() {
         val now = base + 12 * HOUR
         val dayFour = event("g", golf, base - 2 * DAY, GameState.LIVE, hasTime = false, endMs = base + 3 * DAY)
 
@@ -222,7 +222,7 @@ class LiveTvSportsPageListsTest {
     }
 
     @Test
-    fun `live puts my games first, then games on a channel, then league order`() {
+    fun `live puts my games first then games on a channel then league order`() {
         val now = base + 12 * HOUR
         val plain = event("plain", nba, base + 9 * HOUR, GameState.LIVE)
         val onChannel = event("onChannel", nba, base + 10 * HOUR, GameState.LIVE)
@@ -240,7 +240,7 @@ class LiveTvSportsPageListsTest {
     }
 
     @Test
-    fun `upcoming is in time order, undated events first, my games winning ties`() {
+    fun `upcoming is in time order undated events first my games winning ties`() {
         val now = base + 8 * HOUR
         val later = event("later", premier, base + 20 * HOUR, GameState.PRE)
         val undated = event("undated", golf, base + 10 * HOUR, GameState.PRE, hasTime = false)

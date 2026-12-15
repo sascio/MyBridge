@@ -39,7 +39,7 @@ class LiveTvSportsChannelRegionTest {
     }
 
     @Test
-    fun `a choice's name is its label, or its code when unknown`() {
+    fun `a choice's name is its label or its code when unknown`() {
         assertEquals("United Kingdom", LiveTvSportsChannelRegion.name("UK"))
         assertEquals("Spanish", LiveTvSportsChannelRegion.name("lang:es"))
         assertEquals("XX", LiveTvSportsChannelRegion.name("XX"))
@@ -95,7 +95,7 @@ class LiveTvSportsChannelRegionTest {
     }
 
     @Test
-    fun `a language choice matches a language's code, not a region's`() {
+    fun `a language choice matches a language's code not a region's`() {
         // Channel codes are regions (UK, US); a language choice is by its own prefix when the
         // matcher supplies one.
         assertFalse(LiveTvSportsChannelRegion.includes("UK", "lang:es"))

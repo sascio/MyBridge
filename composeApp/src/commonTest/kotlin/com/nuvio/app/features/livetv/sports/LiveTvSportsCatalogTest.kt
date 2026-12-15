@@ -43,7 +43,7 @@ class LiveTvSportsCatalogTest {
     }
 
     @Test
-    fun `every sport with leagues has one, and the two the reference leaves empty stay empty`() {
+    fun `every sport with leagues has one and the two the reference leaves empty stay empty`() {
         // A sport with no league would render an empty tab, so the sport row is built from the
         // sports the leagues actually have. Gaelic games and netball are in the reference's enum
         // and have no leagues there either; adding one here that the reference does not carry
@@ -85,7 +85,7 @@ class LiveTvSportsCatalogTest {
     // ---- name normalisation ----
 
     @Test
-    fun `normalisation lowercases, reads and, and pads with spaces`() {
+    fun `normalisation lowercases reads and and pads with spaces`() {
         assertEquals(" man utd and chelsea ", LiveTvSportsCatalog.norm("Man Utd & Chelsea"))
     }
 
@@ -193,7 +193,7 @@ class LiveTvSportsCatalogTest {
     }
 
     @Test
-    fun `the chosen region wins over the device region, and blank means the device`() {
+    fun `the chosen region wins over the device region and blank means the device`() {
         assertEquals("UK", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = "UK"), "US"))
         assertEquals("US", LiveTvSportsCatalog.regionOf(LiveTvSportsSettings(region = ""), "US"))
     }

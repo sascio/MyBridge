@@ -11,7 +11,7 @@ class LiveTvSportsPlayersTest {
     private fun json(raw: String): JsonObject = Json.parseToJsonElement(raw).jsonObject
 
     @Test
-    fun `an index entry keeps its id, name, aliases and league`() {
+    fun `an index entry keeps its id name aliases and league`() {
         val index = LiveTvSportsPlayers.parseIndex(
             json("""{"teams":[{"id":"133604","n":"Arsenal","a":["Arsenal FC","The Gunners"],"l":"English Premier League"}]}"""),
         )

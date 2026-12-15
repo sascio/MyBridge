@@ -56,7 +56,7 @@ class LiveTvSportsFeedsTest {
     // ---- broadcast ranking ----
 
     @Test
-    fun `national channels lead, and an app never displaces one`() {
+    fun `national channels lead and an app never displaces one`() {
         val comp = Feeds.root(
             """
             {"broadcasts":[
@@ -73,7 +73,7 @@ class LiveTvSportsFeedsTest {
     }
 
     @Test
-    fun `an app is demoted, but only against another channel in the same market`() {
+    fun `an app is demoted but only against another channel in the same market`() {
         val comp = Feeds.root(
             """
             {"broadcasts":[
@@ -152,7 +152,7 @@ class LiveTvSportsFeedsTest {
     """.trimIndent()
 
     @Test
-    fun `a live game reads with both sides, scores and period lines`() {
+    fun `a live game reads with both sides scores and period lines`() {
         val event = assertNotNull(LiveTvSportsFeeds.parseEvent(football, Feeds.root(nflEvent)!!, nowMs = 1_000L))
         assertEquals(GameState.LIVE, event.state)
         assertEquals("espn:football/nfl:401671234", event.id)
@@ -503,7 +503,7 @@ class LiveTvSportsFeedsTest {
     }
 
     @Test
-    fun `a postponed race is still shown, as postponed`() {
+    fun `a postponed race is still shown as postponed`() {
         // raceWeekend declines a weekend the feed has called off, so it falls through to the event
         // path - which must keep it on the page rather than drop it, or a postponed grand prix
         // would silently disappear from the week.

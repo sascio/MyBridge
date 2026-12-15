@@ -48,7 +48,7 @@ class LiveTvSportsGuideScanTest {
     ) = LiveTvSportsGuideScan.hitsBySlot(slots) { emit -> listings.forEach(emit) }
 
     @Test
-    fun `a slot's words are plain words, not padded ones`() {
+    fun `a slot's words are plain words not padded ones`() {
         // norm returns " arsenal " so that matching is a plain indexOf; a slot must hold "arsenal"
         // or nothing it is given will ever match.
         val s = slot(listOf("Arsenal"), base, base + hour, base)
@@ -81,7 +81,7 @@ class LiveTvSportsGuideScanTest {
     }
 
     @Test
-    fun `a whole word is required, not a prefix`() {
+    fun `a whole word is required not a prefix`() {
         // "Arsenal America" does contain the word Arsenal, so it matches - that is what a whole-word
         // test means, and the reference matched it too. What must not match is a title where the
         // letters are only a prefix of a longer word.
@@ -120,7 +120,7 @@ class LiveTvSportsGuideScanTest {
     }
 
     @Test
-    fun `one show spanning several half-hours is one hit, not one per half-hour`() {
+    fun `one show spanning several half-hours is one hit not one per half-hour`() {
         val slots = (0 until 6).map { index ->
             slot(listOf("Arsenal", "Chelsea"), base + index * half, base + (index + 1) * half, base)
         }

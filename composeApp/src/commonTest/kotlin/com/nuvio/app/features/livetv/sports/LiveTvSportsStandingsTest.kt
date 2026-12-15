@@ -52,7 +52,7 @@ class LiveTvSportsStandingsTest {
     // ---- ordinals ----
 
     @Test
-    fun `ordinals are right, including the teens`() {
+    fun `ordinals are right including the teens`() {
         // The teens are the trap: 11, 12 and 13 take "th", and a table saying "11st" reads as
         // broken to anyone who looks at it.
         assertEquals("1st", Standings.ordinal(1))
@@ -85,7 +85,7 @@ class LiveTvSportsStandingsTest {
     // ---- the ESPN address ----
 
     @Test
-    fun `us leagues ask for divisions, others do not`() {
+    fun `us leagues ask for divisions others do not`() {
         // ?level=3 is what makes ESPN return divisions rather than a single table; asking for it
         // on a league without divisions returns nothing useful.
         assertEquals(
@@ -248,7 +248,7 @@ class LiveTvSportsStandingsTest {
     )
 
     @Test
-    fun `form reads the last five results, oldest first`() {
+    fun `form reads the last five results oldest first`() {
         val events = (1..7).map { n ->
             // Home wins them all; the away side loses them all.
             played("g$n", homeScore = "2", awayScore = "0").copy(startMs = n.toLong())
@@ -414,7 +414,7 @@ class LiveTvSportsStandingsTest {
     }
 
     @Test
-    fun `a host is through whatever happens, and only one other place remains`() {
+    fun `a host is through whatever happens and only one other place remains`() {
         val table = cafTable(
             listOf(
                 cafRow("ken", "Kenya", 1, 12, 5),
@@ -455,7 +455,7 @@ class LiveTvSportsStandingsTest {
     }
 
     @Test
-    fun `a feed colour is read, including its doubled hash`() {
+    fun `a feed colour is read including its doubled hash`() {
         assertEquals(0xFF81D6AC, Standings.parseColor("#81D6AC"))
         assertEquals(0xFFB5E7CE, Standings.parseColor("##B5E7CE"))
         assertNull(Standings.parseColor("#fff"))

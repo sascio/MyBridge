@@ -158,7 +158,7 @@ class LiveTvSportsPinsTest {
     }
 
     @Test
-    fun `a live game is never due to drop, however long it has been timed`() {
+    fun `a live game is never due to drop however long it has been timed`() {
         val drop = LiveTvSportsPins.dueToDrop(
             listOf("a"),
             mapOf("a" to event("a", GameState.LIVE)),
