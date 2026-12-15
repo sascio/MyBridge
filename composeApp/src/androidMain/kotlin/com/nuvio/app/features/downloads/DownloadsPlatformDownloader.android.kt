@@ -79,6 +79,19 @@ internal actual object DownloadsPlatformDownloader {
         return runCatching { file.delete() }.getOrDefault(false)
     }
 
+    actual fun pausePartialFile(destinationFileName: String) {
+        downloadScheduler?.pause(destinationFileName)
+    }
+
+    actual fun resolvePartialFileUri(destinationFileName: String): String? {
+        if (destinationFileName.isBlank() || File(destinationFileName).name != destinationFileName) return null
+        val scheduler = downloadScheduler ?: return null
+        val transfer = scheduler.store.get(destinationFileName)
+        transfer?.partialDocumentUri?.takeIf(AndroidDownloadExport::exists)?.let { return it }
+        return File(scheduler.directory, "$destinationFileName.part")
+            .takeIf { it.isFile && it.length() > 0L }?.toURI()?.toString()
+    }
+
     actual fun removePartialFile(destinationFileName: String): Boolean {
         val scheduler = downloadScheduler ?: return false
         scheduler.remove(destinationFileName)

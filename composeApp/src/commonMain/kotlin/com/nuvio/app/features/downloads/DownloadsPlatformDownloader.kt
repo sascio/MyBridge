@@ -25,6 +25,12 @@ internal expect object DownloadsPlatformDownloader {
 
     fun removeFile(localFileUri: String?): Boolean
 
+    /** Stop a restored platform transfer before settling an interrupted recording. */
+    fun pausePartialFile(destinationFileName: String)
+
+    /** A locally readable partial transfer, if this platform exposes one. */
+    fun resolvePartialFileUri(destinationFileName: String): String?
+
     fun removePartialFile(destinationFileName: String): Boolean
 
     fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String?

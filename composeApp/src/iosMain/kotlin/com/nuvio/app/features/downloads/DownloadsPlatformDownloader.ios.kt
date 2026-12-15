@@ -136,6 +136,17 @@ internal actual object DownloadsPlatformDownloader {
         }
     }
 
+    actual fun pausePartialFile(destinationFileName: String) {
+        IosBackgroundDownloadCoordinator.cancelByFileName(destinationFileName)
+    }
+
+    actual fun resolvePartialFileUri(destinationFileName: String): String? =
+        resolveDownloadsBaseDirectory().withAccess { downloadsDirectory ->
+            if (destinationFileName.isBlank() || '/' in destinationFileName) return@withAccess null
+            val path = "$downloadsDirectory/$destinationFileName.part"
+            if ((fileSizeOrNull(path) ?: 0L) > 0L) NSURL.fileURLWithPath(path).absoluteString else null
+        }
+
     actual fun removePartialFile(destinationFileName: String): Boolean =
         resolveDownloadsBaseDirectory().withAccess { downloadsDirectory ->
             val destinationPath = "$downloadsDirectory/$destinationFileName"
@@ -303,6 +314,11 @@ private class IosBackgroundDownloadCoordinatorImpl : NSObject(), NSURLSessionDow
         } finally {
             if (started) base.scopedUrl?.stopAccessingSecurityScopedResource()
         }
+    }
+
+    fun cancelByFileName(fileName: String) {
+        activeDownloads.entries.firstOrNull { it.value.request.destinationFileName == fileName }
+            ?.key?.let(::cancelDownload)
     }
 
     fun cancelDownload(downloadId: String) {

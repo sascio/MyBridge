@@ -54,6 +54,7 @@ private data class LiveTvRecordingPayload(
     val sizeBytes: Long = 0L,
     val problem: String? = null,
     val fileId: String? = null,
+    val captureFileName: String? = null,
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
 )
@@ -79,6 +80,7 @@ private fun LiveTvRecording.toPayload() = LiveTvRecordingPayload(
     sizeBytes = sizeBytes,
     problem = problem,
     fileId = fileId,
+    captureFileName = captureFileName,
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
 )
@@ -100,6 +102,7 @@ private fun LiveTvRecordingPayload.toRecording() = LiveTvRecording(
     sizeBytes = sizeBytes,
     problem = problem,
     fileId = fileId,
+    captureFileName = captureFileName,
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
 )
@@ -132,8 +135,10 @@ object LiveTvRecorder {
             // from disk have no attached observer and cannot safely be assumed to run.
             val restored = decodeRecordings(LiveTvStorage.loadRecordingsBlob(profileId)).map { recording ->
                 if (recording.status == LiveTvRecordingStatus.RECORDING) {
+                    recording.captureFileName?.let(DownloadsPlatformDownloader::pausePartialFile)
+                    val partial = recording.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
                     finishLiveTvRecording(
-                        recording = recording,
+                        recording = recording.copy(fileId = partial ?: recording.fileId),
                         endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
                         sizeBytes = recording.sizeBytes,
                         problem = "Recording was interrupted",
@@ -190,7 +195,8 @@ object LiveTvRecorder {
         // transfer must not change a completed capture or a newly-started one.
         handles.remove(CaptureKey(profileId, recordingId))?.handle?.cancel()
         update(profileId, recordingId) { current ->
-            finishLiveTvRecording(current, now, current.sizeBytes)
+            val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+            finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, current.sizeBytes)
         }
     }
 
@@ -202,6 +208,7 @@ object LiveTvRecorder {
         val removed = old.firstOrNull { it.id == recordingId } ?: return
         replace(profileId, old.filterNot { it.id == recordingId })
         removed.fileId?.let { DownloadsPlatformDownloader.removeFile(it) }
+        removed.captureFileName?.let { DownloadsPlatformDownloader.removePartialFile(it) }
     }
 
     /** Starts due captures for the active profile and stops elapsed captures for all profiles. */
@@ -258,6 +265,9 @@ object LiveTvRecorder {
             createdAtEpochMs = Clock.System.now().toEpochMilliseconds(),
             updatedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
         )
+        // Save the destination before starting the transfer, so a process interruption
+        // does not orphan bytes that the platform can expose as a partial recording.
+        update(profileId, recording.id) { it.copy(captureFileName = item.fileName) }
         fun dispatch(block: () -> Unit) {
             callbackScope.launch {
                 if (handles[key]?.token == token) block()
@@ -278,13 +288,15 @@ object LiveTvRecorder {
                 onFailure = { message -> dispatch {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes, message)
+                        val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+                        finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), Clock.System.now().toEpochMilliseconds(), current.sizeBytes, message)
                     }
                 } },
                 onPaused = { dispatch {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes)
+                        val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+                        finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), Clock.System.now().toEpochMilliseconds(), current.sizeBytes)
                     }
                 } },
             )

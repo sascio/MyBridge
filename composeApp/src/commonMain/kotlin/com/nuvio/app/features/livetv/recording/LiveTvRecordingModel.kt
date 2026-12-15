@@ -67,6 +67,8 @@ data class LiveTvRecording(
     val problem: String? = null,
     /** The download item holding the bytes, once there is one. */
     val fileId: String? = null,
+    /** Private transfer filename used to recover or delete an interrupted capture. */
+    val captureFileName: String? = null,
     /** Guide times, kept so a scheduled recording can be matched to its programme. */
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
