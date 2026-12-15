@@ -8,8 +8,14 @@ import com.nuvio.app.features.downloads.DownloadsTaskHandle
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvStorage
+import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -124,6 +130,7 @@ object LiveTvRecorder {
     private data class CaptureKey(val profileId: Int, val recordingId: String)
     private data class Capture(val token: Long, val handle: DownloadsTaskHandle)
     private val handles = mutableMapOf<CaptureKey, Capture>()
+    private val preparations = mutableMapOf<CaptureKey, Job>()
     private var sequence = 0L
     private var activeProfile: Int? = null
 
@@ -193,7 +200,9 @@ object LiveTvRecorder {
         if (!recording.isInProgress) return
         // Remove the generation before cancellation: callbacks already queued for this
         // transfer must not change a completed capture or a newly-started one.
-        handles.remove(CaptureKey(profileId, recordingId))?.handle?.cancel()
+        val key = CaptureKey(profileId, recordingId)
+        preparations.remove(key)?.cancel()
+        handles.remove(key)?.handle?.cancel()
         update(profileId, recordingId) { current ->
             val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
             finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, current.sizeBytes)
@@ -203,7 +212,9 @@ object LiveTvRecorder {
     fun remove(recordingId: String) {
         ensureLoaded()
         val profileId = checkNotNull(activeProfile)
-        handles.remove(CaptureKey(profileId, recordingId))?.handle?.cancel()
+        val key = CaptureKey(profileId, recordingId)
+        preparations.remove(key)?.cancel()
+        handles.remove(key)?.handle?.cancel()
         val old = recordingsByProfile.getValue(profileId)
         val removed = old.firstOrNull { it.id == recordingId } ?: return
         replace(profileId, old.filterNot { it.id == recordingId })
@@ -238,6 +249,43 @@ object LiveTvRecorder {
     }
 
     private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
+        val key = CaptureKey(profileId, recording.id)
+        if (key in handles || key in preparations) return
+        val job = callbackScope.launch(start = CoroutineStart.LAZY) {
+            val self = currentCoroutineContext()[Job]
+            try {
+                // Add-on streams and portal commands are resolved only at tune-in;
+                // recording their empty/expired catalogue URL cannot produce a video.
+                val playable = LiveTvRepository.prepareForPlayback(channel)
+                currentCoroutineContext().ensureActive()
+                if (ProfileRepository.activeProfileId != profileId) {
+                    throw CancellationException("Profile changed while preparing recording")
+                }
+                if (playable.streamUrl.isBlank()) error("No playable stream was returned for this channel")
+                beginPreparedCapture(profileId, recording, playable)
+            } catch (cancelled: CancellationException) {
+                // An explicit Stop/Remove already removed the pending job. A profile
+                // change instead settles the original owner's item without touching
+                // whichever profile is currently on screen.
+                if (preparations[key] === self) {
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes, "Recording preparation was interrupted")
+                    }
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                update(profileId, recording.id) { current ->
+                    finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes, error.message ?: "Could not prepare the channel")
+                }
+            } finally {
+                if (preparations[key] === self) preparations.remove(key)
+            }
+        }
+        preparations[key] = job
+        job.start()
+    }
+
+    private fun beginPreparedCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
         val key = CaptureKey(profileId, recording.id)
         if (key in handles) return
         val token = ++sequence
