@@ -27,7 +27,10 @@ internal class LiveTvHlsCapture(
 ) {
     private data class Data(val url: String, val bytes: ByteArray)
     private data class Range(val length: Long, val start: Long)
-    private data class Part(val sequence: Long, val url: String, val duration: Double, val discontinuity: Boolean, val range: Range?, val map: Pair<String, Range?>?)
+    private data class Key(val url: String, val iv: String?, val declaration: Int)
+    private data class Init(val url: String, val range: Range?, val key: Key?)
+    private class UnsupportedEncryption : IllegalArgumentException("This HLS encryption format cannot be recorded")
+    private data class Part(val sequence: Long, val url: String, val duration: Double, val discontinuity: Boolean, val range: Range?, val map: Init?, val key: Key?)
     private data class Media(val target: Int, val parts: List<Part>, val ended: Boolean)
     private data class Saved(val name: String, val duration: Double, val discontinuity: Boolean, val map: String?)
     private data class Choice(val video: String, val audio: String?, val attributes: String)
@@ -117,13 +120,27 @@ internal class LiveTvHlsCapture(
         var rangeSpec: String? = null
         var previousEnd = 0L
         var previousUrl: String? = null
-        var map: Pair<String, Range?>? = null
+        var map: Init? = null
+        var key: Key? = null
+        var declaration = 0
         val parts = mutableListOf<Part>()
         for (line in lines) when {
-            line.startsWith("#EXT-X-KEY:") && attribute(line, "METHOD") != "NONE" -> error("Encrypted HLS recordings are not supported")
+            line.startsWith("#EXT-X-KEY:") -> {
+                key = when (attribute(line, "METHOD")) {
+                    "NONE" -> null
+                    "AES-128" -> {
+                        if ((attribute(line, "KEYFORMAT") ?: "identity") != "identity") throw UnsupportedEncryption()
+                        val keyUrl = attribute(line, "URI")?.let { resolveLiveTvPlaylistReference(url, it) }
+                            ?: error("Missing HLS AES-128 key URI")
+                        Key(keyUrl, attribute(line, "IV"), declaration++)
+                    }
+                    else -> throw UnsupportedEncryption()
+                }
+            }
             line.startsWith("#EXT-X-MAP:") -> {
                 val mapUrl = attribute(line, "URI")?.let { resolveLiveTvPlaylistReference(url, it) } ?: error("Missing HLS initialization segment")
-                map = mapUrl to attribute(line, "BYTERANGE")?.let { parseRange(it, 0) }
+                require(key == null || key.iv != null) { "Encrypted HLS initialization segment requires an IV" }
+                map = Init(mapUrl, attribute(line, "BYTERANGE")?.let { parseRange(it, 0) }, key)
             }
             line.startsWith("#EXTINF:") -> duration = line.substringAfter(':').substringBefore(',').toDoubleOrNull()?.takeIf { it > 0 } ?: target.toDouble()
             line.startsWith("#EXT-X-BYTERANGE:") -> rangeSpec = line.substringAfter(':')
@@ -131,7 +148,7 @@ internal class LiveTvHlsCapture(
             line.isNotBlank() && !line.startsWith('#') -> {
                 val segmentUrl = resolveLiveTvPlaylistReference(url, line)
                 val range = rangeSpec?.let { parseRange(it, if (segmentUrl == previousUrl) previousEnd else 0L) }
-                parts += Part(sequence++, segmentUrl, duration, disc, range, map)
+                parts += Part(sequence++, segmentUrl, duration, disc, range, map, key)
                 previousUrl = segmentUrl; previousEnd = range?.let { it.start + it.length } ?: 0L
                 rangeSpec = null; disc = false; duration = target.toDouble()
             }
@@ -143,7 +160,7 @@ internal class LiveTvHlsCapture(
         private val saved = mutableListOf<Saved>()
         private var lastSequence: Long? = null
         private var gap = false
-        private var mapKey: Pair<String, Range?>? = null
+        private var mapKey: Init? = null
         private var mapName: String? = null
         private var target = 6
         private var fileIndex = 0
@@ -160,24 +177,39 @@ internal class LiveTvHlsCapture(
                 lastSequence = null; gap = saved.isNotEmpty()
             }
             val parts = if (lastSequence == null && saved.isEmpty() && !media.ended) media.parts.takeLast(3) else media.parts
+            // A new poll can rotate keys at the same URI. Keep keys only for this media snapshot.
+            val keys = mutableMapOf<Key, ByteArray>()
+            suspend fun segment(url: String, range: Range?, encryption: Key?, sequence: Long): ByteArray {
+                val keyBytes = encryption?.let { key ->
+                    keys[key] ?: fetch(key.url, maxBytes = 16).bytes.also {
+                        require(it.size == 16) { "Invalid HLS AES-128 key" }
+                        keys[key] = it
+                    }
+                }
+                val data = fetch(url, range).bytes
+                require(data.isNotEmpty()) { "Empty HLS segment" }
+                return if (encryption != null && keyBytes != null) {
+                    decryptLiveTvHlsAes128(data, keyBytes, hlsAes128Iv(encryption.iv, sequence))
+                } else data
+            }
             for (part in parts) {
                 if (lastSequence != null && part.sequence <= lastSequence!!) continue
                 if (lastSequence != null && part.sequence > lastSequence!! + 1) gap = true
                 if (part.map != mapKey) {
                     mapName = part.map?.let { map ->
                         val name = "${prefix}init${fileIndex++}.mp4"
-                        val data = fetch(map.first, map.second)
-                        check(LiveTvHlsStorage.write(bundle, name, data.bytes)) { "Cannot write HLS initialization segment" }
-                        totalBytes += data.bytes.size
+                        val data = segment(map.url, map.range, map.key, part.sequence)
+                        check(LiveTvHlsStorage.write(bundle, name, data)) { "Cannot write HLS initialization segment" }
+                        totalBytes += data.size
                         name
                     }
                     mapKey = part.map
                 }
-                val data = fetch(part.url, part.range)
+                val data = segment(part.url, part.range, part.key, part.sequence)
                 val ext = part.url.substringBefore('?').substringAfterLast('.', "").lowercase().takeIf { it in setOf("ts", "m4s", "mp4", "aac", "mp3", "vtt") } ?: "bin"
                 val name = "$prefix${fileIndex++}.$ext"
-                check(LiveTvHlsStorage.write(bundle, name, data.bytes)) { "Cannot write HLS segment" }
-                totalBytes += data.bytes.size
+                check(LiveTvHlsStorage.write(bundle, name, data)) { "Cannot write HLS segment" }
+                totalBytes += data.size
                 saved += Saved(name, part.duration, part.discontinuity || gap, mapName)
                 gap = false; lastSequence = part.sequence
                 write(false)
@@ -247,7 +279,7 @@ internal class LiveTvHlsCapture(
                     delay((media.target * 500L).coerceIn(1_000, 6_000))
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
-                    if (error.message?.contains("Encrypted HLS") == true || ++failures > 20) throw error
+                    if (error is UnsupportedEncryption || ++failures > 20) throw error
                     videoTrack.interrupted(); audioTrack?.interrupted()
                     delay((failures * 2_000L).coerceAtMost(15_000))
                 }

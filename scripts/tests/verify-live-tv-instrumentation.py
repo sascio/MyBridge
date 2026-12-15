@@ -11,6 +11,7 @@ EXPECTED = {
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
     "stoppingLiveHlsSealsAPlayablePlaylist",
     "extensionlessMislabelledHlsIsRecordedAsSegments",
+    "encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia",
     "manualTimeWindowStopsAtItsEndAndCanBeRemoved",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"

@@ -161,6 +161,39 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
+                        id = "encrypted-hls", name = "Encrypted fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/encrypted.m3u8",
+                        headers = mapOf("X-Fixture" to "encrypted"),
+                    )).id
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val saved = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertTrue("$saved", saved.isPlayable)
+                val playlist = File(URI(checkNotNull(saved.fileId)))
+                val content = playlist.readText()
+                org.junit.Assert.assertFalse(content.contains("#EXT-X-KEY"))
+                val files = content.lineSequence().filter { it.isNotBlank() && !it.startsWith('#') }.toList()
+                org.junit.Assert.assertEquals(3, files.size)
+                files.forEach { org.junit.Assert.assertArrayEquals(segment, File(playlist.parentFile, it).readBytes()) }
+                org.junit.Assert.assertEquals("encrypted", server.requestHeaders["/key-one"]?.get("x-fixture"))
+                org.junit.Assert.assertEquals("encrypted", server.requestHeaders["/key-two"]?.get("x-fixture"))
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun extensionlessMislabelledHlsIsRecordedAsSegments() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
@@ -369,6 +402,21 @@ class LiveTvFixturePlaybackTest {
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
                 "/live.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n").encodeToByteArray()
+                "/encrypted.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
+                    "#EXT-X-MEDIA-SEQUENCE:40\n#EXT-X-KEY:METHOD=AES-128,URI=\"/key-one\"\n#EXTINF:10,\n/enc1.ts\n" +
+                    "#EXT-X-KEY:METHOD=AES-128,URI=\"/key-two\",IV=0x83\n#EXTINF:10,\n/enc2.ts\n" +
+                    "#EXT-X-KEY:METHOD=NONE\n#EXTINF:10,\n/segment0.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
+                "/key-one" -> ByteArray(16) { it.toByte() }
+                "/key-two" -> ByteArray(16) { (it + 16).toByte() }
+                "/enc1.ts", "/enc2.ts" -> {
+                    val first = path == "/enc1.ts"
+                    val key = javax.crypto.spec.SecretKeySpec(ByteArray(16) { (it + if (first) 0 else 16).toByte() }, "AES")
+                    val iv = javax.crypto.spec.IvParameterSpec(ByteArray(16).also { it[15] = if (first) 40 else 0x83.toByte() })
+                    javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+                        init(javax.crypto.Cipher.ENCRYPT_MODE, key, iv)
+                        doFinal(segment)
+                    }
+                }
                 "/segment0.ts", "/segment1.ts" -> segment
                 else -> ByteArray(0)
             }
