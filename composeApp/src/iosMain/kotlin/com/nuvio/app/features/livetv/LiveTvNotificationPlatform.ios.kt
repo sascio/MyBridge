@@ -32,17 +32,17 @@ internal actual object LiveTvNotificationPlatform {
         val tracked = requests.mapTo(hashSetOf()) { it.id }
         val stale = pending.filterNot { it.identifier in tracked }.map { it.identifier }
         if (stale.isNotEmpty()) center.removePendingNotificationRequestsWithIdentifiers(stale)
-        suspendCancellableCoroutine<Unit> { continuation ->
-            center.getDeliveredNotificationsWithCompletionHandler { delivered ->
-                val removed = delivered.orEmpty().filterIsInstance<UNNotification>().map { it.request.identifier }
-                    .filter { it.startsWith(prefix) && it !in tracked }
-                if (removed.isNotEmpty()) center.removeDeliveredNotificationsWithIdentifiers(removed)
-                continuation.resume(Unit)
+        val delivered = suspendCancellableCoroutine<List<UNNotificationRequest>> { continuation ->
+            center.getDeliveredNotificationsWithCompletionHandler { items ->
+                continuation.resume(items.orEmpty().filterIsInstance<UNNotification>().map { it.request }
+                    .filter { it.identifier.startsWith(prefix) })
             }
         }
+        val removed = delivered.filterNot { it.identifier in tracked }.map { it.identifier }
+        if (removed.isNotEmpty()) center.removeDeliveredNotificationsWithIdentifiers(removed)
         val fallbackTitle = getString(Res.string.live_tv_reminder_notifications)
         val fallbackBody = getString(Res.string.live_tv_reminder_notification_private)
-        val existing = pending.associateBy { it.identifier }
+        val existing = (delivered + pending).associateBy { it.identifier }
         for (item in requests) {
             val delay = (item.fireAtMillis - Clock.System.now().toEpochMilliseconds()) / 1000.0
             val previous = existing[item.id]?.content

@@ -57,7 +57,7 @@ internal object LiveTvReminderNotifications {
                     liveTvSportsReminderEvents(LiveTvSportsRepository.uiState.value.detailedEvents, LiveTvSportsRepository.follows.value, sportsSettings)
                         .asSequence().filter { it.state == GameState.PRE && it.hasTime && it.startMs > now }.take(16).map { game ->
                             LiveTvNotification("streambridge.live-tv.$profile.sports.${game.id}", game.title, label,
-                                maxOf(now + 1_000, game.startMs - sportsSettings.remindMinutes.coerceAtLeast(0) * 60_000L),
+                                game.startMs - sportsSettings.remindMinutes.coerceAtLeast(0) * 60_000L,
                                 game.startMs + LiveTvReminderGraceMillis)
                         }.toList()
                 }

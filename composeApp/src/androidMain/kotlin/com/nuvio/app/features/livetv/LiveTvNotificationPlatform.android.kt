@@ -42,6 +42,7 @@ internal actual object LiveTvNotificationPlatform {
         val app = context ?: return
         val prefs = app.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
         val previous = prefs.all
+        val handled = app.getSharedPreferences("${preferencesName}_handled", Context.MODE_PRIVATE)
         val manager = WorkManager.getInstance(app)
         val notificationManager = app.getSystemService(NotificationManager::class.java)
         val tasks = requests.associateBy { "live-reminder-${UUID.nameUUIDFromBytes(it.id.toByteArray())}" }
@@ -50,10 +51,12 @@ internal actual object LiveTvNotificationPlatform {
         }.apply()
         (previous.keys - tasks.keys).forEach { name ->
             manager.cancelUniqueWork(name)
+            handled.edit().remove(name).apply()
             notificationManager?.cancel(name, 1)
         }
         tasks.forEach { (name, request) ->
             val version = version(request)
+            if (handled.getString(name, null) == version) return@forEach
             val work = OneTimeWorkRequestBuilder<LiveTvReminderNotificationWorker>()
                 .setInitialDelay((request.fireAtMillis - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setInputData(workDataOf("name" to name, "version" to version, "title" to request.title?.take(250),
@@ -74,6 +77,9 @@ internal actual object LiveTvNotificationPlatform {
         withContext(Dispatchers.Main) {
             val prefs = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
             if (prefs.getString(name, null) != version || System.currentTimeMillis() >= expiresAt) return@withContext
+            val handled = context.getSharedPreferences("${preferencesName}_handled", Context.MODE_PRIVATE)
+            if (handled.getString(name, null) == version) return@withContext
+            handled.edit().putString(name, version).apply()
             if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@withContext
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return@withContext
             val compat = NotificationManagerCompat.from(context)

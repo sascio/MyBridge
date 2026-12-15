@@ -118,7 +118,7 @@ internal fun liveTvNotificationPlan(
             id = "streambridge.live-tv.$profile.${reminder.key}",
             title = reminder.programmeTitle.takeUnless { redact },
             channel = reminder.channelName.takeUnless { redact },
-            fireAtMillis = maxOf(nowMillis + 1_000, reminder.startMillis - LiveTvReminderLeadMillis),
+            fireAtMillis = reminder.startMillis - LiveTvReminderLeadMillis,
             expiresAtMillis = minOf(reminder.endMillis, reminder.startMillis + LiveTvReminderGraceMillis),
         )
     }.toList()
