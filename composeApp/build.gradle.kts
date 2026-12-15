@@ -1065,6 +1065,7 @@ kotlin {
             }
         }
         commonMain.dependencies {
+            implementation("io.ktor:ktor-client-core:${libs.versions.ktor.get()}")
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
             }

@@ -29,6 +29,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         DnsPlatform.initialize(this)
+        com.nuvio.app.features.livetv.recording.LiveTvHlsStorage.initialize(this)
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {

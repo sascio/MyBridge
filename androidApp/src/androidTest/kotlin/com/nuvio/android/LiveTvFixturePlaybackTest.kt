@@ -22,6 +22,8 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvScreen
 import com.nuvio.app.features.livetv.LiveTvSportsRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
+import com.nuvio.app.features.livetv.recording.LiveTvRecordingStatus
 import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.PlatformPlayerSurface
@@ -30,6 +32,8 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.net.URI
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -105,6 +109,55 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun hlsRecordingSavesSegmentsAndPlaysTheLocalRecording() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(video, segment).use { server ->
+            var recordingId = ""
+            var snapshot = PlayerPlaybackSnapshot()
+            var playbackError: String? = null
+            try {
+                compose.runOnUiThread {
+                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
+                        id = "fixture-hls-recording", name = "Fixture HLS",
+                        streamUrl = "http://127.0.0.1:${server.port}/recording.m3u8",
+                        headers = mapOf("X-Fixture-Token" to "fixture"),
+                    )).id
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val recording = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertEquals(LiveTvRecordingStatus.DONE, recording.status)
+                org.junit.Assert.assertTrue(recording.isPlayable)
+                org.junit.Assert.assertTrue("/segment0.ts" in server.requests && "/segment1.ts" in server.requests)
+                org.junit.Assert.assertEquals("fixture", server.requestHeaders["/segment0.ts"]?.get("x-fixture-token"))
+                val index = File(URI(checkNotNull(recording.fileId)))
+                org.junit.Assert.assertTrue(index.readText().contains("#EXT-X-DISCONTINUITY"))
+                org.junit.Assert.assertTrue(index.readText().contains("#EXT-X-ENDLIST"))
+                compose.runOnUiThread {
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            PlatformPlayerSurface(
+                                sourceUrl = checkNotNull(recording.fileId), sourceHeaders = emptyMap(),
+                                modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                                liveStream = false, onControllerReady = {}, onSnapshot = { snapshot = it },
+                                onError = { playbackError = it },
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(40_000) { compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500 } }
+                compose.runOnIdle { assertNull(playbackError) }
+                screenshot("recording-hls.png")
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun sportsSettingsUpdateTheRealSportsRepository() {
         compose.runOnUiThread { LiveTvSportsRepository.refreshIfStale() }
         val original = LiveTvSportsRepository.settings.value
@@ -144,11 +197,12 @@ class LiveTvFixturePlaybackTest {
         }
     }
 
-    private class FixtureServer(private val video: ByteArray) : AutoCloseable {
+    private class FixtureServer(private val video: ByteArray, private val segment: ByteArray = ByteArray(0)) : AutoCloseable {
         private val socket = ServerSocket(0)
         private val running = AtomicBoolean(true)
         val port: Int get() = socket.localPort
         val requests: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val requestHeaders = ConcurrentHashMap<String, Map<String, String>>()
         private val listener = thread(name = "live-tv-fixture-server") {
             while (running.get()) {
                 val connection = try { socket.accept() } catch (_: Exception) { break }
@@ -167,11 +221,16 @@ class LiveTvFixturePlaybackTest {
             }
             val path = request.split(' ').getOrNull(1).orEmpty().substringBefore('?')
             requests.add(path)
+            requestHeaders[path] = headers.toMap()
             val body = when (path) {
                 "/list.m3u" -> ("#EXTM3U\n" +
                     "#EXTINF:-1 group-title=\"News\",Fixture News\n/news.mp4\n" +
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()
                 "/news.mp4", "/sport.mp4" -> video
+                "/recording.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
+                    "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +
+                    "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
+                "/segment0.ts", "/segment1.ts" -> segment
                 else -> ByteArray(0)
             }
             val rangeStart = headers["range"]?.substringAfter("bytes=", "")?.substringBefore('-')?.toIntOrNull()
@@ -180,7 +239,7 @@ class LiveTvFixturePlaybackTest {
             val status = if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
             val output = client.getOutputStream()
             val range = if (rangeStart != null) "Content-Range: bytes $start-${body.lastIndex}/${body.size}\r\n" else ""
-            val contentType = if (path.endsWith(".m3u")) "audio/x-mpegurl" else "video/mp4"
+            val contentType = if (path.endsWith(".m3u") || path.endsWith(".m3u8")) "audio/x-mpegurl" else "video/mp4"
             output.write(("HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size - start}\r\n" +
                 "Accept-Ranges: bytes\r\n${range}Connection: close\r\n\r\n").encodeToByteArray())
             output.write(body, start, body.size - start)

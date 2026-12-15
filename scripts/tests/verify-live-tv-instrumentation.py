@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "sportsSettingsUpdateTheRealSportsRepository",
+    "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
 

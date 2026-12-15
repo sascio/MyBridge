@@ -142,8 +142,10 @@ object LiveTvRecorder {
             // from disk have no attached observer and cannot safely be assumed to run.
             val restored = decodeRecordings(LiveTvStorage.loadRecordingsBlob(profileId)).map { recording ->
                 if (recording.status == LiveTvRecordingStatus.RECORDING) {
-                    recording.captureFileName?.let(DownloadsPlatformDownloader::pausePartialFile)
-                    val partial = recording.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+                    if (recording.captureFileName?.startsWith("hls-") != true) {
+                        recording.captureFileName?.let(DownloadsPlatformDownloader::pausePartialFile)
+                    }
+                    val partial = recording.captureFileName?.let(::resolveCaptureUri)
                     finishLiveTvRecording(
                         recording = recording.copy(fileId = partial ?: recording.fileId),
                         endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
@@ -204,7 +206,7 @@ object LiveTvRecorder {
         preparations.remove(key)?.cancel()
         handles.remove(key)?.handle?.cancel()
         update(profileId, recordingId) { current ->
-            val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+            val partial = current.captureFileName?.let(::resolveCaptureUri)
             finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, current.sizeBytes)
         }
     }
@@ -218,8 +220,12 @@ object LiveTvRecorder {
         val old = recordingsByProfile.getValue(profileId)
         val removed = old.firstOrNull { it.id == recordingId } ?: return
         replace(profileId, old.filterNot { it.id == recordingId })
-        removed.fileId?.let { DownloadsPlatformDownloader.removeFile(it) }
-        removed.captureFileName?.let { DownloadsPlatformDownloader.removePartialFile(it) }
+        if (removed.captureFileName?.startsWith("hls-") == true) {
+            LiveTvHlsStorage.remove(removed.captureFileName)
+        } else {
+            removed.fileId?.let { DownloadsPlatformDownloader.removeFile(it) }
+            removed.captureFileName?.let { DownloadsPlatformDownloader.removePartialFile(it) }
+        }
     }
 
     /** Starts due captures for the active profile and stops elapsed captures for all profiles. */
@@ -289,6 +295,10 @@ object LiveTvRecorder {
         val key = CaptureKey(profileId, recording.id)
         if (key in handles) return
         val token = ++sequence
+        if (isHlsRecordingUrl(channel.streamUrl)) {
+            beginHlsCapture(key, token, profileId, recording, channel)
+            return
+        }
         val item = DownloadItem(
             // The download scheduler is shared between profiles. Its id and filename
             // must not collide when both profiles record the same channel and programme.
@@ -336,14 +346,14 @@ object LiveTvRecorder {
                 onFailure = { message -> dispatch {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+                        val partial = current.captureFileName?.let(::resolveCaptureUri)
                         finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), Clock.System.now().toEpochMilliseconds(), current.sizeBytes, message)
                     }
                 } },
                 onPaused = { dispatch {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        val partial = current.captureFileName?.let(DownloadsPlatformDownloader::resolvePartialFileUri)
+                        val partial = current.captureFileName?.let(::resolveCaptureUri)
                         finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), Clock.System.now().toEpochMilliseconds(), current.sizeBytes)
                     }
                 } },
@@ -356,6 +366,53 @@ object LiveTvRecorder {
         }
         handles[key] = Capture(token, handle)
     }
+
+    private fun beginHlsCapture(
+        key: CaptureKey,
+        token: Long,
+        profileId: Int,
+        recording: LiveTvRecording,
+        channel: LiveTvChannel,
+    ) {
+        val bundle = "hls-$profileId-${recording.id.hashCode()}-${Clock.System.now().toEpochMilliseconds()}-$token"
+        update(profileId, recording.id) { it.copy(captureFileName = bundle) }
+        val job = callbackScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val capturedBytes = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers) { bytes ->
+                    callbackScope.launch {
+                        if (handles[key]?.token == token) update(profileId, recording.id) { it.copy(sizeBytes = bytes) }
+                    }
+                }.capture()
+                if (handles[key]?.token == token) {
+                    handles.remove(key)
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current.copy(fileId = LiveTvHlsStorage.playlistUri(bundle)),
+                            Clock.System.now().toEpochMilliseconds(), maxOf(current.sizeBytes, capturedBytes))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (handles[key]?.token == token) {
+                    handles.remove(key)
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current.copy(fileId = LiveTvHlsStorage.playlistUri(bundle)),
+                            Clock.System.now().toEpochMilliseconds(), current.sizeBytes, error.message ?: "HLS recording failed")
+                    }
+                }
+            }
+        }
+        handles[key] = Capture(token, object : DownloadsTaskHandle { override fun cancel() { job.cancel() } })
+        job.start()
+    }
+
+    private fun resolveCaptureUri(name: String): String? = if (name.startsWith("hls-")) {
+        LiveTvHlsStorage.playlistUri(name)
+    } else DownloadsPlatformDownloader.resolvePartialFileUri(name)
+
+    private fun isHlsRecordingUrl(url: String): Boolean =
+        url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true) ||
+            com.nuvio.app.features.livetv.LiveTvPlaylistLinks.asksForHls(url)
 
     private fun update(profileId: Int, recordingId: String, transform: (LiveTvRecording) -> LiveTvRecording) {
         val old = recordingsByProfile[profileId] ?: return
