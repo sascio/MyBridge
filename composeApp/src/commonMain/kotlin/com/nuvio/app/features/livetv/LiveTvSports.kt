@@ -420,7 +420,7 @@ object LiveTvSportsRepository : SportsPageSource {
             val found = try { oneLeague(candidate) } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { emptyList() }
-            found.forEach { team -> countries.putIfAbsent(team.id, team.copy(leagueId = league.id)) }
+            found.forEach { team -> countries.getOrPut(team.id) { team.copy(leagueId = league.id) } }
         }
         return countries.values.sortedBy { it.fullName.lowercase() }
     }

@@ -453,7 +453,7 @@ object LiveTvRepository {
                     "The addon that provides this channel is no longer available.",
                 ),
             )
-            return channel
+            return channel.copy(streamUrl = "")
         }
         val prefix = addonLiveTvChannelId(source.id, "")
         val upstreamId = channel.id.removePrefix(prefix)
@@ -477,11 +477,11 @@ object LiveTvRepository {
             }
             is AddonChannelResolution.Unavailable -> {
                 _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
-                channel
+                channel.copy(streamUrl = "")
             }
             is AddonChannelResolution.Failed -> {
                 _uiState.value = _uiState.value.copy(addonChannelErrors = listOf(resolved.message))
-                channel
+                channel.copy(streamUrl = "")
             }
         }
     }

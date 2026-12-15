@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,9 @@ import com.nuvio.app.features.livetv.LiveTvSportsRepository
 import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import com.nuvio.app.features.livetv.visibilityRules
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import com.nuvio.app.features.profiles.ProfileRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_sports_reminder_cancel_switch
 import nuvio.composeapp.generated.resources.live_tv_sports_reminder_dismiss
@@ -35,6 +40,7 @@ import nuvio.composeapp.generated.resources.live_tv_sports_reminder_title
 import nuvio.composeapp.generated.resources.live_tv_sports_reminder_watch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
 private data class SportsReminderOffer(
     val event: SportsEvent,
@@ -43,14 +49,17 @@ private data class SportsReminderOffer(
 )
 
 /** Sports game reminders live beside navigation, not only while the Sports page is open. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
 @Composable
 internal fun LiveTvSportsReminderHost(
-    onWatch: (LiveTvChannel) -> Unit,
+    onWatch: (LiveTvChannel, String, Boolean) -> Boolean,
     onOpenGame: (String) -> Unit,
+    completedEventId: String? = null,
 ) {
     var due by remember { mutableStateOf<SportsReminderOffer?>(null) }
     var switching by remember { mutableStateOf(false) }
     val shown = remember { mutableSetOf<String>() }
+    val latestOnWatch by rememberUpdatedState(onWatch)
 
     fun finish(eventId: String) {
         LiveTvSportsRepository.updateFollows { current ->
@@ -60,7 +69,12 @@ internal fun LiveTvSportsReminderHost(
         switching = false
     }
 
+    LaunchedEffect(completedEventId) {
+        if (completedEventId != null && due?.event?.id == completedEventId) finish(completedEventId)
+    }
+
     LaunchedEffect(Unit) {
+        val profileId = ProfileRepository.activeProfileId
         LiveTvSportsRepository.ensureLoaded()
         while (true) {
             val settings = LiveTvSportsRepository.settings.value
@@ -103,6 +117,8 @@ internal fun LiveTvSportsReminderHost(
                     val visible = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
                     val match = LiveTvSportsRepository.matchOffline(listOf(next), visible, state.epgPrograms, now)[next.id]
                         .orEmpty().firstOrNull()
+                    currentCoroutineContext().ensureActive()
+                    if (ProfileRepository.activeProfileId != profileId) return@LaunchedEffect
                     val choice = follows.reminders.firstOrNull { it.eventId == next.id }?.autoSwitch ?: settings.autoSwitch
                     due = SportsReminderOffer(next, match?.channel, choice && match?.sure == true)
                 }
@@ -118,8 +134,14 @@ internal fun LiveTvSportsReminderHost(
             delay((switchAt - 10_000L - Clock.System.now().toEpochMilliseconds()).coerceAtLeast(0L))
             switching = true
             delay(10_000L)
-            finish(offer.event.id)
-            onWatch(offer.channel)
+            val state = LiveTvRepository.uiState.value
+            val channel = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
+                .firstOrNull { it.id == offer.channel.id }
+            val settings = LiveTvSportsRepository.settings.value
+            val follows = LiveTvSportsRepository.follows.value
+            val enabled = follows.reminders.firstOrNull { it.eventId == offer.event.id }?.autoSwitch ?: settings.autoSwitch
+            if (settings.showInSidebar && enabled && channel != null && latestOnWatch(channel, offer.event.id, true)) finish(offer.event.id)
+            else switching = false
         }
     }
     BasicAlertDialog(onDismissRequest = { finish(offer.event.id) }) {
@@ -143,7 +165,12 @@ internal fun LiveTvSportsReminderHost(
                             Text(stringResource(Res.string.live_tv_sports_reminder_open))
                         }
                         offer.channel?.let { channel ->
-                            TextButton(onClick = { finish(offer.event.id); onWatch(channel) }) {
+                            TextButton(onClick = {
+                                val state = LiveTvRepository.uiState.value
+                                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
+                                    .firstOrNull { it.id == channel.id }
+                                if (current != null && latestOnWatch(current, offer.event.id, false)) finish(offer.event.id)
+                            }) {
                                 Text(stringResource(Res.string.live_tv_sports_reminder_watch))
                             }
                         }

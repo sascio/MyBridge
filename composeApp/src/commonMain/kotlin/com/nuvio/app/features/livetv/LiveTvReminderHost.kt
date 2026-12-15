@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,7 +42,7 @@ import kotlin.time.ExperimentalTime
  * ten-second poll and a two-minute auto-dismiss; the same shape is kept, but the
  * decision logic is in [LiveTvReminders] so it can be tested without a clock.
  */
-@OptIn(ExperimentalTime::class)
+@OptIn(ExperimentalTime::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveTvReminderHost(
     onWatch: (LiveTvReminder) -> Boolean,

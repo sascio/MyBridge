@@ -2302,6 +2302,8 @@ internal fun MainAppContent(
                     var reminderChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
                     var pendingProgrammeReminder by remember { mutableStateOf<com.nuvio.app.features.livetv.LiveTvReminder?>(null) }
                     var completedProgrammeReminder by remember { mutableStateOf<com.nuvio.app.features.livetv.LiveTvReminder?>(null) }
+                    var pendingSportsEvent by remember { mutableStateOf<String?>(null) }
+                    var completedSportsEvent by remember { mutableStateOf<String?>(null) }
                     val reminderParental by com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
                         .parentalSettings.collectAsStateWithLifecycle()
                     val reminderUnlocked by com.nuvio.app.features.livetv.LiveTvParentalGate
@@ -2324,14 +2326,20 @@ internal fun MainAppContent(
                         }
                     }, completedReminder = completedProgrammeReminder)
                     com.nuvio.app.features.livetv.sports.LiveTvSportsReminderHost(
-                        onWatch = { channel ->
+                        onWatch = { channel, eventId, automatic ->
                             if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
-                                reminderChannel = channel
+                                if (!automatic) {
+                                    pendingSportsEvent = eventId
+                                    reminderChannel = channel
+                                }
+                                false
                             } else {
                                 LiveTvRepository.markChannelWatched(channel)
                                 onLiveTvChannelClick(channel)
+                                true
                             }
                         },
+                        completedEventId = completedSportsEvent,
                         onOpenGame = { eventId ->
                             com.nuvio.app.features.livetv.sports.LiveTvSportsLaunch.openEvent(eventId)
                             navController.navigate(LiveTvSportsRoute)
@@ -2345,12 +2353,15 @@ internal fun MainAppContent(
                                 reminderChannel = null
                                 completedProgrammeReminder = pendingProgrammeReminder
                                 pendingProgrammeReminder = null
+                                completedSportsEvent = pendingSportsEvent
+                                pendingSportsEvent = null
                                 LiveTvRepository.markChannelWatched(channel)
                                 onLiveTvChannelClick(channel)
                             },
                             onDismiss = {
                                 reminderChannel = null
                                 pendingProgrammeReminder = null
+                                pendingSportsEvent = null
                             },
                         )
                     }
