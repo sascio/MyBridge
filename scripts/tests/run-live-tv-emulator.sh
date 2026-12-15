@@ -9,13 +9,15 @@ log_file="${RUNNER_TEMP:-/tmp}/live-tv-fixture-gradle.log"
     --stacktrace 2>&1 | tee "$log_file"
 status=${PIPESTATUS[0]}
 gradle_status=$status
+report_status=0
+python3 scripts/tests/verify-live-tv-instrumentation.py || report_status=$?
 if (( status == 0 )); then
-    python3 scripts/tests/verify-live-tv-instrumentation.py || status=$?
+    status=$report_status
 fi
 mkdir -p emulator-evidence
 adb pull /sdcard/Pictures/StreamBridgeLiveTvFixture/. emulator-evidence/ || true
 if (( status == 0 )); then
-    for screenshot in channels.png player-news.png player-sport.png sports-settings.png recording-hls.png; do
+    for screenshot in channels.png player-news.png player-sport.png sports-settings.png recording-hls.png guide-programme-details.png multiview-audio-layout.png; do
         if [[ ! -s "emulator-evidence/$screenshot" ]]; then
             echo "::error title=Live TV fixture::Missing screenshot: $screenshot"
             status=1

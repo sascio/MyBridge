@@ -72,5 +72,6 @@ jobs:
           path: |
             emulator-evidence/
             androidApp/build/reports/androidTests/connected/
+            androidApp/build/outputs/androidTest-results/connected/**/TEST-*.xml
           if-no-files-found: ignore
           retention-days: 7
