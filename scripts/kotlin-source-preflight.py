@@ -31,7 +31,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STRINGS = ROOT / "composeApp/src/commonMain/composeResources/values/strings.xml"
 KT_SUFFIX = ".kt"
 
 # Imports that look plausible but are not top-level functions.
@@ -70,9 +69,9 @@ def changed_kotlin_files(base: str) -> list[str]:
 
 
 def defined_strings() -> set[str]:
-    if not STRINGS.exists():
-        return set()
-    return set(re.findall(r'<string name="([^"]+)"', STRINGS.read_text()))
+    values = ROOT / "composeApp/src/commonMain/composeResources/values"
+    return {name for path in values.glob("*.xml")
+            for name in re.findall(r'<string name="([^"]+)"', path.read_text())}
 
 
 def symbol_index() -> dict[str, set[str]]:
@@ -377,10 +376,10 @@ def check_file(
         in_declaration = False
         while cursor >= 0 and index - cursor < 40:
             previous = lines[cursor].rstrip()
+            if previous.endswith((")", "{")):
+                break
             if DECLARATION.search(previous):
                 in_declaration = True
-                break
-            if previous.endswith((")", "{")):
                 break
             cursor -= 1
         if in_declaration:

@@ -325,13 +325,13 @@ class M3uParserTest {
     }
 
     @Test
-    fun aLicencelessWidevineEntryIsDroppedRatherThanOffered() {
-        // A channel that cannot possibly open must not reach the grid as playable.
+    fun aLicencelessWidevineEntryCannotFallBackToClearPlayback() {
         val channel = one(
             "#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha\n" +
                 "#EXTINF:-1,Protected Channel",
         )
-        assertNull(channel.drm)
+        val playback = assertNotNull(channel.drm).toPlaybackDrm()
+        assertEquals(com.nuvio.app.features.player.PlaybackDrmScheme.Unsupported, playback.scheme)
     }
 
     // --- structure ----------------------------------------------------------

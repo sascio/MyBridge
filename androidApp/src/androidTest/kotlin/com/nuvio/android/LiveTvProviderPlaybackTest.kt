@@ -4,10 +4,15 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,6 +23,7 @@ import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvScreen
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,16 +51,27 @@ class LiveTvProviderPlaybackTest {
                     NuvioTheme {
                         val channel = selected
                         if (channel == null) {
-                            LiveTvScreen(onChannelClick = { selected = it })
+                            val scope = rememberCoroutineScope()
+                            LiveTvScreen(onChannelClick = { picked ->
+                                scope.launch {
+                                    val prepared = LiveTvRepository.prepareForPlayback(picked)
+                                    if (prepared.streamUrl.isBlank()) playbackFailed = true else selected = prepared
+                                }
+                            })
                         } else {
                             PlatformPlayerSurface(channel.streamUrl, sourceHeaders = channel.headers, streamType = channel.streamType,
-                                modifier = Modifier.fillMaxSize(), liveStream = true, onControllerReady = {},
+                                modifier = Modifier.fillMaxSize(), liveStream = true, playbackDrm = channel.drm, onControllerReady = {},
                                 onSnapshot = { snapshot = it }, onError = { playbackFailed = it != null })
                         }
                     }
                 }
             }
-            val loaded = runCatching { compose.waitUntil(110_000) { !LiveTvRepository.uiState.value.isLoading } }.isSuccess
+            val loaded = runCatching {
+                compose.waitUntil(110_000) {
+                    val state = LiveTvRepository.uiState.value
+                    imported().isNotEmpty() || (!state.isLoading && state.errorMessage != null)
+                }
+            }.isSuccess
             val channels = imported()
             val error = LiveTvRepository.uiState.value.errorMessage.orEmpty().lowercase()
             val kind = when {
@@ -69,14 +86,26 @@ class LiveTvProviderPlaybackTest {
             // Try several displayed channels: one dead stream should not invalidate a working catalogue.
             var attempted = 0
             for (channel in channels.distinctBy { it.name }.take(16)) {
-                val view = compose.onNodeWithText(channel.name)
-                if (runCatching { view.performClick() }.isFailure) continue
+                val clicked = runCatching {
+                    compose.onNodeWithContentDescription("Search channels").performClick()
+                    compose.onNode(hasSetTextAction()).performTextReplacement(channel.name)
+                    compose.onNodeWithText(channel.name).performScrollTo().performClick()
+                }.isSuccess
+                if (!clicked) {
+                    runCatching { compose.onNodeWithContentDescription("Search channels").performClick() }
+                    continue
+                }
                 attempted++
                 runCatching { compose.waitUntil(23_000) {
                     compose.runOnIdle { playbackFailed || (snapshot.videoWidth > 0 && snapshot.positionMs > 500L) }
                 } }
                 if (compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500L && !playbackFailed }) return
-                compose.runOnUiThread { selected = null; snapshot = PlayerPlaybackSnapshot(); playbackFailed = false }
+                val openedPlayer = compose.runOnUiThread {
+                    val opened = selected != null
+                    selected = null; snapshot = PlayerPlaybackSnapshot(); playbackFailed = false
+                    opened
+                }
+                if (!openedPlayer) compose.onNodeWithContentDescription("Search channels").performClick()
                 if (attempted >= 4) break
             }
             throw AssertionError(if (attempted == 0) "Imported channels were not available in the Live TV UI"

@@ -49,7 +49,6 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         (resources / "strings.xml").write_text(
             '<resources>\n<string name="known">Known</string>\n</resources>\n'
         )
-        cls.module.STRINGS = resources / "strings.xml"
 
     @classmethod
     def tearDownClass(cls):
@@ -198,6 +197,16 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         problems = self.module.check_file(relative, {"known"})
         self.assertEqual(len(problems), 1)
         self.assertIn("scope extension", problems[0])
+
+    def test_split_default_resource_files_are_recognized(self):
+        self.write("composeApp/src/commonMain/composeResources/values/strings_split.xml",
+                   '<resources><string name="split">Split</string></resources>')
+        self.assertIn("split", self.module.defined_strings())
+        self.assertIn("known", self.module.defined_strings())
+
+    def test_class_body_properties_do_not_require_commas(self):
+        relative = self.write("Properties.kt", "class State {\n    var a: Int = 0\n    var b: Int = 1\n}\n")
+        self.assertEqual(self.module.check_file(relative, set()), [])
 
     def test_a_missing_comma_in_a_parameter_list_is_reported(self):
         relative = self.write(

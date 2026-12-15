@@ -170,6 +170,10 @@ actual fun PlatformPlayerSurface(
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
 ) {
+    if (playbackDrm?.scheme == PlaybackDrmScheme.Unsupported) {
+        LaunchedEffect(playbackDrm) { onError("This source has an unsupported or incomplete DRM license declaration.") }
+        return
+    }
     val playerSettings = remember {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState.value
@@ -182,6 +186,7 @@ actual fun PlatformPlayerSurface(
         normalizeStreamType(streamType).orEmpty(),
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
+        playbackDrm,
     )
 
     val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && multiviewMuted == null && playbackDrm == null)
@@ -419,6 +424,7 @@ private fun ExoPlayerSurface(
                             PlaybackDrmScheme.ClearKey -> C.CLEARKEY_UUID
                             PlaybackDrmScheme.Widevine -> C.WIDEVINE_UUID
                             PlaybackDrmScheme.PlayReady -> C.PLAYREADY_UUID
+                            PlaybackDrmScheme.Unsupported -> return@let
                         }
                         setDrmConfiguration(MediaItem.DrmConfiguration.Builder(uuid).setLicenseUri(drm.licenseUrl).build())
                     }
@@ -1054,6 +1060,10 @@ private fun ExoPlayerSurface(
                 latestOnError.value(null)
                 return
             }
+            if (playbackDrm != null) {
+                latestOnError.value("Protected stream could not be played [${error.errorCodeName}]")
+                return
+            }
             InAppLogger.error(
                 "ExoPlayer/Android",
                 "Playback error code=${error.errorCodeName} message=${error.localizedMessage ?: error.message ?: "unknown"} " +
@@ -1065,23 +1075,27 @@ private fun ExoPlayerSurface(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 syncPlayerViewKeepScreenOn()
-                InAppLogger.error(
-                    "ExoPlayer/Android",
-                    "onPlayerError code=${error.errorCodeName} recoverableProbe=${!probeAttempted} " +
-                        "message=${error.localizedMessage ?: error.message ?: "unknown"}",
-                )
-                Log.e(
-                    PLAYER_DIAGNOSTIC_TAG,
-                    "error attempt=${playbackDiagnostics.attempt} " +
-                        "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)} " +
-                        "code=${error.errorCodeName} cause=${error.cause?.javaClass?.simpleName ?: "none"} " +
-                        "positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)} " +
-                        "bufferedMs=${exoPlayer.bufferedPosition.coerceAtLeast(0L)} " +
-                        "durationMs=${exoPlayer.duration.coerceAtLeast(0L)} " +
-                        "message=${diagnosticPlayerMessage(error.message)} " +
-                        "causeChain=${diagnosticThrowableChain(error)}",
-                    error,
-                )
+                if (playbackDrm != null) {
+                    InAppLogger.error("ExoPlayer/Android", "Protected stream error code=${error.errorCodeName}")
+                } else {
+                    InAppLogger.error(
+                        "ExoPlayer/Android",
+                        "onPlayerError code=${error.errorCodeName} recoverableProbe=${!probeAttempted} " +
+                            "message=${error.localizedMessage ?: error.message ?: "unknown"}",
+                    )
+                    Log.e(
+                        PLAYER_DIAGNOSTIC_TAG,
+                        "error attempt=${playbackDiagnostics.attempt} " +
+                            "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)} " +
+                            "code=${error.errorCodeName} cause=${error.cause?.javaClass?.simpleName ?: "none"} " +
+                            "positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)} " +
+                            "bufferedMs=${exoPlayer.bufferedPosition.coerceAtLeast(0L)} " +
+                            "durationMs=${exoPlayer.duration.coerceAtLeast(0L)} " +
+                            "message=${diagnosticPlayerMessage(error.message)} " +
+                            "causeChain=${diagnosticThrowableChain(error)}",
+                        error,
+                    )
+                }
 
                 if (liveEdgeRejoin?.tryRejoin(error, exoPlayer) == true) {
                     InAppLogger.warn("ExoPlayer/Android", "Live stream fell behind its window; rejoining the live edge")

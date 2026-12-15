@@ -18,7 +18,6 @@ import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
-import com.nuvio.app.features.player.parseKodiDrm
 import com.nuvio.app.features.livetv.m3u.ParsedM3uChannel
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
 import com.nuvio.app.features.livetv.recovery.restoreChannelIds
@@ -1407,9 +1406,7 @@ private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?, forceHls: Bo
             epgId = entry.epgId,
             channelNumber = entry.channelNumber,
             catchup = entry.catchup,
-            drm = entry.drm?.let { drm ->
-                parseKodiDrm(drm.scheme, drm.license)?.copy(licenseHeaders = drm.licenseHeaders)
-            },
+            drm = entry.drm?.toPlaybackDrm(),
         )
     }
     return mapped

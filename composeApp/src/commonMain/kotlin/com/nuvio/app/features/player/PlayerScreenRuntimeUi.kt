@@ -521,7 +521,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val liveTvEpgState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
     val liveChannel = activeVideoId?.takeIf { isLiveTvPlayback }?.let { id ->
         liveTvEpgState.channels.firstOrNull { it.id == id } ?: LiveTvChannel(id, activeStreamTitle, activeSourceUrl,
-            logoUrl = activeLogo, group = activeStreamSubtitle)
+            logoUrl = activeLogo, group = activeStreamSubtitle, drm = activePlaybackDrm)
     }
     val liveListings = liveChannel?.let { liveTvEpgState.epgPrograms[it.id] }.orEmpty()
     val liveTvNowProgram = liveListings.currentProgram(liveTvEpgNowMillis)
@@ -738,7 +738,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 if (liveSport != null) PlayerLiveScoreTag(liveSport)
                 PlayerLiveProgrammeControls(
                     liveChannel.copy(name = activeStreamTitle.ifBlank { liveChannel.name }, streamUrl = activeSourceUrl,
-                        headers = activeSourceHeaders, streamType = activeStreamType),
+                        headers = activeSourceHeaders, streamType = activeStreamType, drm = activePlaybackDrm),
                     liveTvNowProgram, profileId,
                     onChannels = { showLiveChannelsPanel = true },
                     onProgramme = { showLiveProgramme = true },

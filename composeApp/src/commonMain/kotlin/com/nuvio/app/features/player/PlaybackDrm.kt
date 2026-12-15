@@ -13,7 +13,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
-enum class PlaybackDrmScheme { ClearKey, Widevine, PlayReady }
+enum class PlaybackDrmScheme { ClearKey, Widevine, PlayReady, Unsupported }
 
 @Serializable
 data class PlaybackDrm(

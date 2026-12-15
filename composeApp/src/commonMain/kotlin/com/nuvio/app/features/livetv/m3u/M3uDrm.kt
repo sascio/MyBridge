@@ -1,5 +1,9 @@
 package com.nuvio.app.features.livetv.m3u
 
+import com.nuvio.app.features.player.PlaybackDrm
+import com.nuvio.app.features.player.PlaybackDrmScheme
+import com.nuvio.app.features.player.parseKodiDrm
+
 /** A resolved request header set, capitalised the way HTTP servers expect. */
 internal fun normalizeHeaderName(key: String): String = when (key.trim().lowercase()) {
     "user-agent", "useragent", "ua" -> "User-Agent"
@@ -90,27 +94,33 @@ internal data class M3uDrm(
     val license: String,
     val licenseHeaders: Map<String, String> = emptyMap(),
     val manifestType: String? = null,
-)
+) {
+    fun toPlaybackDrm(): PlaybackDrm = parseKodiDrm(scheme, license)?.copy(licenseHeaders = licenseHeaders)
+        ?: PlaybackDrm(PlaybackDrmScheme.Unsupported)
+}
 
 /**
  * Reads the DRM out of collected `#KODIPROP` values, or null when the channel is not
  * DRM-protected.
  *
  * `license_type` names the scheme; `license_key` is either a URL, a URL with a
- * `|Header=value&...` tail, or ClearKey `kid:key` pairs. A Widevine/PlayReady entry
- * with no licence URL is pointless to carry, so it is dropped rather than surfaced as
- * a channel that cannot possibly open.
+ * `|Header=value&...` tail, or ClearKey `kid:key` pairs. Retain an unusable
+ * declaration so protected channels cannot fall through to clear playback.
  */
 internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
     val legacy = props["drm_legacy"]?.split('|', limit = 2)
     val raw = (props["license_key"] ?: legacy?.getOrNull(1)).orEmpty().trim()
     val type = (props["license_type"] ?: props["drm"] ?: legacy?.firstOrNull())?.lowercase()
-        ?: if (raw.isNotBlank() && !raw.startsWith("http://", true) && !raw.startsWith("https://", true)) "clearkey" else return null
+        ?: when {
+            raw.isBlank() -> return null
+            raw.startsWith("http://", true) || raw.startsWith("https://", true) -> "unsupported"
+            else -> "clearkey"
+        }
     val scheme = when {
-        "clearkey" in type || "org.w3" in type -> "clearkey"
-        "widevine" in type -> "widevine"
-        "playready" in type -> "playready"
-        else -> return null
+        type in setOf("clearkey", "org.w3.clearkey") -> "clearkey"
+        type in setOf("widevine", "com.widevine.alpha") -> "widevine"
+        type in setOf("playready", "com.microsoft.playready") -> "playready"
+        else -> "unsupported"
     }
     // "url|Header=value&Header2=value|R{SSM}|" - the URL, then optional headers.
     val parts = raw.split('|')
@@ -118,7 +128,6 @@ internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
     val headers = LinkedHashMap<String, String>()
     parts.getOrNull(1)?.takeIf { it.contains('=') }?.let { parseHeaderPairs(it, headers) }
     props["license_headers"]?.takeIf { it.isNotBlank() }?.let { parseHeaderPairs(it, headers) }
-    if (license.isBlank() && scheme != "clearkey") return null
     return M3uDrm(
         scheme = scheme,
         // ClearKey keeps the raw "kid:key" text: it is key material, not a URL.

@@ -2677,7 +2677,8 @@ final class MPVPlayerViewController: UIViewController {
                     if let msg = UnsafeMutablePointer<mpv_event_log_message>(OpaquePointer(eventPtr.pointee.data)) {
                         let prefix = String(cString: msg.pointee.prefix!)
                         let level = String(cString: msg.pointee.level!)
-                        let text = String(cString: msg.pointee.text!)
+                        let rawText = String(cString: msg.pointee.text!)
+                        let text = rawText.contains("cenc_decryption_key") ? "Protected demuxer option diagnostic omitted\n" : rawText
                         self.appendPlaybackLog(prefix: prefix, level: level, text: text)
                         print("[MPV][\(prefix)] \(level): \(text)", terminator: "")
                     }
