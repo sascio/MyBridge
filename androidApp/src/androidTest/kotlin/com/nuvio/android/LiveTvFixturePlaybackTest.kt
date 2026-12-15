@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +35,11 @@ import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import com.nuvio.app.features.livetv.recording.LiveTvRecordingStatus
 import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
 import com.nuvio.app.features.player.AndroidPlaybackEngine
+import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,20 +130,33 @@ class LiveTvFixturePlaybackTest {
             val news = LiveTvChannel("multi-news", "Multi News", "$base/news.mp4")
             val sport = LiveTvChannel("multi-sport", "Multi Sport", "$base/sport.mp4")
             val spare = LiveTvChannel("multi-spare", "Multi Spare", "$base/spare.mp4")
+            val levels = mutableMapOf<Int, PlayerEngineController>()
             try {
                 compose.runOnUiThread {
                     LiveTvMultiviewRepository.start(news)
                     LiveTvMultiviewRepository.add(sport)
                     LiveTvMultiviewRepository.add(spare)
                     compose.activity.setContent {
-                        val state by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
+                        val state by LiveTvMultiviewRepository.state.collectAsState()
                         NuvioTheme {
-                            LiveTvMultiviewScreen(state, LiveTvMultiviewRepository::requestAudio, {}, LiveTvMultiviewRepository::remove)
+                            LiveTvMultiviewScreen(state, LiveTvMultiviewRepository::requestAudio, {}, LiveTvMultiviewRepository::remove,
+                                onTileControllerReady = { slot, controller -> levels[slot] = controller })
                         }
                     }
                 }
                 compose.waitUntil(45_000) { server.requests.containsAll(listOf("/news.mp4", "/sport.mp4", "/spare.mp4")) }
+                compose.runOnIdle {
+                    assertEquals(3, levels.size)
+                    assertEquals(false, requireNotNull(levels[0]?.currentPlayerVolume()).isMuted)
+                    assertEquals(true, requireNotNull(levels[1]?.currentPlayerVolume()).isMuted)
+                    assertEquals(true, requireNotNull(levels[2]?.currentPlayerVolume()).isMuted)
+                }
                 compose.onNodeWithContentDescription("Listen to Multi Sport").performClick()
+                compose.runOnIdle {
+                    assertEquals(true, requireNotNull(levels[0]?.currentPlayerVolume()).isMuted)
+                    assertEquals(false, requireNotNull(levels[1]?.currentPlayerVolume()).isMuted)
+                    assertEquals(true, requireNotNull(levels[2]?.currentPlayerVolume()).isMuted)
+                }
                 compose.onNodeWithContentDescription("Listening to Multi Sport").assertIsDisplayed()
                 compose.onNodeWithText("Layout").performClick()
                 compose.onNodeWithText("Large tile on left").performClick()

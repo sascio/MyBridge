@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.multiview
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.player.PlatformPlayerSurface
+import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerResizeMode
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -70,6 +73,7 @@ fun LiveTvMultiviewScreen(
     onClose: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     tuning: Boolean = false,
+    onTileControllerReady: (Int, PlayerEngineController) -> Unit = { _, _ -> },
 ) {
     var chosenLayout by rememberSaveable { mutableStateOf<LiveTvMultiviewLayout?>(null) }
     var layoutMenu by remember { mutableStateOf(false) }
@@ -121,6 +125,7 @@ fun LiveTvMultiviewScreen(
                             onRemove = { onRemoveTile(tile.slot) },
                             onReplace = onReplace?.takeUnless { tuning }?.let { { it(tile.slot) } },
                             onRetry = onRetry?.takeUnless { tuning }?.let { { it(tile.slot) } },
+                            onControllerReady = { onTileControllerReady(tile.slot, it) },
                             modifier = position,
                         )
                     } else {
@@ -148,22 +153,29 @@ private fun LiveTvMultiviewTileView(
     onRemove: () -> Unit,
     onReplace: (() -> Unit)?,
     onRetry: (() -> Unit)?,
+    onControllerReady: (PlayerEngineController) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var failed by remember(tile.channel, tile.tuneRevision) { mutableStateOf(false) }
     var loading by remember(tile.channel, tile.tuneRevision) { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val tileLabel = stringResource(Res.string.live_tv_multiview_select_tile, tile.channel.name)
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
         key(tile.channel.id, tile.tuneRevision) {
             PlatformPlayerSurface(
                 sourceUrl = tile.channel.streamUrl, sourceHeaders = tile.channel.headers, streamType = tile.channel.streamType,
                 modifier = Modifier.fillMaxSize(), playWhenReady = true, liveStream = true, resizeMode = PlayerResizeMode.Fit,
-                multiviewMuted = !isAudible || !audioPermitted, onControllerReady = {},
+                multiviewMuted = !isAudible || !audioPermitted, onControllerReady = onControllerReady,
                 onSnapshot = { loading = it.isLoading; if (it.isEnded) failed = true }, onError = { failed = it != null },
             )
         }
-        Box(Modifier.matchParentSize().semantics { contentDescription = tileLabel }.clickable(onClick = onSelect))
+        val focusColor = MaterialTheme.colorScheme.primary
+        Box(Modifier.matchParentSize()
+            .then(if (focused) Modifier.border(3.dp, focusColor, RoundedCornerShape(12.dp)) else Modifier)
+            .semantics { contentDescription = tileLabel }
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onSelect))
         if (failed) {
             Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
