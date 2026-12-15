@@ -6,8 +6,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val ChannelsCachePath = "live_tv/channels.json"
-private const val EpgCachePath = "live_tv/epg.json"
+private fun channelsCachePath(profileId: Int, addons: Boolean) =
+    "live_tv/profile_$profileId/${if (addons) "addon-channels" else "channels"}.json"
+private fun epgCachePath(profileId: Int) = "live_tv/profile_$profileId/epg.json"
 
 private val liveTvCacheJson = Json {
     ignoreUnknownKeys = true
@@ -84,8 +85,8 @@ internal class LiveTvCachedEpg(
 )
 
 internal object LiveTvCacheStore {
-    fun loadChannels(): LiveTvCachedChannels? = runCatching {
-        val payload = AppFileCache.read(ChannelsCachePath)?.takeIf(String::isNotBlank) ?: return null
+    fun loadChannels(profileId: Int, addons: Boolean = false): LiveTvCachedChannels? = runCatching {
+        val payload = AppFileCache.read(channelsCachePath(profileId, addons))?.takeIf(String::isNotBlank) ?: return null
         val decoded = liveTvCacheJson.decodeFromString<CachedLiveTvChannelsPayload>(payload)
         LiveTvCachedChannels(
             signature = decoded.signature,
@@ -118,7 +119,7 @@ internal object LiveTvCacheStore {
         )
     }.getOrNull()
 
-    fun saveChannels(signature: String, savedAtMillis: Long, epgUrls: List<String>, channels: List<LiveTvChannel>) {
+    fun saveChannels(profileId: Int, signature: String, savedAtMillis: Long, epgUrls: List<String>, channels: List<LiveTvChannel>, addons: Boolean = false) {
         runCatching {
             val payload = CachedLiveTvChannelsPayload(
                 signature = signature,
@@ -149,12 +150,12 @@ internal object LiveTvCacheStore {
                     )
                 },
             )
-            AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(payload))
+            AppFileCache.write(channelsCachePath(profileId, addons), liveTvCacheJson.encodeToString(payload))
         }
     }
 
-    fun loadEpg(): LiveTvCachedEpg? = runCatching {
-        val payload = AppFileCache.read(EpgCachePath)?.takeIf(String::isNotBlank) ?: return null
+    fun loadEpg(profileId: Int): LiveTvCachedEpg? = runCatching {
+        val payload = AppFileCache.read(epgCachePath(profileId))?.takeIf(String::isNotBlank) ?: return null
         val decoded = liveTvCacheJson.decodeFromString<CachedLiveTvEpgPayload>(payload)
         LiveTvCachedEpg(
             signature = decoded.signature,
@@ -176,7 +177,7 @@ internal object LiveTvCacheStore {
         )
     }.getOrNull()
 
-    fun saveEpg(signature: String, savedAtMillis: Long, programs: Map<String, List<LiveTvEpgProgram>>) {
+    fun saveEpg(profileId: Int, signature: String, savedAtMillis: Long, programs: Map<String, List<LiveTvEpgProgram>>) {
         runCatching {
             val payload = CachedLiveTvEpgPayload(
                 signature = signature,
@@ -196,7 +197,7 @@ internal object LiveTvCacheStore {
                     }
                 },
             )
-            AppFileCache.write(EpgCachePath, liveTvCacheJson.encodeToString(payload))
+            AppFileCache.write(epgCachePath(profileId), liveTvCacheJson.encodeToString(payload))
         }
     }
 }

@@ -107,6 +107,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_addon_unavailable_channels
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.live_tv_button_continue
 import nuvio.composeapp.generated.resources.live_tv_categories
@@ -898,6 +899,16 @@ fun LiveTvScreen(
                     )
                 }
             } else when {
+                uiState.channels.isEmpty() && uiState.addonChannelErrors.isNotEmpty() -> {
+                    item {
+                        HomeEmptyStateCard(
+                            title = stringResource(Res.string.live_tv_load_failed),
+                            message = uiState.addonChannelErrors.take(3).joinToString("\n"),
+                            actionLabel = stringResource(Res.string.action_retry),
+                            onActionClick = LiveTvRepository::refresh,
+                        )
+                    }
+                }
                 uiState.isLoading && uiState.channels.isEmpty() -> {
                     item {
                         Box(
@@ -946,6 +957,23 @@ fun LiveTvScreen(
                 }
 
                 else -> {
+                    if (uiState.addonChannelErrors.isNotEmpty() || uiState.vanishedAddonChannelNames.isNotEmpty()) {
+                        item(key = "addon-channel-status") {
+                            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                uiState.addonChannelErrors.take(3).forEach { error ->
+                                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (uiState.vanishedAddonChannelNames.isNotEmpty()) {
+                                    Text(stringResource(Res.string.live_tv_addon_unavailable_channels,
+                                        uiState.vanishedAddonChannelNames.take(3).joinToString(", ")),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (uiState.addonChannelErrors.isNotEmpty()) {
+                                    TextButton(onClick = LiveTvRepository::refresh) { Text(stringResource(Res.string.action_retry)) }
+                                }
+                            }
+                        }
+                    }
                     if (matchingCategories.isNotEmpty()) {
                         liveTvCategorySearchResults(
                             categories = matchingCategories,

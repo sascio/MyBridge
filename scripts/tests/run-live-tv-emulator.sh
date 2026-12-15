@@ -17,7 +17,7 @@ fi
 mkdir -p emulator-evidence
 adb pull /sdcard/Pictures/StreamBridgeLiveTvFixture/. emulator-evidence/ || true
 if (( status == 0 )); then
-    for screenshot in channels.png player-news.png player-sport.png sports-settings.png recording-hls.png guide-programme-details.png multiview-audio-layout.png; do
+    for screenshot in channels.png player-news.png player-sport.png sports-settings.png recording-hls.png guide-programme-details.png multiview-audio-layout.png addon-channel-player.png; do
         if [[ ! -s "emulator-evidence/$screenshot" ]]; then
             echo "::error title=Live TV fixture::Missing screenshot: $screenshot"
             status=1

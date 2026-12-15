@@ -20,6 +20,7 @@ internal data class AddonChannelSource(
     val catalogId: String,
     val catalogName: String,
     val enabled: Boolean = true,
+    val supportsSkip: Boolean = false,
 ) {
     /** What the settings row shows: the catalog, attributed to its addon. */
     val displayName: String get() = if (catalogName.isBlank()) addonName else "$addonName — $catalogName"
@@ -62,6 +63,7 @@ internal fun discoverAddonChannelSources(manifests: List<AddonManifest>): List<A
                 addonName = manifest.name.ifBlank { "Addon" },
                 catalogId = catalog.id,
                 catalogName = catalog.name,
+                supportsSkip = catalog.extra.any { it.name.equals("skip", ignoreCase = true) },
             )
         }
     }.distinctBy { it.id }
@@ -85,6 +87,7 @@ internal data class AddonChannelLoad(
     val errors: Map<String, String> = emptyMap(),
     /** Source id to how many channels that source produced. */
     val counts: Map<String, Int> = emptyMap(),
+    val failedSourceIds: Set<String> = emptySet(),
 ) {
     val isEmpty: Boolean get() = channels.isEmpty()
 }

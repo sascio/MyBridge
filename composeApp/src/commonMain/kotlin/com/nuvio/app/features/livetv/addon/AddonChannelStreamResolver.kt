@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamParser
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 
 /**
  * Finds a playable link for an addon Live TV channel, at the moment it is tuned in.
@@ -58,6 +59,7 @@ internal object AddonChannelStreamResolver {
 
     /** Only a handful of channels are ever tuned within a cache window. */
     private const val CACHE_LIMIT = 32
+    private const val NO_STREAM = "This channel has no playable stream right now. Try again later."
 
     private val cache = mutableMapOf<String, CachedStreams>()
 
@@ -76,12 +78,15 @@ internal object AddonChannelStreamResolver {
         upstreamId: String,
         type: String,
         forceRefresh: Boolean = false,
+        profileId: Int,
     ): AddonChannelResolution {
         val now = nowMillis()
+        val key = "$profileId|$channelId"
         if (!forceRefresh) {
-            cache[channelId]?.let { cached ->
+            cache[key]?.let { cached ->
                 if (now - cached.atMillis < CACHE_TTL_MS) {
-                    return AddonChannelResolution.Playable(cached.streams)
+                    return if (cached.streams.isEmpty()) AddonChannelResolution.Unavailable(NO_STREAM)
+                    else AddonChannelResolution.Playable(cached.streams)
                 }
             }
         }
@@ -103,6 +108,7 @@ internal object AddonChannelStreamResolver {
         }.fold(
             onSuccess = { parsed -> toPlayableStreams(parsed) },
             onFailure = { error ->
+                if (error is CancellationException) throw error
                 log.w(error) { "Failed to resolve addon channel stream" }
                 return AddonChannelResolution.Failed(describeAddonFailure(error))
             },
@@ -112,12 +118,12 @@ internal object AddonChannelStreamResolver {
             // The addon answered with nothing a player can use. Cached as well, so a
             // channel with no stream is not re-asked on every zap - the answer will not
             // have changed in ninety seconds.
-            cache[channelId] = CachedStreams(now, emptyList())
+            cache[key] = CachedStreams(now, emptyList())
             return AddonChannelResolution.Unavailable(
-                "This channel has no playable stream right now. Try again later.",
+                NO_STREAM,
             )
         }
-        cache[channelId] = CachedStreams(now, streams)
+        cache[key] = CachedStreams(now, streams)
         if (cache.size > CACHE_LIMIT) {
             // Drop the oldest rather than clearing: the channel the viewer is on is
             // probably in here, and a full clear would re-fetch it on the next request.

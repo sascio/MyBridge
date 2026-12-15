@@ -2,6 +2,7 @@ package com.nuvio.app.features.livetv.addon
 
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.home.MetaPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,52 +27,48 @@ internal suspend fun loadAddonChannels(
     val results = coroutineScope {
         enabled.map { source ->
             async {
-                val outcome = runCatching {
-                    fetchCatalogPage(
-                        manifestUrl = source.manifestUrl,
-                        type = LIVE_TV_TYPE,
-                        catalogId = source.catalogId,
-                    )
+                val items = LinkedHashMap<String, MetaPreview>()
+                var skip = 0
+                var failure: Throwable? = null
+                for (pageIndex in 0 until MAX_CATALOG_PAGES) {
+                    val page = try {
+                        fetchCatalogPage(source.manifestUrl, LIVE_TV_TYPE, source.catalogId,
+                            skip = skip, forceRefresh = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        failure = error
+                        break
+                    }
+                    val previousSize = items.size
+                    page.items.forEach { if (it.id !in items) items[it.id] = it }
+                    val next = page.nextSkip ?: break
+                    if (items.size == previousSize || next <= skip || (!source.supportsSkip && page.rawItemCount < 100)) break
+                    skip = next
                 }
-                source to outcome
+                Triple(source, items.values, failure)
             }
         }.awaitAll()
     }
 
     val channels = ArrayList<AddonChannel>()
-    val errors = HashMap<String, String>()
+    val errors = LinkedHashMap<String, String>()
     val counts = HashMap<String, Int>()
-    // A channel is identified by addon + catalogue + upstream id. Two addons offering
-    // the same channel are genuinely distinct sources, so they are not merged; only an
-    // exact repeat within one source is dropped, which is what a paginated catalogue
-    // returning an overlap produces.
-    val seen = HashSet<String>()
-
-    results.forEach { (source, outcome) ->
-        outcome.fold(
-            onSuccess = { page ->
-                var produced = 0
-                page.items.forEach { item ->
-                    val channel = item.toAddonChannel(source)
-                    if (seen.add("${source.id}/${channel.id}")) {
-                        channels += channel
-                        produced++
-                    }
-                }
-                counts[source.id] = produced
-                if (produced == 0) {
-                    errors[source.id] = "This Live TV catalogue returned no channels."
-                }
-            },
-            onFailure = { error ->
-                counts[source.id] = 0
-                errors[source.id] = describeAddonFailure(error)
-            },
-        )
+    val failed = HashSet<String>()
+    results.forEach { (source, items, error) ->
+        channels += items.map { it.toAddonChannel(source) }
+        counts[source.id] = items.size
+        if (error != null) {
+            failed += source.id
+            errors[source.id] = describeAddonFailure(error)
+        } else if (items.isEmpty()) {
+            errors[source.id] = "This Live TV catalogue returned no channels."
+        }
     }
-
-    return AddonChannelLoad(channels = channels, errors = errors, counts = counts)
+    return AddonChannelLoad(channels, errors, counts, failed)
 }
+
+private const val MAX_CATALOG_PAGES = 5
 
 /**
  * A catalogue entry as a channel.

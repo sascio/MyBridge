@@ -1151,6 +1151,7 @@
     <string name="live_tv_no_matching_channels_message">Try another channel name or group.</string>
     <string name="live_tv_empty_title">No channels found</string>
     <string name="live_tv_empty_message">Check your playlists or try refreshing them.</string>
+    <string name="live_tv_addon_unavailable_channels">Add-on channels no longer available: %1$s</string>
     <string name="live_tv_load_failed">Playlist could not be loaded</string>
     <string name="live_tv_no_playlist_title">No playlist configured</string>
     <string name="live_tv_no_playlist_message">Add one or more M3U playlists in Settings > Integrations > Live TV to list channels here.</string>

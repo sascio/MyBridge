@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.MainActivity
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewScreen
@@ -52,6 +54,8 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** Controlled fixture: exercises the real repository, Compose channel list, and player surface. */
 @RunWith(AndroidJUnit4::class)
@@ -119,6 +123,54 @@ class LiveTvFixturePlaybackTest {
                         .firstOrNull { it.source == playlistUrl }
                         ?.let { LiveTvRepository.removePlaylist(it.id) }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun addonChannelsLoadAcrossPagesStayVisibleOnFailureAndTuneWithHeaders() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        FixtureServer(video).use { server ->
+            val url = "http://127.0.0.1:${server.port}/fixture-addon/manifest.json"
+            var selected by mutableStateOf<LiveTvChannel?>(null)
+            var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
+            try {
+                runBlocking { AddonRepository.addAddon(url) }
+                compose.runOnUiThread {
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            val scope = rememberCoroutineScope()
+                            val channel = selected
+                            if (channel == null) {
+                                LiveTvScreen(onChannelClick = { picked ->
+                                    scope.launch { LiveTvRepository.prepareForPlayback(picked).takeIf { it.streamUrl.isNotBlank() }?.let { selected = it } }
+                                })
+                            } else {
+                                PlatformPlayerSurface(channel.streamUrl, sourceHeaders = channel.headers,
+                                    modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                                    liveStream = true, onControllerReady = {}, onSnapshot = { snapshot = it }, onError = {})
+                            }
+                        }
+                    }
+                }
+                compose.waitUntil(60_000) { LiveTvRepository.uiState.value.channels.any { it.name == "Addon Fixture Two" } }
+                org.junit.Assert.assertTrue("/fixture-addon/catalog/tv/news/skip=1.json" in server.requests)
+                server.failAddonCatalog.set(true)
+                compose.runOnUiThread { LiveTvRepository.refresh() }
+                compose.waitUntil(30_000) { LiveTvRepository.uiState.value.addonChannelErrors.isNotEmpty() }
+                compose.onNodeWithText("Addon Fixture Two").performScrollTo().assertIsDisplayed()
+                // An empty stream response is stable, including on the cached second tune.
+                repeat(2) {
+                    compose.onNodeWithText("Addon Fixture One").performScrollTo().performClick()
+                    compose.waitUntil(20_000) { LiveTvRepository.uiState.value.addonChannelErrors.any { it.contains("no playable stream") } }
+                }
+                compose.onNodeWithText("Addon Fixture Two").performScrollTo().performClick()
+                compose.waitUntil(40_000) { compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500L } }
+                assertEquals("addon-fixture", server.requestHeaders["/addon-video.mp4"]?.get("x-fixture-token"))
+                screenshot("addon-channel-player.png")
+            } finally {
+                compose.runOnUiThread { AddonRepository.removeAddon(url) }
             }
         }
     }
@@ -701,6 +753,7 @@ class LiveTvFixturePlaybackTest {
         val requestHeaders = ConcurrentHashMap<String, Map<String, String>>()
         val methods: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val rangeAttempts = java.util.concurrent.atomic.AtomicInteger()
+        val failAddonCatalog = AtomicBoolean(false)
         private val guideAnchor = (System.currentTimeMillis() / 1_800_000L) * 1_800_000L - 1_800_000L
 
         private fun guideXml(): ByteArray {
@@ -741,6 +794,16 @@ class LiveTvFixturePlaybackTest {
                 return@use
             }
             val body = when (path) {
+                "/fixture-addon/manifest.json" -> """{"id":"org.streambridge.fixture.livetv","version":"1.0.0","name":"Live fixture addon","types":["tv"],"resources":["catalog","stream"],"catalogs":[{"type":"tv","id":"news","name":"Channels","extra":[{"name":"skip"}]}]}""".encodeToByteArray()
+                "/fixture-addon/catalog/tv/news.json" -> if (failAddonCatalog.get()) ByteArray(0) else
+                    """{"metas":[{"id":"fixture-one","name":"Addon Fixture One","type":"tv"}]}""".encodeToByteArray()
+                "/fixture-addon/catalog/tv/news/skip=1.json" ->
+                    """{"metas":[{"id":"fixture-two","name":"Addon Fixture Two","type":"tv"}]}""".encodeToByteArray()
+                "/fixture-addon/catalog/tv/news/skip=2.json" -> """{"metas":[]}""".encodeToByteArray()
+                "/fixture-addon/stream/tv/fixture-one.json" -> """{"streams":[]}""".encodeToByteArray()
+                "/fixture-addon/stream/tv/fixture-two.json" ->
+                    """{"streams":[{"name":"720p","url":"http://127.0.0.1:$port/addon-video.mp4","behaviorHints":{"proxyHeaders":{"request":{"X-Fixture-Token":"addon-fixture"}}}}]}""".encodeToByteArray()
+                "/addon-video.mp4" -> video
                 "/entry/catalog" -> "<html><a href='list.m3u'>Open playlist</a></html>".encodeToByteArray()
                 "/entry/list.m3u" -> if (headers["cookie"] == "fixture_session=one") {
                     ("#EXTM3U\n#EXTINF:-1 group-title=\"News\",Fixture News\n../news.mp4\n" +
@@ -798,7 +861,7 @@ class LiveTvFixturePlaybackTest {
                 else if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
             val output = client.getOutputStream()
             val range = if (rangeStart != null && !firstPackedRequest) "Content-Range: bytes $start-$end/${body.size}\r\n" else ""
-            val contentType = if (path == "/mislabelled") "text/plain" else if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"
+            val contentType = if (path.endsWith(".json")) "application/json" else if (path == "/mislabelled") "text/plain" else if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"
             val length = if (firstPackedRequest) 0 else end - start + 1
             output.write(("HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: $length\r\n" +
                 "Accept-Ranges: bytes\r\n${range}Connection: close\r\n\r\n").encodeToByteArray())
