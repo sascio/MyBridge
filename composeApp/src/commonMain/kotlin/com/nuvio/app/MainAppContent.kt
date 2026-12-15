@@ -1686,7 +1686,8 @@ internal fun MainAppContent(
                         streamSubtitle = channel.name,
                         providerName = "Live TV",
                         providerAddonId = "live-tv",
-                        contentType = "live",
+                        // Archive playback must keep its timeline and must not rejoin a live edge.
+                        contentType = "catchup",
                         videoId = "${channel.id}:${programme.startMillis}",
                         parentMetaId = channel.id,
                         parentMetaType = "live",

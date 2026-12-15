@@ -36,6 +36,7 @@ import com.nuvio.app.features.livetv.recording.LiveTvRecordingStatus
 import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.PlayerEngineController
+import com.nuvio.app.features.player.PlayerLiveProgrammeControls
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import org.junit.Assert.assertNull
@@ -410,18 +411,26 @@ class LiveTvFixturePlaybackTest {
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
         val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
         FixtureServer(video, segment).use { server ->
-            var recordingId = ""
+            val channel = LiveTvChannel(id = "fixture-live-stop", name = "Live fixture",
+                streamUrl = "http://127.0.0.1:${server.port}/live.m3u8")
+            val now = System.currentTimeMillis()
+            val programme = LiveTvEpgProgram("Fixture programme", now - 60_000L, now + 600_000L)
             try {
                 compose.runOnUiThread {
-                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
-                        id = "fixture-live-stop", name = "Live fixture",
-                        streamUrl = "http://127.0.0.1:${server.port}/live.m3u8",
-                    )).id
+                    LiveTvRecorder.ensureLoaded()
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            PlayerLiveProgrammeControls(channel, programme, ProfileRepository.activeProfileId, {}, {}, {})
+                        }
+                    }
                 }
+                compose.onNodeWithText("Fixture programme").assertIsDisplayed()
+                compose.onNodeWithText("Record", ignoreCase = true).performClick()
+                val recordingId = LiveTvRecorder.recordings.value.first { it.channelId == channel.id }.id
                 compose.waitUntil(60_000) {
                     LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.isPlayable == true
                 }
-                compose.runOnUiThread { LiveTvRecorder.stop(recordingId) }
+                compose.onNodeWithText("Stop recording", ignoreCase = true).performClick()
                 compose.waitUntil(30_000) {
                     LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
                 }
@@ -429,8 +438,11 @@ class LiveTvFixturePlaybackTest {
                 org.junit.Assert.assertTrue(saved.isPlayable)
                 val playlist = File(URI(checkNotNull(saved.fileId)))
                 org.junit.Assert.assertTrue(playlist.readText().contains("#EXT-X-ENDLIST"))
+                compose.onNodeWithText("Record", ignoreCase = true).assertIsDisplayed()
             } finally {
-                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+                compose.runOnUiThread {
+                    LiveTvRecorder.recordings.value.filter { it.channelId == channel.id }.forEach { LiveTvRecorder.remove(it.id) }
+                }
             }
         }
     }

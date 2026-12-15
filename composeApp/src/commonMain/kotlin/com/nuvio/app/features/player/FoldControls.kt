@@ -142,6 +142,7 @@ internal fun FoldControls(
     modifier: Modifier = Modifier,
     titleLogo: String? = null,
     showTitleLogo: Boolean = false,
+    liveTvControls: (@Composable () -> Unit)? = null,
 ) {
     val currentOnWake by rememberUpdatedState(onWake)
     val contentAlpha by animateFloatAsState(
@@ -255,7 +256,7 @@ internal fun FoldControls(
                     modifier = Modifier.width(SideTileWidth),
                 )
             }
-            Tile(onClick = interact(onSeekBack), modifier = Modifier.weight(1f).fillMaxHeight()) {
+            if (liveTvControls == null) Tile(onClick = interact(onSeekBack), modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Icon(
                     imageVector = Icons.Rounded.Replay10,
                     contentDescription = stringResource(Res.string.compose_player_seek_back_10),
@@ -283,7 +284,7 @@ internal fun FoldControls(
                     )
                 }
             }
-            Tile(onClick = interact(onSeekForward), modifier = Modifier.weight(1f).fillMaxHeight()) {
+            if (liveTvControls == null) Tile(onClick = interact(onSeekForward), modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Icon(
                     imageVector = Icons.Rounded.Forward10,
                     contentDescription = stringResource(Res.string.compose_player_seek_forward_10),
@@ -308,19 +309,23 @@ internal fun FoldControls(
                     PlayerBadges(badges = badges, modifier = Modifier.padding(bottom = 10.dp))
                 }
                 AnimeEnhancementBadge(status = playbackSnapshot.animeEnhancement, modifier = Modifier.padding(bottom = 10.dp))
-                PlayerChapterTitle(chapters = chapters, positionMs = displayedPositionMs)
-                TimelineRow(
-                    chapters = chapters,
-                    playbackSnapshot = playbackSnapshot,
-                    displayedPositionMs = displayedPositionMs,
-                    showRemainingTime = showRemainingTime,
-                    onScrubChange = onScrubChange,
-                    onScrubFinished = {
-                        onInteraction()
-                        onScrubFinished(it)
-                    },
-                    onRuntimeClick = interact(onRuntimeClick),
-                )
+                if (liveTvControls != null) {
+                    liveTvControls()
+                } else {
+                    PlayerChapterTitle(chapters = chapters, positionMs = displayedPositionMs)
+                    TimelineRow(
+                        chapters = chapters,
+                        playbackSnapshot = playbackSnapshot,
+                        displayedPositionMs = displayedPositionMs,
+                        showRemainingTime = showRemainingTime,
+                        onScrubChange = onScrubChange,
+                        onScrubFinished = {
+                            onInteraction()
+                            onScrubFinished(it)
+                        },
+                        onRuntimeClick = interact(onRuntimeClick),
+                    )
+                }
             }
         }
 

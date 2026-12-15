@@ -169,13 +169,13 @@ internal fun PlayerControlActions(
     onRuntimeClick: () -> Unit,
     metrics: PlayerLayoutMetrics,
     resizeMode: PlayerResizeMode,
-    onSubtitleClick: () -> Unit,
+    onSubtitleClick: (() -> Unit)?,
     onAudioClick: () -> Unit,
     onSourcesClick: (() -> Unit)?,
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)?,
-    onSpeedClick: () -> Unit,
+    onSpeedClick: (() -> Unit)?,
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
@@ -193,6 +193,7 @@ internal fun PlayerControlActions(
     onRateClick: (() -> Unit)? = null,
     userRating: Int? = null,
     onInteraction: () -> Unit,
+    showRuntime: Boolean = true,
 ) {
     val availableActions = buildMap<PlayerToolbarButton, PlayerControlAction> {
         onNextEpisodeClick?.let {
@@ -201,26 +202,30 @@ internal fun PlayerControlActions(
                 icon = Icons.Rounded.SkipNext, iconSize = 40.dp,
             )
         }
-        this[PlayerToolbarButton.SPEED] = PlayerControlAction(
-            "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
-            onSpeedClick, icon = Icons.Rounded.Speed,
-            popup = {
-                PlayerSpeedPopup(
-                    visible = speedPickerVisible,
-                    currentSpeed = playbackSnapshot.playbackSpeed,
-                    onSpeedSelected = onSpeedSelected,
-                    onDismiss = onSpeedPickerDismiss,
-                )
-            },
-        )
+        if (onSpeedClick != null) {
+            this[PlayerToolbarButton.SPEED] = PlayerControlAction(
+                "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
+                onSpeedClick, icon = Icons.Rounded.Speed,
+                popup = {
+                    PlayerSpeedPopup(
+                        visible = speedPickerVisible,
+                        currentSpeed = playbackSnapshot.playbackSpeed,
+                        onSpeedSelected = onSpeedSelected,
+                        onDismiss = onSpeedPickerDismiss,
+                    )
+                },
+            )
+        }
         this[PlayerToolbarButton.RESIZE] = PlayerControlAction(
             stringResource(resizeMode.labelRes), onResizeModeClick,
             painter = appIconPainter(AppIconResource.PlayerAspectRatio),
         )
-        this[PlayerToolbarButton.SUBTITLES] = PlayerControlAction(
-            stringResource(Res.string.compose_player_subtitles), onSubtitleClick,
-            painter = appIconPainter(AppIconResource.PlayerSubtitles),
-        )
+        if (onSubtitleClick != null) {
+            this[PlayerToolbarButton.SUBTITLES] = PlayerControlAction(
+                stringResource(Res.string.compose_player_subtitles), onSubtitleClick,
+                painter = appIconPainter(AppIconResource.PlayerSubtitles),
+            )
+        }
         onChaptersClick?.let {
             this[PlayerToolbarButton.CHAPTERS] = PlayerControlAction(
                 stringResource(Res.string.player_chapters), it,
@@ -355,7 +360,7 @@ internal fun PlayerControlActions(
                     }
                 }
             }
-            Box(
+            if (showRuntime) Box(
                 modifier = Modifier
                     .height(44.dp)
                     .widthIn(min = 48.dp)

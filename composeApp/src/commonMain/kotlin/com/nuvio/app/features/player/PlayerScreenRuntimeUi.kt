@@ -18,8 +18,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
@@ -36,7 +36,6 @@ import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.core.logging.InAppLogger
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.features.details.MetaDetailsRepository
@@ -58,7 +57,10 @@ import com.nuvio.app.features.ratings.rememberCanRate
 import com.nuvio.app.features.ratings.rememberUserRating
 import com.nuvio.app.features.ratings.toUserRatingTarget
 import com.nuvio.app.features.tracking.TrackingRatingTarget
+import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
+import com.nuvio.app.features.livetv.nextProgram
 import com.nuvio.app.features.livetv.currentProgram
 import com.nuvio.app.features.livetv.player.liveFrameRateForSession
 import com.nuvio.app.features.livetv.rememberLiveTvEpgNowMillis
@@ -510,15 +512,24 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val userRating = rememberUserRating(userRatingTarget.takeIf { canRate })
     val liveTvEpgNowMillis = rememberLiveTvEpgNowMillis()
     LaunchedEffect(isLiveTvPlayback) {
-        if (isLiveTvPlayback) LiveTvRepository.ensureChannelsLoaded()
+        if (isLiveTvPlayback) {
+            LiveTvRepository.ensureChannelsLoaded()
+            LiveTvRecorder.ensureLoaded()
+        }
     }
     val liveTvEpgState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
-    val liveTvNowProgramTitle = if (isLiveTvPlayback) {
-        activeVideoId?.let { channelId -> liveTvEpgState.epgPrograms[channelId] }
-            ?.currentProgram(liveTvEpgNowMillis)
-            ?.title
-    } else {
-        null
+    val liveChannel = activeVideoId?.takeIf { isLiveTvPlayback }?.let { id ->
+        liveTvEpgState.channels.firstOrNull { it.id == id } ?: LiveTvChannel(id, activeStreamTitle, activeSourceUrl,
+            logoUrl = activeLogo, group = activeStreamSubtitle)
+    }
+    val liveListings = liveChannel?.let { liveTvEpgState.epgPrograms[it.id] }.orEmpty()
+    val liveTvNowProgram = liveListings.currentProgram(liveTvEpgNowMillis)
+    val liveTvNowProgramTitle = liveTvNowProgram?.title
+    var showLiveProgramme by remember(liveChannel?.id) { mutableStateOf(false) }
+    if (showLiveProgramme && liveChannel != null && !isInPip) {
+        PlayerLiveProgrammeDialog(activeStreamTitle.ifBlank { liveChannel.name }, liveTvNowProgram,
+            liveListings.nextProgram(liveTvEpgNowMillis), liveTvEpgNowMillis,
+            onDismiss = { showLiveProgramme = false; controlsVisible = true; controlsActivityTick += 1 })
     }
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
@@ -614,7 +625,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekForward = { seekBy(skipStepMs(PlayerSeekDirection.Forward)) },
             skipBackwardSeconds = playerSettingsUiState.skipBackwardSeconds,
             skipForwardSeconds = playerSettingsUiState.skipForwardSeconds,
-            showSkipButtons = playerSettingsUiState.showSkipButtons,
+            showSkipButtons = playerSettingsUiState.showSkipButtons && !isLiveTvPlayback,
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = if (!isLiveTvPlayback) {
                 {
@@ -699,7 +710,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
-            onSourcesClick = if (!isLiveTvPlayback && activeVideoId != null) {
+            onSourcesClick = if (!isLiveTvPlayback && !parentMetaType.equals("live", ignoreCase = true) && activeVideoId != null) {
                 {
                     openSourcesPanel()
                 }
@@ -720,11 +731,17 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     openDiscTitlesPanel()
                 }
             } else null,
-            onLiveChannelsClick = if (isLiveTvPlayback) {
-                {
-                    showLiveChannelsPanel = true
-                }
-            } else null,
+            onLiveChannelsClick = if (isLiveTvPlayback && liveChannel == null) ({ showLiveChannelsPanel = true }) else null,
+            liveTvControls = if (liveChannel != null) ({
+                PlayerLiveProgrammeControls(
+                    liveChannel.copy(name = activeStreamTitle.ifBlank { liveChannel.name }, streamUrl = activeSourceUrl,
+                        headers = activeSourceHeaders, streamType = activeStreamType),
+                    liveTvNowProgram, profileId,
+                    onChannels = { showLiveChannelsPanel = true },
+                    onProgramme = { showLiveProgramme = true },
+                    onInteraction = { controlsActivityTick += 1 },
+                )
+            }) else null,
             qualityLabel = playerQualityControlLabel(),
             onQualityClick = {
                 openQualityPanel()
