@@ -31,7 +31,7 @@ internal class LiveTvHlsCapture(
 
     private suspend fun fetch(url: String, range: Range? = null): Data {
         val response = client.get(url) {
-            headers.forEach { (key, value) ->
+            this@LiveTvHlsCapture.headers.forEach { (key, value) ->
                 if (!key.equals("Range", true) && !key.equals("Accept-Encoding", true)) header(key, value)
             }
             header(HttpHeaders.AcceptEncoding, "identity")

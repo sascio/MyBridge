@@ -22,7 +22,7 @@ class EmulatorRunnerTest(unittest.TestCase):
             verifier.write_text("import sys; sys.exit(0)\n", encoding="utf-8")
             (root / "adb").write_text(
                 "#!/bin/sh\n" + (
-                    "for name in channels player-news player-sport sports-settings; do echo fake > emulator-evidence/$name.png; done\nexit 0\n"
+                    "for name in channels player-news player-sport sports-settings recording-hls; do echo fake > emulator-evidence/$name.png; done\nexit 0\n"
                     if evidence else "exit 1\n"
                 ), encoding="utf-8")
             (root / "adb").chmod(0o755)
