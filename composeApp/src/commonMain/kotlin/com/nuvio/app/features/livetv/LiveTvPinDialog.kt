@@ -48,6 +48,7 @@ internal fun LiveTvPinDialog(
     onUnlocked: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val ownerProfile = remember { com.nuvio.app.features.profiles.ProfileRepository.activeProfileId }
     var typed by remember { mutableStateOf("") }
     var isWrong by remember { mutableStateOf(false) }
 
@@ -100,7 +101,13 @@ internal fun LiveTvPinDialog(
                         }
                         TextButton(
                             onClick = {
-                                if (LiveTvParentalGate.unlock(groupName, typed, settings)) {
+                                // A dialog can outlive its profile or the settings it
+                                // displayed. Never unlock a later profile with stale state.
+                                LiveTvParentalAndRemindersRepository.ensureLoaded()
+                                if (ownerProfile != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId ||
+                                    settings != LiveTvParentalAndRemindersRepository.parentalSettings.value) {
+                                    onDismiss()
+                                } else if (LiveTvParentalGate.unlock(groupName, typed, settings)) {
                                     onUnlocked()
                                 } else {
                                     isWrong = true
