@@ -38,7 +38,9 @@ object IosLiveTvRecordingWakeups {
     private var backgroundAssertion: UIBackgroundTaskIdentifier = UIBackgroundTaskInvalid
 
     @Serializable
-    private data class Wakeup(val profile: Int, val id: String, val start: Long)
+    private data class Wakeup(val profile: Int, val id: String, val start: Long, val retryAfter: Long = 0) {
+        val readyAt: Long get() = maxOf(start, retryAfter)
+    }
 
     private fun pending(): List<Wakeup> = runCatching {
         json.decodeFromString<List<Wakeup>>(NSUserDefaults.standardUserDefaults.stringForKey(storageKey) ?: "[]")
@@ -63,6 +65,11 @@ object IosLiveTvRecordingWakeups {
                 submit()
             },
         )
+        val existing = pending().associateBy { it.profile to it.id }
+        save(LiveTvRecorder.restoreWakeups(now()).map { (profile, id, start) ->
+            val retry = existing[profile to id]?.takeIf { it.start == start }?.retryAfter ?: 0
+            Wakeup(profile, id, start, retry)
+        })
         submit()
     }
 
@@ -93,7 +100,7 @@ object IosLiveTvRecordingWakeups {
 
     private fun submit() {
         if (!installed) return
-        val next = pending().minOfOrNull { it.start }
+        val next = pending().minOfOrNull { it.readyAt }
         if (next == null) {
             BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(identifier)
             return
@@ -118,14 +125,17 @@ object IosLiveTvRecordingWakeups {
             try {
                 while (true) {
                     val currentTime = now()
-                    val due = pending().filter { it.start <= currentTime }
+                    val due = pending().filter { it.readyAt <= currentTime }
                     if (due.isEmpty()) { success = true; break }
                     var active = false
                     for (item in due) {
                         val started = LiveTvRecorder.startScheduledFromBackground(item.profile, item.id, currentTime)
                         val recording = LiveTvRecorder.backgroundRecording(item.profile, item.id)
                         if (!started || recording == null || !recording.isInProgress) {
-                            save(pending().filterNot { it.profile == item.profile && it.id == item.id })
+                            val remaining = pending().filterNot { it.profile == item.profile && it.id == item.id }
+                            if (LiveTvRecorder.shouldRetryWakeup(recording, currentTime)) {
+                                save(remaining + item.copy(retryAfter = currentTime + 60_000L))
+                            } else save(remaining)
                         } else if (recording.stopAtMillis > 0 && currentTime >= recording.stopAtMillis) {
                             LiveTvRecorder.stopBackgroundRecording(item.profile, item.id, currentTime)
                         } else {

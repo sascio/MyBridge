@@ -88,6 +88,13 @@ data class LiveTvRecording(
         get() = status == LiveTvRecordingStatus.RECORDING || status == LiveTvRecordingStatus.SCHEDULED
 }
 
+internal const val LIVE_TV_RECORDING_INTERRUPTED = "Recording was interrupted"
+
+/** Only an interrupted fixed-window recording resumes automatically; manual captures stay sealed. */
+internal fun LiveTvRecording.canResumeAfterInterruption(nowMillis: Long): Boolean =
+    status.isTerminal && problem == LIVE_TV_RECORDING_INTERRUPTED && channelSnapshot != null &&
+        nowMillis >= startedAtMillis && stopAtMillis > nowMillis
+
 /**
  * How much padding to add around a scheduled recording.
  *

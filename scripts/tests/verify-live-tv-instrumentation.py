@@ -12,6 +12,7 @@ EXPECTED = {
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
     "stoppingLiveHlsSealsAPlayablePlaylist",
+    "interruptedWindowKeepsASealedPartAndStartsASeparateCapture",
     "extensionlessMislabelledHlsIsRecordedAsSegments",
     "encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia",
     "lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange",

@@ -232,4 +232,17 @@ class LiveTvRecordingModelTest {
         assertFalse(hasLiveTvRecording(recordings, channel.id, program(startMillis = now + 5 * 60 * 60_000L)))
         assertFalse(hasLiveTvRecording(recordings, "other", program()))
     }
+    @Test
+    fun recoveryResumesOnlyExplicitlyInterruptedCapturesWithinTheirFixedWindow() {
+        val channel = com.nuvio.app.features.livetv.LiveTvChannel("channel", "Channel", "https://example.test/live.m3u8")
+        val planned = checkNotNull(planManualLiveTvRecording(channel, "Airing", 10_000, 30_000, 0))
+        val interrupted = planned.copy(status = LiveTvRecordingStatus.PARTIAL, problem = LIVE_TV_RECORDING_INTERRUPTED)
+        assertTrue(interrupted.canResumeAfterInterruption(20_000))
+        assertFalse(interrupted.canResumeAfterInterruption(9_000))
+        assertFalse(interrupted.canResumeAfterInterruption(30_000))
+        assertFalse(interrupted.copy(stopAtMillis = 0).canResumeAfterInterruption(20_000))
+        assertFalse(interrupted.copy(problem = null).canResumeAfterInterruption(20_000))
+        assertFalse(interrupted.copy(stopAtMillis = 15_000).canResumeAfterInterruption(20_000))
+    }
+
 }

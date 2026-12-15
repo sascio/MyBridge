@@ -10,6 +10,7 @@ import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.addon.isAddonChannel
+import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -186,12 +187,31 @@ object LiveTvRecorder {
                         recording = recording.copy(fileId = if (hlsBundle != null) partial else partial ?: recording.fileId),
                         endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
                         sizeBytes = bytes,
-                        problem = "Recording was interrupted",
+                        problem = LIVE_TV_RECORDING_INTERRUPTED,
                     )
                 } else recording
             }
             recordingsByProfile[profileId] = restored
             persist(profileId)
+        }
+    }
+
+    internal data class Wakeup(val profile: Int, val id: String, val start: Long)
+
+    /** Rebuild platform work from the persisted schedules, including profiles not on screen. */
+    internal fun restoreWakeups(nowMillis: Long): List<Wakeup> = buildList {
+        for (profile in 1..MAX_PROFILES) {
+            if (profile !in recordingsByProfile && LiveTvStorage.loadRecordingsBlob(profile).isNullOrBlank()) continue
+            loadProfile(profile)
+            repeatsByProfile.getValue(profile).forEach { rule ->
+                val pending = recordingsByProfile.getValue(profile).any { it.repeatRuleId == rule.id && it.isInProgress }
+                if (!pending) queueRepeat(profile, rule, nowMillis, enqueue = false)
+            }
+            recordingsByProfile.getValue(profile).forEach { recording ->
+                if (recording.isInProgress || recording.canResumeAfterInterruption(nowMillis)) {
+                    add(Wakeup(profile, recording.id, recording.startedAtMillis))
+                }
+            }
         }
     }
 
@@ -335,7 +355,7 @@ object LiveTvRecorder {
         persist(owner)
     }
 
-    private fun queueRepeat(owner: Int, rule: RepeatRule, now: Long) {
+    private fun queueRepeat(owner: Int, rule: RepeatRule, now: Long, enqueue: Boolean = true) {
         val entries = recordingsByProfile.getValue(owner)
         if (entries.any { it.repeatRuleId == rule.id && it.status == LiveTvRecordingStatus.SCHEDULED && it.startedAtMillis > now }) return
         val start = nextLiveTvRepeatStart(rule, now, TimeZone.currentSystemDefault()) ?: return
@@ -343,7 +363,7 @@ object LiveTvRecorder {
             ?.copy(id = "${rule.id}-$start", repeatRuleId = rule.id) ?: return
         if (entries.any { it.id == planned.id }) return
         replace(owner, upsertLiveTvRecording(entries, planned))
-        LiveTvRecordingWakeups.schedule(owner, planned.id, planned.startedAtMillis)
+        if (enqueue) LiveTvRecordingWakeups.schedule(owner, planned.id, planned.startedAtMillis)
     }
 
     /** Stops a running capture. A scheduled recording is cancelled without starting it. */
@@ -451,6 +471,9 @@ object LiveTvRecorder {
                 beginCapture(profileId, recording, channel)
             }
         }
+        recordingsByProfile.getValue(profileId).filter { it.canResumeAfterInterruption(nowMillis) }.forEach { interrupted ->
+            startScheduledFromBackground(profileId, interrupted.id, nowMillis)
+        }
         repeatsByProfile.getValue(profileId).forEach { queueRepeat(profileId, it, nowMillis) }
         recordingsByProfile.toMap().forEach { (owner, recordings) ->
             liveTvRecordingsToStop(recordings, nowMillis).forEach { stop(owner, it.id, nowMillis) }
@@ -468,17 +491,18 @@ object LiveTvRecorder {
             repeatsByProfile.getValue(profileId).firstOrNull { it.id == recording.repeatRuleId }
                 ?.let { queueRepeat(profileId, it, nowMillis) }
         }
-        if (recording.problem == "Recording was interrupted" && recording.channelSnapshot != null &&
-            (recording.stopAtMillis <= 0L || nowMillis < recording.stopAtMillis)) {
+        if (recording.canResumeAfterInterruption(nowMillis)) {
+            if (recording.channelSnapshot?.toChannel()?.requiresOriginalProfile() == true && ProfileRepository.activeProfileId != profileId) return false
             // Preserve the recovered file as its own playable part before making a new
             // capture; never append new segments to a bundle whose timeline was lost.
             val old = recordingsByProfile.getValue(profileId)
-            val archive = recording.takeIf { it.isPlayable || (it.sizeBytes > 0 && it.captureFileName != null) }?.copy(id = "${recording.id}-interrupted-$nowMillis")
+            val archive = recording.takeIf { it.isPlayable || (it.sizeBytes > 0 && it.captureFileName != null) }
+                ?.copy(id = "${recording.id}-interrupted-$nowMillis", stopAtMillis = recording.endedAtMillis ?: nowMillis)
             recording = recording.copy(status = LiveTvRecordingStatus.SCHEDULED, endedAtMillis = null,
                 sizeBytes = 0, problem = null, fileId = null, captureFileName = null)
             replace(profileId, old.filterNot { it.id == recordingId } + listOfNotNull(archive, recording))
         }
-        if (recording.status == LiveTvRecordingStatus.RECORDING) return true
+        if (recording.status == LiveTvRecordingStatus.RECORDING) return CaptureKey(profileId, recordingId) !in settling
         if (recording.status != LiveTvRecordingStatus.SCHEDULED || nowMillis < recording.startedAtMillis) return false
         if (recording.stopAtMillis > 0L && nowMillis >= recording.stopAtMillis) {
             update(profileId, recording.id) { finishLiveTvRecording(it, nowMillis, 0, "Scheduled time passed while recording was unavailable") }
@@ -486,14 +510,19 @@ object LiveTvRecorder {
         }
         val channel = recording.channelSnapshot?.toChannel()
             ?: if (profileId == ProfileRepository.activeProfileId) LiveTvRecordingChannels.find(recording.channelId) else null
-        if (channel == null) {
-            update(profileId, recording.id) { finishLiveTvRecording(it, nowMillis, 0, "The scheduled channel is no longer available") }
+        if (channel == null || (channel.requiresOriginalProfile() && ProfileRepository.activeProfileId != profileId)) {
+            // The owner may reopen the app before the window ends, or an older saved
+            // schedule may still be waiting for its catalogue. Do not discard it yet.
             return false
         }
         update(profileId, recording.id) { it.copy(status = LiveTvRecordingStatus.RECORDING) }
         beginCapture(profileId, recording, channel)
         return true
     }
+
+    internal fun shouldRetryWakeup(recording: LiveTvRecording?, nowMillis: Long): Boolean = recording != null &&
+        (recording.canResumeAfterInterruption(nowMillis) ||
+            (recording.isInProgress && (recording.stopAtMillis <= 0 || recording.stopAtMillis > nowMillis)))
 
     fun backgroundRecording(profileId: Int, recordingId: String): LiveTvRecording? {
         loadProfile(profileId)
@@ -510,8 +539,10 @@ object LiveTvRecorder {
         loadProfile(profileId)
         val current = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return
         if (current.status != LiveTvRecordingStatus.RECORDING) return
-        settleCapture(profileId, recordingId, nowMillis, "Recording was interrupted", cancelWakeup = false)
+        settleCapture(profileId, recordingId, nowMillis, LIVE_TV_RECORDING_INTERRUPTED, cancelWakeup = false)
     }
+
+    private fun LiveTvChannel.requiresOriginalProfile() = isAddonChannel() || !stalkerCommand.isNullOrBlank()
 
     private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
         val key = CaptureKey(profileId, recording.id)
@@ -521,7 +552,7 @@ object LiveTvRecorder {
             try {
                 // Add-on streams and portal commands are resolved only at tune-in;
                 // recording their empty/expired catalogue URL cannot produce a video.
-                val requiresProfile = channel.isAddonChannel() || !channel.stalkerCommand.isNullOrBlank()
+                val requiresProfile = channel.requiresOriginalProfile()
                 val playable = if (requiresProfile) {
                     check(ProfileRepository.activeProfileId == profileId) { "This channel must be resolved in its original profile" }
                     LiveTvRepository.prepareForPlayback(channel)

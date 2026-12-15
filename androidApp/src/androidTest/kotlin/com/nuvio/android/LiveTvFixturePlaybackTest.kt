@@ -381,6 +381,42 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun interruptedWindowKeepsASealedPartAndStartsASeparateCapture() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            val owner = ProfileRepository.activeProfileId
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    val now = System.currentTimeMillis()
+                    val channel = LiveTvChannel("interrupted-fixture", "Interrupted fixture", "http://127.0.0.1:${server.port}/live.m3u8")
+                    recordingId = checkNotNull(LiveTvRecorder.scheduleManual(channel, "Interrupted window", now - 1_000, now + 120_000)).id
+                }
+                compose.waitUntil(60_000) { LiveTvRecorder.recordings.value.any { it.id == recordingId && it.isPlayable } }
+                val firstFile = checkNotNull(LiveTvRecorder.recordings.value.first { it.id == recordingId }.fileId)
+                compose.runOnUiThread { LiveTvRecorder.interruptBackgroundRecording(owner, recordingId, System.currentTimeMillis()) }
+                compose.waitUntil(30_000) {
+                    LiveTvRecorder.recordings.value.any { it.id == recordingId && it.status.isTerminal } ||
+                        LiveTvRecorder.recordings.value.any { it.id.startsWith("$recordingId-interrupted-") }
+                }
+                compose.runOnUiThread { LiveTvRecorder.startScheduledFromBackground(owner, recordingId, System.currentTimeMillis()) }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.any { it.id == recordingId && it.isPlayable && it.fileId != firstFile }
+                }
+                val archived = LiveTvRecorder.recordings.value.single { it.id.startsWith("$recordingId-interrupted-") }
+                org.junit.Assert.assertEquals(firstFile, archived.fileId)
+                org.junit.Assert.assertTrue(File(URI(firstFile)).readText().contains("#EXT-X-ENDLIST"))
+            } finally {
+                compose.runOnUiThread {
+                    if (recordingId.isNotBlank()) LiveTvRecorder.recordings.value.filter { it.id == recordingId || it.id.startsWith("$recordingId-interrupted-") }
+                        .forEach { LiveTvRecorder.remove(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
     fun scheduledRecordingStartsForItsOwnerAfterProfileSwitch() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
