@@ -2314,7 +2314,9 @@ internal fun MainAppContent(
                         val state = LiveTvRepository.uiState.value
                         val channel = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
                             .firstOrNull { it.id == reminder.channelId }
-                        if (channel == null) {
+                        if (ProfileRepository.activeProfileId != activePlaybackProfileId) {
+                            false
+                        } else if (channel == null) {
                             LiveTvRepository.ensureChannelsLoaded()
                             false
                         } else {
@@ -2331,7 +2333,9 @@ internal fun MainAppContent(
                     }, completedReminder = completedProgrammeReminder)
                     com.nuvio.app.features.livetv.sports.LiveTvSportsReminderHost(
                         onWatch = { channel, eventId, automatic ->
-                            if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
+                            if (ProfileRepository.activeProfileId != activePlaybackProfileId) {
+                                false
+                            } else if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
                                 if (!automatic) {
                                     pendingSportsEvent = eventId
                                     reminderChannel = channel
