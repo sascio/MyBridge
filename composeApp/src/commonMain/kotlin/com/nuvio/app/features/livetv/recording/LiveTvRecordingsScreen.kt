@@ -59,9 +59,11 @@ fun LiveTvRecordingsScreen(
 ) {
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     val repeats by LiveTvRecorder.repeatRules.collectAsStateWithLifecycle()
+    val series by LiveTvRecorder.seriesRules.collectAsStateWithLifecycle()
     val profile by ProfileRepository.state.collectAsStateWithLifecycle()
     var deletion by remember(profile.activeProfile?.profileIndex) { mutableStateOf<LiveTvRecording?>(null) }
     var repeatCancellation by remember(profile.activeProfile?.profileIndex) { mutableStateOf<RepeatRule?>(null) }
+    var seriesCancellation by remember(profile.activeProfile?.profileIndex) { mutableStateOf<SeriesRule?>(null) }
     val owner = ProfileRepository.activeProfileId
     val now = recordings.filter { it.status == LiveTvRecordingStatus.RECORDING }.sortedByDescending { it.startedAtMillis }
     val scheduled = recordings.filter { it.status == LiveTvRecordingStatus.SCHEDULED }.sortedBy { it.startedAtMillis }
@@ -88,6 +90,18 @@ fun LiveTvRecordingsScreen(
         )
     }
 
+    seriesCancellation?.let { rule ->
+        AlertDialog(onDismissRequest = { seriesCancellation = null },
+            title = { Text(stringResource(Res.string.live_tv_recording_series_cancel)) },
+            text = { Text(stringResource(Res.string.live_tv_recording_series_cancel_help)) },
+            confirmButton = { TextButton(onClick = {
+                if (owner == ProfileRepository.activeProfileId) LiveTvRecorder.removeSeries(rule.id)
+                seriesCancellation = null
+            }) { Text(stringResource(Res.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { seriesCancellation = null }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -100,7 +114,7 @@ fun LiveTvRecordingsScreen(
                 TextButton(onClick = onNewRecording) { Text(stringResource(Res.string.live_tv_recording_new)) }
             }
         }
-        if (recordings.isEmpty() && repeats.isEmpty()) {
+        if (recordings.isEmpty() && repeats.isEmpty() && series.isEmpty()) {
             item {
                 Text(stringResource(Res.string.live_tv_recording_empty),
                     modifier = Modifier.padding(vertical = 32.dp),
@@ -133,6 +147,26 @@ fun LiveTvRecordingsScreen(
                         }
                         IconButton(onClick = { repeatCancellation = rule }) {
                             Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_recording_remove_repeat))
+                        }
+                    }
+                }
+            }
+        }
+        if (series.isNotEmpty()) {
+            item { RecordingSectionTitle(Res.string.live_tv_recording_series_section) }
+            items(series, key = { "rule:${it.id}" }) { rule ->
+                val keep = if (rule.keepLast == 0) stringResource(Res.string.live_tv_recording_series_keep_all)
+                    else stringResource(Res.string.live_tv_recording_series_keep, rule.keepLast)
+                val subtitle = listOfNotNull(rule.channel.name,
+                    if (rule.newOnly) stringResource(Res.string.live_tv_recording_series_new_only) else null, keep).joinToString(" · ")
+                Surface(shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(rule.title, style = MaterialTheme.typography.titleSmall)
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconButton(onClick = { seriesCancellation = rule }) {
+                            Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_recording_series_cancel))
                         }
                     }
                 }

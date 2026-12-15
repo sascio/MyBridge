@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_epg_programme_details
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.live_tv_button_play
@@ -222,6 +223,7 @@ fun LiveTvEpgGuideSheet(
     /** Programme keys that already have a recording scheduled or finished. */
     recordedKeys: Set<String> = emptySet(),
     onRecord: ((LiveTvEpgProgram) -> Unit)? = null,
+    onProgrammeDetails: ((LiveTvEpgProgram) -> Unit)? = null,
     /** Hides the channel from the grid; null on hosts that cannot offer the action. */
     onHideChannel: (() -> Unit)? = null,
     /** Hides the channel's group from the grid; null when the channel has no group. */
@@ -366,9 +368,8 @@ fun LiveTvEpgGuideSheet(
                             null
                         },
                         hasRecording = liveTvRecordingId(channel.id, program.startMillis) in recordedKeys,
-                        onRecord = onRecord?.let { record ->
-                            { record(program) }
-                        },
+                        onRecord = onRecord?.let { record -> { record(program) } },
+                        onProgrammeDetails = onProgrammeDetails?.let { details -> { details(program) } },
                     )
                 }
             }
@@ -384,6 +385,7 @@ private fun LiveTvEpgProgramRow(
     onToggleReminder: (() -> Unit)? = null,
     hasRecording: Boolean = false,
     onRecord: (() -> Unit)? = null,
+    onProgrammeDetails: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val isLive = program.isAiringAt(nowMillis)
@@ -507,6 +509,11 @@ private fun LiveTvEpgProgramRow(
                         style = MaterialTheme.typography.labelMedium,
                         color = if (hasRecording) tokens.colors.accent else tokens.colors.textMuted,
                     )
+                }
+            }
+            if (onProgrammeDetails != null) {
+                TextButton(onClick = onProgrammeDetails, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(Res.string.live_tv_epg_programme_details), style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (onToggleReminder != null) {

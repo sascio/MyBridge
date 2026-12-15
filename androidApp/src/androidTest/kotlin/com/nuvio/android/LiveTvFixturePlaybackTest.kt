@@ -449,6 +449,31 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun seriesRuleSchedulesNewEpisodesAndCancellationRemovesFutureOccurrences() {
+        val now = System.currentTimeMillis()
+        val channel = LiveTvChannel(id = "series-fixture", name = "Series fixture", streamUrl = "http://127.0.0.1:1/never.m3u8")
+        val first = LiveTvEpgProgram("NEW: Fixture drama", now + 3_600_000, now + 5_400_000, episode = "S1 E1")
+        val repeat = first.copy(startMillis = now + 7_200_000, endMillis = now + 9_000_000)
+        val second = repeat.copy(title = "Fixture drama", isNew = true, episode = "S1 E2")
+        val rerun = second.copy(episode = "S1 E3", isNew = false)
+        compose.runOnUiThread {
+            var ruleId = ""
+            try {
+                LiveTvRecorder.scheduleSeries(channel, first, newOnly = true, keepLast = 3)
+                ruleId = LiveTvRecorder.seriesRules.value.single { it.channel.key == channel.id }.id
+                LiveTvRecorder.syncSeries(mapOf(channel.id to listOf(second, first, repeat, rerun)))
+                val queued = LiveTvRecorder.recordings.value.filter { it.seriesRuleId == ruleId }
+                org.junit.Assert.assertEquals(setOf(first.startMillis, second.startMillis), queued.map { it.programmeStartMillis }.toSet())
+                org.junit.Assert.assertEquals(2, queued.size)
+                LiveTvRecorder.removeSeries(ruleId)
+                org.junit.Assert.assertTrue(LiveTvRecorder.recordings.value.none { it.seriesRuleId == ruleId })
+            } finally {
+                if (ruleId.isNotBlank()) LiveTvRecorder.removeSeries(ruleId)
+            }
+        }
+    }
+
+    @Test
     fun sportsSettingsUpdateTheRealSportsRepository() {
         compose.runOnUiThread { LiveTvSportsRepository.refreshIfStale() }
         val original = LiveTvSportsRepository.settings.value

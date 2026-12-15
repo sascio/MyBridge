@@ -16,6 +16,7 @@ EXPECTED = {
     "lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange",
     "manualTimeWindowStopsAtItsEndAndCanBeRemoved",
     "repeatingRecordingQueuesItsNextOccurrenceFromTheBackgroundEntryPoint",
+    "seriesRuleSchedulesNewEpisodesAndCancellationRemovesFutureOccurrences",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
 

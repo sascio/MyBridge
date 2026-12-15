@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.livetv.recording.liveTvRecordingId
 
 internal const val LIVE_TV_GUIDE_SLOT_MILLIS = 30L * 60L * 1000L
 internal const val LIVE_TV_GUIDE_WINDOW_MILLIS = 12L * 60L * 60L * 1000L
@@ -119,6 +122,8 @@ internal fun LazyListScope.liveTvGuideRows(
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
     onProgramClick: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    onProgramDetails: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    recordingIds: Set<String>,
 ) {
     items(channels, key = { "guide:${it.id}" }) { channel ->
         LiveTvGuideRow(
@@ -129,10 +134,13 @@ internal fun LazyListScope.liveTvGuideRows(
             nowMillis = nowMillis,
             onChannelClick = { onChannelClick(channel) },
             onProgramClick = { program -> onProgramClick(channel, program) },
+            onProgramDetails = { program -> onProgramDetails(channel, program) },
+            recordingIds = recordingIds,
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvGuideRow(
     channel: LiveTvChannel,
@@ -142,6 +150,8 @@ private fun LiveTvGuideRow(
     nowMillis: Long,
     onChannelClick: () -> Unit,
     onProgramClick: (LiveTvEpgProgram) -> Unit,
+    onProgramDetails: (LiveTvEpgProgram) -> Unit,
+    recordingIds: Set<String>,
 ) {
     val tokens = MaterialTheme.nuvio
     val windowEnd = windowStart + LIVE_TV_GUIDE_WINDOW_MILLIS
@@ -225,7 +235,7 @@ private fun LiveTvGuideRow(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (airing) tokens.colors.overlaySelected else tokens.colors.surface)
-                            .clickable { onProgramClick(program) }
+                            .combinedClickable(onClick = { onProgramClick(program) }, onLongClick = { onProgramDetails(program) })
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -236,7 +246,7 @@ private fun LiveTvGuideRow(
                                 live = marks.live && !past,
                                 episode = program.episode?.takeIf { it.length <= 12 },
                                 isNew = marks.isNew,
-                                recording = false,
+                                recording = liveTvRecordingId(channel.id, program.startMillis) in recordingIds,
                             )
                             Text(
                                 text = title,

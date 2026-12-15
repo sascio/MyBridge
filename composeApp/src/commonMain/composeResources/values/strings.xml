@@ -3434,6 +3434,16 @@
     <string name="live_tv_recording_remove_repeat">Cancel repeating recording?</string>
     <string name="live_tv_recording_remove_repeat_help">Future occurrences will be cancelled. Existing recordings will be kept.</string>
     <string name="live_tv_recording_delete_confirm">Delete this recording?</string>
+    <string name="live_tv_recording_series">Record series</string>
+    <string name="live_tv_recording_series_active">Series recording scheduled</string>
+    <string name="live_tv_recording_series_new_only">Only new episodes</string>
+    <string name="live_tv_recording_series_keep_all">Keep all episodes</string>
+    <string name="live_tv_recording_series_keep">Keep latest %1$d episodes</string>
+    <string name="live_tv_recording_series_section">Series</string>
+    <string name="live_tv_recording_series_cancel">Cancel series recording?</string>
+    <string name="live_tv_recording_series_cancel_help">Future recordings for this series will be cancelled. Existing recordings will be kept.</string>
+    <string name="live_tv_epg_programme_details">Programme details</string>
+    <string name="live_tv_epg_play_archive">Play from archive</string>
     <string name="live_tv_recording_empty">No recordings yet. Record from a channel or a guide listing.</string>
     <string name="live_tv_recording_start">Record</string>
     <string name="live_tv_recording_stop">Stop recording</string>

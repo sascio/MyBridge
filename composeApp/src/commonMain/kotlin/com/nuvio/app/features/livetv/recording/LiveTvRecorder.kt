@@ -69,12 +69,15 @@ private data class LiveTvRecordingPayload(
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
     val repeatRuleId: String? = null,
+    val seriesRuleId: String? = null,
+    val seriesEpisodeKey: String? = null,
 )
 
 @Serializable
 private data class LiveTvRecordingsPayload(
     val recordings: List<LiveTvRecordingPayload> = emptyList(),
     val repeatRules: List<RepeatRule> = emptyList(),
+    val seriesRules: List<SeriesRule> = emptyList(),
 )
 
 private fun LiveTvRecording.toPayload() = LiveTvRecordingPayload(
@@ -98,6 +101,8 @@ private fun LiveTvRecording.toPayload() = LiveTvRecordingPayload(
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
     repeatRuleId = repeatRuleId,
+    seriesRuleId = seriesRuleId,
+    seriesEpisodeKey = seriesEpisodeKey,
 )
 
 private fun LiveTvRecordingPayload.toRecording() = LiveTvRecording(
@@ -122,6 +127,8 @@ private fun LiveTvRecordingPayload.toRecording() = LiveTvRecording(
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
     repeatRuleId = repeatRuleId,
+    seriesRuleId = seriesRuleId,
+    seriesEpisodeKey = seriesEpisodeKey,
 )
 
 @OptIn(ExperimentalTime::class)
@@ -135,12 +142,15 @@ object LiveTvRecorder {
     val recordings: StateFlow<List<LiveTvRecording>> = _recordings.asStateFlow()
     private val _repeatRules = MutableStateFlow<List<RepeatRule>>(emptyList())
     val repeatRules: StateFlow<List<RepeatRule>> = _repeatRules.asStateFlow()
+    private val _seriesRules = MutableStateFlow<List<SeriesRule>>(emptyList())
+    val seriesRules: StateFlow<List<SeriesRule>> = _seriesRules.asStateFlow()
 
     // All mutable recorder state is confined to the main dispatcher. A capture belongs
     // to the profile that started it, even if a different profile is now on screen.
     private val callbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val recordingsByProfile = mutableMapOf<Int, List<LiveTvRecording>>()
     private val repeatsByProfile = mutableMapOf<Int, List<RepeatRule>>()
+    private val seriesByProfile = mutableMapOf<Int, List<SeriesRule>>()
     private data class CaptureKey(val profileId: Int, val recordingId: String)
     private data class Capture(val token: Long, val handle: DownloadsTaskHandle)
     private val handles = mutableMapOf<CaptureKey, Capture>()
@@ -157,6 +167,7 @@ object LiveTvRecorder {
             // from disk have no attached observer and cannot safely be assumed to run.
             val payload = decodeRecordings(LiveTvStorage.loadRecordingsBlob(profileId))
             repeatsByProfile[profileId] = payload.repeatRules
+            seriesByProfile[profileId] = payload.seriesRules
             val restored = payload.recordings.map { it.toRecording() }.map { recording ->
                 if (recording.status == LiveTvRecordingStatus.RECORDING) {
                     if (recording.captureFileName?.startsWith("hls-") == true) {
@@ -191,6 +202,7 @@ object LiveTvRecorder {
         activeProfile = profileId
         _recordings.value = recordingsByProfile.getValue(profileId)
         _repeatRules.value = repeatsByProfile.getValue(profileId)
+        _seriesRules.value = seriesByProfile.getValue(profileId)
     }
 
     fun onProfileChanged() {
@@ -206,7 +218,7 @@ object LiveTvRecorder {
         val planned = planLiveTvRecording(channel, program, now)
         // Do not start a duplicate transfer for a programme already being captured.
         val existing = recordingsByProfile.getValue(profileId).firstOrNull { it.id == planned.id }
-        if (existing?.isInProgress == true) return existing
+        if (existing?.let { it.isInProgress || it.isPlayable } == true) return existing
         replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), planned))
         if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(profileId, planned, channel)
         LiveTvRecordingWakeups.schedule(profileId, planned.id, planned.startedAtMillis)
@@ -236,6 +248,60 @@ object LiveTvRecorder {
         if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(owner, planned, channel)
         LiveTvRecordingWakeups.schedule(owner, planned.id, planned.startedAtMillis)
         return planned
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
+    fun scheduleSeries(channel: LiveTvChannel, program: LiveTvEpgProgram, newOnly: Boolean, keepLast: Int) {
+        ensureLoaded()
+        val owner = checkNotNull(activeProfile)
+        val title = com.nuvio.app.features.livetv.liveTvTitleMarks(program.title).title
+        val rule = SeriesRule("series-${Uuid.random()}", ChannelSnapshot.of(channel), title,
+            newOnly = newOnly, keepLast = keepLast.coerceIn(0, 100))
+        val existing = seriesByProfile.getValue(owner)
+        val old = existing.firstOrNull { it.channel.key == channel.id && it.norm == rule.norm }
+        if (old == null) replaceSeries(owner, existing + rule)
+        else replaceSeries(owner, existing.map { if (it.id == old.id) it.copy(newOnly = newOnly, keepLast = rule.keepLast) else it })
+        val guide = LiveTvRepository.uiState.value.epgPrograms.toMutableMap()
+        guide[channel.id] = guide[channel.id].orEmpty() + program
+        syncSeries(guide)
+    }
+
+    fun syncSeries(programs: Map<String, List<LiveTvEpgProgram>>) {
+        if (programs.isEmpty()) return
+        ensureLoaded()
+        val owner = checkNotNull(activeProfile)
+        val now = Clock.System.now().toEpochMilliseconds()
+        val entries = recordingsByProfile.getValue(owner).toMutableList()
+        val planned = mutableListOf<LiveTvRecording>()
+        for (rule in seriesByProfile.getValue(owner)) {
+            val channel = rule.channel.toChannel()
+            liveTvSeriesAirings(rule, programs[channel.id].orEmpty(), entries, now).forEach { program ->
+                val item = planLiveTvRecording(channel, program, now).copy(seriesRuleId = rule.id)
+                entries += item
+                planned += item
+            }
+        }
+        if (planned.isEmpty()) return
+        replace(owner, entries)
+        planned.forEach { item ->
+            if (item.status == LiveTvRecordingStatus.RECORDING) beginCapture(owner, item, checkNotNull(item.channelSnapshot).toChannel())
+            LiveTvRecordingWakeups.schedule(owner, item.id, item.startedAtMillis)
+        }
+    }
+
+    fun removeSeries(ruleId: String) {
+        ensureLoaded()
+        val owner = checkNotNull(activeProfile)
+        replaceSeries(owner, seriesByProfile.getValue(owner).filterNot { it.id == ruleId })
+        recordingsByProfile.getValue(owner)
+            .filter { it.seriesRuleId == ruleId && it.status == LiveTvRecordingStatus.SCHEDULED }
+            .forEach { remove(it.id) }
+    }
+
+    private fun replaceSeries(owner: Int, rules: List<SeriesRule>) {
+        seriesByProfile[owner] = rules
+        if (activeProfile == owner) _seriesRules.value = rules
+        persist(owner)
     }
 
     @OptIn(ExperimentalUuidApi::class)
@@ -338,6 +404,13 @@ object LiveTvRecorder {
         val removed = old.firstOrNull { it.id == recordingId } ?: return
         replace(profileId, old.filterNot { it.id == recordingId })
         if (removed.status == LiveTvRecordingStatus.SCHEDULED) {
+            val series = seriesByProfile.getValue(profileId)
+            if (removed.seriesRuleId != null && series.any { it.id == removed.seriesRuleId }) {
+                replaceSeries(profileId, series.map { rule ->
+                    if (rule.id != removed.seriesRuleId) rule
+                    else rule.copy(skippedStarts = rule.skippedStarts + removed.programmeStartMillis)
+                })
+            }
             val rule = repeatsByProfile.getValue(profileId).firstOrNull { it.id == removed.repeatRuleId }
             if (rule != null) {
                 val now = Clock.System.now().toEpochMilliseconds()
@@ -624,7 +697,26 @@ object LiveTvRecorder {
     private fun update(profileId: Int, recordingId: String, transform: (LiveTvRecording) -> LiveTvRecording) {
         val old = recordingsByProfile[profileId] ?: return
         if (old.none { it.id == recordingId }) return
-        replace(profileId, old.map { if (it.id == recordingId) transform(it) else it })
+        val before = old.first { it.id == recordingId }
+        val updated = transform(before)
+        val revised = old.map { if (it.id == recordingId) updated else it }
+        val episode = updated.seriesEpisodeKey
+        val series = seriesByProfile.getValue(profileId)
+        val rule = series.firstOrNull { it.id == updated.seriesRuleId }
+        if (!before.status.isTerminal && updated.status.isTerminal && updated.isPlayable && episode != null && rule != null) {
+            replaceSeries(profileId, series.map { if (it.id == rule.id) it.copy(seen = (it.seen + episode).distinct().takeLast(4096)) else it })
+            val expired = if (rule.keepLast > 0) revised.filter { it.seriesRuleId == rule.id && it.status.isTerminal && it.isPlayable }
+                .sortedByDescending { it.programmeStartMillis }.drop(rule.keepLast) else emptyList()
+            expired.forEach { recording ->
+                val bundle = recording.captureFileName
+                if (bundle?.startsWith("hls-") == true) LiveTvHlsStorage.remove(bundle)
+                else {
+                    recording.fileId?.let(DownloadsPlatformDownloader::removeFile)
+                    bundle?.let(DownloadsPlatformDownloader::removePartialFile)
+                }
+            }
+            replace(profileId, revised.filterNot { it in expired })
+        } else replace(profileId, revised)
     }
 
     private fun replace(profileId: Int, recordings: List<LiveTvRecording>) {
@@ -639,7 +731,7 @@ object LiveTvRecorder {
             LiveTvStorage.saveRecordingsBlob(
                 profileId,
                 json.encodeToString(LiveTvRecordingsPayload(recordings = recordings.map { it.toPayload() },
-                    repeatRules = repeatsByProfile[profileId].orEmpty())),
+                    repeatRules = repeatsByProfile[profileId].orEmpty(), seriesRules = seriesByProfile[profileId].orEmpty())),
             )
         }
     }

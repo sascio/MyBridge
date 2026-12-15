@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
+import com.nuvio.app.features.livetv.recording.liveTvRecordingId
+import com.nuvio.app.features.livetv.recording.liveTvSeriesTitle
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
 import kotlin.time.Clock
 import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
@@ -197,6 +199,7 @@ fun LiveTvScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     var customGroupId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
     var customGroupsOpen by remember(profileState.activeProfile?.profileIndex) { mutableStateOf(false) }
+    var programmeDetails by remember(profileState.activeProfile?.profileIndex) { mutableStateOf<Pair<String, LiveTvEpgProgram>?>(null) }
     val activeCustomGroup = uiState.customGroups.firstOrNull { it.id == customGroupId }
     val visibility = remember(uiState.hiddenGroupIds, uiState.hiddenChannelIds, uiState.hiddenPlaylistIds,
         uiState.hiddenGroupTags, uiState.keptChannelIds, uiState.favoriteChannelIds, uiState.customGroups,
@@ -326,6 +329,8 @@ fun LiveTvScreen(
     val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
     val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
+    val seriesRules by LiveTvRecorder.seriesRules.collectAsStateWithLifecycle()
+    val recordedKeys = remember(recordings) { recordings.filter { it.isInProgress || it.isPlayable }.mapTo(hashSetOf()) { it.id } }
     val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
     // Display-name overrides must never change the group used for parental checks.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
@@ -718,6 +723,8 @@ fun LiveTvScreen(
                         windowStart = guideWindowStart,
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
+                        recordingIds = recordedKeys,
+                        onProgramDetails = { channel, program -> programmeDetails = channel.id to program },
                         onProgramClick = { channel, program ->
                             // A finished programme replays from the provider's archive
                             // when the playlist offers one; without an archive there
@@ -735,7 +742,7 @@ fun LiveTvScreen(
                                 catchupUrl != null -> gatedChannel(channel) { approved ->
                                     onCatchupClick(approved, program, catchupUrl)
                                 }
-                                else -> guideChannelId = channel.id
+                                else -> programmeDetails = channel.id to program
                             }
                         },
                     )
@@ -960,6 +967,42 @@ fun LiveTvScreen(
             )
         }
 
+        programmeDetails?.let { (channelId, selection) ->
+            val channel = visibleChannels.firstOrNull { it.id == channelId }
+            val program = uiState.epgPrograms[channelId]?.firstOrNull { it.startMillis == selection.startMillis } ?: selection
+            if (channel != null) {
+                val isAiring = program.isAiringAt(epgNowMillis)
+                val archive = if (isAiring) null else runCatching { buildLiveTvCatchupUrl(channel, program, epgNowMillis) }.getOrNull()
+                val isUpcoming = program.startMillis > epgNowMillis
+                val recordable = program.endMillis > epgNowMillis
+                val series = seriesRules.firstOrNull { it.channel.key == channelId && it.norm == liveTvSeriesTitle(program.title) }
+                LiveTvProgrammeActionsDialog(
+                    channel = channel, program = program, isArchive = archive != null,
+                    hasRecording = liveTvRecordingId(channelId, program.startMillis) in recordedKeys,
+                    hasReminder = reminders.any { it.channelId == channelId && it.startMillis == program.startMillis },
+                    series = series,
+                    onPlay = when {
+                        isAiring -> ({ programmeDetails = null; playChannel(channel) })
+                        archive != null -> ({ programmeDetails = null; gatedChannel(channel) { onCatchupClick(it, program, archive) } })
+                        else -> null
+                    },
+                    onRecord = if (recordable) ({
+                        programmeDetails = null
+                        gatedChannel(channel) { LiveTvRecorder.schedule(it, program) }
+                    }) else null,
+                    onSaveSeries = { newOnly, keep ->
+                        programmeDetails = null
+                        gatedChannel(channel) { LiveTvRecorder.scheduleSeries(it, program, newOnly, keep) }
+                    },
+                    onReminder = if (isUpcoming) ({
+                        programmeDetails = null
+                        gatedChannel(channel) { LiveTvParentalAndRemindersRepository.toggleReminder(it, program) }
+                    }) else null,
+                    onDismiss = { programmeDetails = null },
+                )
+            }
+        }
+
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
@@ -975,7 +1018,11 @@ fun LiveTvScreen(
                 onToggleReminder = { program ->
                     LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
                 },
-                recordedKeys = recordings.map { it.id }.toSet(),
+                recordedKeys = recordedKeys,
+                onProgrammeDetails = { program ->
+                    guideChannelId = null
+                    programmeDetails = guideChannel.id to program
+                },
                 onRecord = { program ->
                     gatedChannel(guideChannel) { channel -> LiveTvRecorder.schedule(channel, program) }
                 },

@@ -899,6 +899,7 @@ object LiveTvRepository {
                 },
             )
             if (programs.isNotEmpty()) {
+                com.nuvio.app.features.livetv.recording.LiveTvRecorder.syncSeries(programs)
                 restoredEpg = LiveTvCachedEpg(epgSignature, nowMillis, programs)
                 withContext(Dispatchers.Default) {
                     LiveTvCacheStore.saveEpg(epgSignature, nowMillis, programs)
@@ -920,6 +921,7 @@ object LiveTvRepository {
             isEpgLoading = false,
             epgErrorMessage = null,
         )
+        com.nuvio.app.features.livetv.recording.LiveTvRecorder.syncSeries(restored.programs)
         return true
     }
 

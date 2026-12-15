@@ -75,6 +75,8 @@ data class LiveTvRecording(
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
     val repeatRuleId: String? = null,
+    val seriesRuleId: String? = null,
+    val seriesEpisodeKey: String? = null,
 ) {
     /** Whether the user can play what was captured. */
     val isPlayable: Boolean
@@ -115,7 +117,8 @@ internal fun planLiveTvRecording(
         channelLogoUrl = channel.logoUrl,
         channelSnapshot = ChannelSnapshot.of(channel),
         title = program.title,
-        subtitle = program.description,
+        subtitle = listOfNotNull(program.episode, program.subTitle).takeIf { it.isNotEmpty() }?.joinToString(" · "),
+        description = program.description,
         source = LiveTvRecordingSource.PROGRAMME,
         // A programme that has already started is recorded from now, so the state
         // says "recording" rather than promising something that cannot happen.
@@ -128,6 +131,7 @@ internal fun planLiveTvRecording(
         stopAtMillis = program.endMillis + LiveTvRecordingPaddingMillis,
         programmeStartMillis = program.startMillis,
         programmeEndMillis = program.endMillis,
+        seriesEpisodeKey = liveTvSeriesEpisodeId(program),
     )
 }
 

@@ -153,6 +153,7 @@ data class SeriesRule(
     val seen: List<String> = emptyList(),
     /** Only airings the guide marks as new ("NEW", "(New)", or the guide's own new tag). */
     val newOnly: Boolean = false,
+    val skippedStarts: Set<Long> = emptySet(),
 ) {
     val norm: String
         get() = LiveTvRecordingEpisodeKey.normalizeTitle(title)
