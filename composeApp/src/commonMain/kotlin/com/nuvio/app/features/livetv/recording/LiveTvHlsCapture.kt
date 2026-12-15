@@ -4,13 +4,16 @@ import com.nuvio.app.features.livetv.resolveLiveTvPlaylistReference
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.head
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.math.ceil
 
 /** A recording owns its network session and its on-disk HLS bundle. */
@@ -220,3 +223,29 @@ internal class LiveTvHlsCapture(
 }
 
 internal expect fun liveTvHlsHttpClient(): HttpClient
+
+/** Some providers expose HLS at extensionless addresses. A bounded HEAD never consumes a live stream. */
+internal suspend fun probeLiveTvHls(url: String, headers: Map<String, String>): Boolean {
+    if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false
+    val client = liveTvHlsHttpClient()
+    val sourceHeaders = headers
+    return try {
+        withTimeout(8_000) {
+            val response = client.head(url) {
+                sourceHeaders.forEach { (key, value) -> header(key, value) }
+            }
+            if (response.status.value !in 200..299) false else {
+                val type = response.headers[HttpHeaders.ContentType].orEmpty().substringBefore(';').trim().lowercase()
+                type in setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl") ||
+                    response.call.request.url.toString().substringBefore('?').endsWith(".m3u8", true)
+            }
+        }
+    } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        false
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    } finally { client.close() }
+}

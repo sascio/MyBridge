@@ -353,7 +353,14 @@ object LiveTvRecorder {
                     throw CancellationException("Profile changed while preparing recording")
                 }
                 if (playable.streamUrl.isBlank()) error("No playable stream was returned for this channel")
-                beginPreparedCapture(profileId, recording, playable)
+                val hls = isHlsRecordingUrl(playable.streamUrl) ||
+                    playable.streamType?.let { it.contains("hls", true) || it.contains("mpegurl", true) || it.contains("m3u8", true) } == true ||
+                    probeLiveTvHls(playable.streamUrl, playable.headers)
+                currentCoroutineContext().ensureActive()
+                if (requiresProfile && ProfileRepository.activeProfileId != profileId) {
+                    throw CancellationException("Profile changed while preparing recording")
+                }
+                beginPreparedCapture(profileId, recording, playable, hls)
             } catch (cancelled: CancellationException) {
                 // An explicit Stop/Remove already removed the pending job. A profile
                 // change instead settles the original owner's item without touching
@@ -376,11 +383,11 @@ object LiveTvRecorder {
         job.start()
     }
 
-    private fun beginPreparedCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
+    private fun beginPreparedCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel, hls: Boolean) {
         val key = CaptureKey(profileId, recording.id)
         if (key in handles) return
         val token = ++sequence
-        if (isHlsRecordingUrl(channel.streamUrl)) {
+        if (hls) {
             beginHlsCapture(key, token, profileId, recording, channel)
             return
         }
