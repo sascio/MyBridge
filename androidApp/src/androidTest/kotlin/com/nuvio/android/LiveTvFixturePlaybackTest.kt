@@ -187,7 +187,8 @@ class LiveTvFixturePlaybackTest {
                 }
                 compose.runOnIdle {
                     val saved = checkNotNull(LiveTvRecorder.backgroundRecording(originalProfile, recordingId))
-                    org.junit.Assert.assertEquals(LiveTvRecordingStatus.DONE, saved.status)
+                    // The finite fixture ends before the padded programme window.
+                    org.junit.Assert.assertEquals(LiveTvRecordingStatus.PARTIAL, saved.status)
                     org.junit.Assert.assertTrue(saved.isPlayable)
                     org.junit.Assert.assertTrue(LiveTvRecorder.recordings.value.none { it.id == recordingId })
                 }
