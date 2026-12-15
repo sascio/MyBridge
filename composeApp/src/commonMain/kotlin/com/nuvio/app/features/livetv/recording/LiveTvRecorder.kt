@@ -232,9 +232,13 @@ object LiveTvRecorder {
             update(profileId, recordingId) { current ->
                 if (!current.isInProgress || current.captureFileName != expectedBundle) return@update current
                 val partial = current.captureFileName?.let(::resolveCaptureUri)
-                val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
-                    ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
-                finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, bytes, problem)
+                val bundle = current.captureFileName?.takeIf { it.startsWith("hls-") }
+                val bytes = when {
+                    bundle == null -> current.sizeBytes
+                    partial == null -> 0L // Segments alone are not a playable HLS recording.
+                    else -> maxOf(current.sizeBytes, LiveTvHlsStorage.size(bundle))
+                }
+                finishLiveTvRecording(current.copy(fileId = if (bundle != null) partial else partial ?: current.fileId), now, bytes, problem)
             }
         }
         if (job != null && expectedBundle?.startsWith("hls-") == true) {
@@ -501,8 +505,10 @@ object LiveTvRecorder {
                 if (handles[key]?.token == token) {
                     handles.remove(key)
                     update(profileId, recording.id) { current ->
-                        finishLiveTvRecording(current.copy(fileId = LiveTvHlsStorage.playlistUri(bundle)),
-                            Clock.System.now().toEpochMilliseconds(), current.sizeBytes, error.message ?: "HLS recording failed")
+                        val playlist = LiveTvHlsStorage.playlistUri(bundle)
+                        val bytes = if (playlist == null) 0L else maxOf(current.sizeBytes, LiveTvHlsStorage.size(bundle))
+                        finishLiveTvRecording(current.copy(fileId = playlist),
+                            Clock.System.now().toEpochMilliseconds(), bytes, error.message ?: "HLS recording failed")
                     }
                 }
             }
