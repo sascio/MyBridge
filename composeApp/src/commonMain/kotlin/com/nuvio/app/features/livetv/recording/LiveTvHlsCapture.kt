@@ -2,14 +2,13 @@ package com.nuvio.app.features.livetv.recording
 
 import com.nuvio.app.features.livetv.resolveLiveTvPlaylistReference
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.http.contentLength
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -35,20 +34,43 @@ internal class LiveTvHlsCapture(
     private var totalBytes = 0L
     private val client = liveTvHlsHttpClient()
 
-    private suspend fun fetch(url: String, range: Range? = null): Data {
-        val response = client.get(url) {
+    private suspend fun fetch(url: String, range: Range? = null, maxBytes: Int = 128 * 1024 * 1024): Data {
+        return client.prepareGet(url) {
             this@LiveTvHlsCapture.headers.forEach { (key, value) ->
                 if (!key.equals("Range", true) && !key.equals("Accept-Encoding", true)) header(key, value)
             }
             header(HttpHeaders.AcceptEncoding, "identity")
             if (range != null) header(HttpHeaders.Range, "bytes=${range.start}-${range.start + range.length - 1}")
+        }.execute { response ->
+            if (response.status.value !in 200..299 || (range != null && response.status.value != 206)) {
+                error("HLS request failed (HTTP ${response.status.value})")
+            }
+            if (range != null) {
+                val contentRange = response.headers[HttpHeaders.ContentRange].orEmpty()
+                val match = Regex("bytes (\\d+)-(\\d+)/(?:\\d+|\\*)", RegexOption.IGNORE_CASE).matchEntire(contentRange.trim())
+                check(match?.groupValues?.get(1)?.toLongOrNull() == range.start &&
+                    match?.groupValues?.get(2)?.toLongOrNull() == range.start + range.length - 1) { "Invalid HLS byte range response" }
+            }
+            val length = response.contentLength()
+            require(length == null || length <= maxBytes) { "HLS response is too large" }
+            val input = response.bodyAsChannel()
+            val chunks = mutableListOf<ByteArray>()
+            var count = 0
+            while (true) {
+                val buffer = ByteArray(minOf(64 * 1024, maxBytes - count + 1))
+                val read = input.readAvailable(buffer, 0, buffer.size)
+                if (read < 0) break
+                if (read == 0) continue
+                count += read
+                require(count <= maxBytes) { "HLS response is too large" }
+                chunks += buffer.copyOf(read)
+            }
+            if (range != null && count.toLong() != range.length) error("Incomplete HLS byte range")
+            val bytes = ByteArray(count)
+            var offset = 0
+            chunks.forEach { chunk -> chunk.copyInto(bytes, offset); offset += chunk.size }
+            Data(response.call.request.url.toString(), bytes)
         }
-        if (response.status.value !in 200..299 || (range != null && response.status.value != 206)) {
-            error("HLS request failed (HTTP ${response.status.value})")
-        }
-        val bytes = response.body<ByteArray>()
-        if (range != null && bytes.size.toLong() != range.length) error("Incomplete HLS byte range")
-        return Data(response.call.request.url.toString(), bytes)
     }
 
     private fun attribute(line: String, name: String): String? =
@@ -128,7 +150,7 @@ internal class LiveTvHlsCapture(
         val hasSegments: Boolean get() = saved.isNotEmpty()
 
         suspend fun read(): Media {
-            val data = fetch(url)
+            val data = fetch(url, maxBytes = 4 * 1024 * 1024)
             url = data.url
             return parse(data.url, data.bytes.decodeToString())
         }
@@ -185,7 +207,7 @@ internal class LiveTvHlsCapture(
         var video: Track? = null
         var audio: Track? = null
         try {
-            val first = fetch(sourceUrl)
+            val first = fetch(sourceUrl, maxBytes = 4 * 1024 * 1024)
             val text = first.bytes.decodeToString()
             val choice = if (text.contains("#EXT-X-STREAM-INF:")) choose(first.url, text) ?: error("HLS master has no playable variant") else null
             val videoTrack = Track(choice?.video ?: first.url, "v", if (choice?.audio == null) "index.m3u8" else "video.m3u8")
