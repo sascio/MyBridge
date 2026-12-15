@@ -8,6 +8,29 @@ release for these entries.
 > the eventual release notes are assembled from one place instead of being
 > reconstructed from commit history.
 
+## Live TV: provider checks, add-on resilience, groups and Sports (not released)
+
+- Keep add-on channel catalogs on disk per profile, including offline startup
+  when an installed source's manifest cannot load. Preserve rows during a catalog
+  outage and resolve channel links only when tuned.
+- Add drag and bulk selection to custom-group editing. Give the name, search,
+  channel results and ordering controls a single scroll viewport.
+- Carry Kodi playlist DRM separately from stream credentials. Add Media3
+  ClearKey/Widevine/PlayReady configuration and iOS mpv local ClearKey wiring;
+  unsupported declarations fail explicitly. Add an encrypted playback fixture.
+- Assign XMLTV guide channels and edit logo URLs directly from channel actions,
+  including channels without a working automatic guide match.
+- Pin live scores in the player and open official ESPN, NHL and MLB clips from
+  finished games. The optional `lodalahsun.com` Android check returned no
+  playable channel list; it did not establish playback.
+- Verification: **824 local Kotlin tests** and the offline repository script
+  suite passed. The older Android add-on
+  and encrypted ClearKey playback fixtures passed in separate Android runs, but
+  the runs were red on custom-group selection. Latest Android
+  build, emulator and iOS simulator runs were queued when documented. See
+  [the parity record](LIVE-TV-PARITY.md#current-branch-evidence-through-17a39d0)
+  for the exact run links, scope and limits. No release readiness claim.
+
 ## Pending profile and Live TV fixes (not released)
 
 - Refuse profile creation when the authoritative account profile read fails; refresh
@@ -48,8 +71,8 @@ release for these entries.
 
 - Merged into `main`; no release, no tag, no published APK/IPA, no announcement.
 - Android: built and verified in CI (all four ABIs, release and debug).
-- **Device testing: confirmed.** The diagnostic CI build was installed on a
-  device and verified working — see [Device testing](#device-testing) for exactly
+- **Historical diagnostic build:** that CI build was installed on a device and
+  verified working — see [Device testing](#device-testing) for exactly
   what that establishes and what it still leaves open.
 
 ---
@@ -428,8 +451,9 @@ ranking. `scripts/kotlin-test.sh` is 661 tests, 0 failed.
 
 - No version bump, no tag beyond the existing convention, no published artifact,
   no announcement.
-- Multiview, recording, reminders and parental controls are recorded as blocked
-  in `LIVE-TV-PARITY.md`, with the reason for each.
+- The initial comparison did not include the later multiview, recording,
+  reminders and parental-control work. Their current implementation and verification
+  status is recorded in [Live TV parity](LIVE-TV-PARITY.md).
 
 ## Release readiness
 

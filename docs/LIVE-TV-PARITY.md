@@ -29,7 +29,9 @@ project scope forbids.
   does not have on iOS, or duplicates functionality StreamBridge already
   provides differently.
 - **partial** — source integration exists but functionality or parity is incomplete.
-- **blocked** — compatible in principle, but not implemented in this pass.
+- **blocked** — historical label in the matrix for gaps not implemented at the
+  time of comparison. It does not mean the feature is technically impossible;
+  see the current evidence below.
 
 ## Matrix
 
@@ -49,7 +51,7 @@ project scope forbids.
 | EPG source list, auto-detect from M3U | present | `parseM3uEpgUrls`, `LiveTvEpgSource` |
 | EPG-to-channel matching | present | `matchEpgToChannels`, `normalizeEpgChannelName` |
 | EPG database (SQLite) | inapplicable | StreamBridge keeps EPG in a JSON cache; no SQLite layer in `commonMain` |
-| **Assign a channel to a guide channel by hand** | blocked | Needs the parsed guide's own channel list, which `LiveTvEpgGuide` does not keep (it maps names straight to programmes). A per-channel EPG override table would have to be added to the guide model and to the guide cache. The reference's panel is also a TV side-panel with focus handling; on a phone the same thing is a searchable list. Recorded rather than half-built |
+| **Assign a channel to a guide channel by hand** | ported | Searchable, source-scoped XMLTV picker on channel actions; a choice is profile-scoped and can be reset to automatic. Local tests passed; the latest Android replay is still pending. |
 
 ### Browsing and discovery
 
@@ -64,7 +66,7 @@ project scope forbids.
 | **Channel list order (playlist / number / name)** | **ported** | `LiveTvChannelSort`; set in Live TV settings → CHANNEL LIST |
 | **Group tag filter ("US", "4K", …)** | **ported** | `LiveTvGroupTags.scan` + a switch per tag in Live TV settings; a tag is a whole segment or word, never a substring |
 | **Provider decoration removal (`nameCleaning`)** | **ported** | `ChannelNameCleaning`; storage and model wired, edited in settings |
-| **EPG guide: group column, group picker, programme info** | blocked | The reference's TV guide is a 5,300-line screen built for a remote; StreamBridge's guide is a compact list with a per-channel sheet. The behaviour it provides (now/next, programme info, archive, reminders, recording) is present |
+| **EPG guide: group column, group picker, programme info** | partial | Compose guide with channel groups, forward date/time navigation and programme actions. The Android guide fixture has passed; the latest manual EPG assignment replay and the full reference guide are not established. |
 | **Logo side panel / logo sources** | blocked | Depends on the logo corpus above; a viewer-picked logo URL is honoured (`channelLogos`) |
 | Favorites | present | `favoriteChannelIds` |
 | Recently watched | present | `recentChannelIds` |
@@ -96,9 +98,9 @@ project scope forbids.
 | Catch-up formats: append/default/shift/xtream/flussonic | **ported** | `buildLiveTvCatchupUrl` |
 | Catch-up template placeholders | **ported** | `fillCatchupTemplate` |
 | Catch-up clock correction (`catchup-correction`) | **ported** | `correctionHours` |
-| Alternative catch-up link forms on retry | blocked | Needs per-provider retry memory in the player; follow-up |
+| Alternative catch-up link forms on retry | ported | `catchupUrlAlternatives` attaches a bounded set of links to the launch; `PlayerRuntimeFallbackSources` retries without losing channel headers or archive identity. Provider-specific playback remains unverified. |
 | Multiview (2–4 simultaneous channels) | ported | `features/livetv/multiview/` — up to four tiles, each its own `PlatformPlayerSurface` engine instance with `liveStream`, one audible tile, tap to hear / tap again to open. Selection rules are a pure model (16 tests). Bounded by device decode capability, not by platform |
-| DVR / recording and scheduling | partial | `features/livetv/recording/` contains manual and guide-scheduled transfer code, statuses and a recordings screen. Profile isolation, cold-start scheduling, stopping/playing partial captures and real streams are not verified and need fixes. |
+| DVR / recording and scheduling | partial | Manual, guide, series and repeating captures, exact windows, partial recovery and cross-profile scheduling are implemented. The Android fixture suite covers these paths with local streams; iOS app, background wakeups and provider behavior remain separate verification. |
 | Reminders and notifications for upcoming programmes | ported | `features/livetv/LiveTvReminders.kt` — offer from the guide sheet, due a minute before and for ten after, Watch tunes the channel through the parental gate (11 tests). Surfaces while Live TV is open rather than as an OS notification, so no background wake-up is claimed |
 | Parental controls / PIN for channel groups | ported | `features/livetv/LiveTvParental.kt` — PIN locks named groups and optionally adult-looking ones, enforced at the single place a channel can start, session-scoped unlock, managed in Live TV settings (11 tests) |
 | Crash reporting / report server | inapplicable | StreamBridge has Sentry-based reporting |
@@ -178,8 +180,7 @@ recording, and partial recovery; they do not establish device parity. Known limi
   no PIN derivative is stored anywhere beyond the profile-scoped settings blob.
 
 Still recorded as blocked or inapplicable, unchanged: the per-channel logo corpus
-and its resolver, alternative catch-up retry forms, launcher channel rows, crash
-reporting server, add-from-phone pairing, and cross-device settings sync.
+and its resolver, launcher channel rows, crash reporting server, add-from-phone pairing, and cross-device settings sync.
 
 ### Sports destination and playlist retry — work in progress
 
@@ -194,3 +195,35 @@ device verification. The local pure-Kotlin harness does not compile this UI.
 Playlist address completion and a player-agent retry for HTTP 403/406 have been
 added, with tests. Access to a particular provider and end-to-end playback still
 require verification on a network and device that can reach that provider.
+
+
+### Current branch evidence (through `17a39d0`)
+
+| Area | What is implemented | Verification and remaining scope |
+|---|---|---|
+| Custom groups | Filtered bulk selection, drag ordering for groups/members, accessible move actions, and a single scroll surface for form and results. Individually hidden channels/playlists and PIN-locked channels are not offered in the picker. | [Android replay at `63c8950`](https://github.com/sascio/MyBridge/actions/runs/49547812435/job/152553659709) still failed selecting the hidden-provider-group channel in the editor after IME Done (line 202). The failure recurred at the same action in the [`5571420` run](https://github.com/sascio/MyBridge/actions/runs/49549469870/job/152559502652) (line 288). The single-scroll viewport and targeted search/drag replay are newer; do not count them as passed. Full provider-group ordering remains a separate gap. |
+| Add-on channels | Discover `tv` catalogs, page through them, keep profile-scoped rows on transient failure, and restore installed sources even when their manifest cannot be fetched on startup. Tune with stream headers; disabling or removing a source hides its rows. | In [the `b60cab0` Android dispatch](https://github.com/sascio/MyBridge/actions/runs/49548300591/job/152555389045), the add-on pagination/outage/header-bearing playback case and 15 other cases passed; the group case failed at line 254, so the suite was red. The expanded offline cold-load, disable/re-enable and removal replay is not yet verified on-device. |
+| Manual XMLTV assignment and logo override | The channel action menu can assign an XMLTV listing, disambiguate equal channel IDs by source, restore automatic matching, or set a logo URL. Unmatched channels can open the guide editor without already having an EPG. | Local source-isolation, fallback and stored-format tests passed. A new Android case imports an unmatched fixture, selects the guide, verifies programme data and resets to auto. Device result pending. The reference's downloadable logo library is not implemented. |
+| Protected playlists | Compatible Enhanced Kodi DRM metadata is carried per channel, including channel changes, catch-up and multiview. Android uses Media3 for ClearKey and device-supported Widevine/PlayReady. License requests use the system trust store and do not inherit stream headers. iOS supports local ClearKey via its mpv bridge in source, not Media3 license systems. Protected channels are not offered to the recorder, Cast or external players that do not receive DRM metadata. | Parser and JWK tests passed. The encrypted fragmented-MP4 fixture decoded with its key and did not decode without it in FFmpeg. Its decoded-playback case passed on [Android at `5571420`](https://github.com/sascio/MyBridge/actions/runs/49549469870/job/152559502652), where the custom-group case was the only fixture failure. This does not verify iOS playback or the newer Android suite. Widevine/PlayReady need a compatible device and provider license; the current iOS engine does not implement their license exchanges. |
+| Sports | Session pins (three at most), spoiler-gated/delayed score overlays, and official finished-game clip rows from ESPN, NHL and MLB, including lazy NHL clip resolution and the regular player. | ESPN/MLB fixture parsers passed locally. No official endpoint or device playback result yet. Source-equivalent YouTube discovery, additional feed/card coverage and notification delivery still need work or verification. |
+| Public provider | Opt-in Android smoke test imports the public playlist, searches the channel UI, uses the production tune preparation and requires decoded video with an advancing clock. There is no provider-specific code in the app. | `https://lodalahsun.com/` failed from the sandbox with curl 35 (`SSL_ERROR_SYSCALL`). [The separate Android provider run](https://github.com/sascio/MyBridge/actions/runs/49548450904/job/152555919952) reported “no playable channel list returned”; import did not succeed and playback was not reached. The smoke test was tightened to wait for an import or error explicitly, and a fresh run was queued. Neither failure identifies the provider's actual format or proves incompatibility. |
+
+- **Local:** `scripts/kotlin-test.sh` — **824 passed, 0 failed**.
+  `scripts/tests/run-tests.sh` passed, including the runner, instrumentation-report
+  and changelog self-tests. The source preflight passed across 53 changed Kotlin files. These are not
+  Android/Native compilation or screen/playback evidence.
+- **Android:** [build/regression run](https://github.com/sascio/MyBridge/actions/runs/49552991395)
+  and [Android dispatch](https://github.com/sascio/MyBridge/actions/runs/49553000449) /
+  [Android dispatch](https://github.com/sascio/MyBridge/actions/runs/49553000608)
+  cover the required emulator suite and separate provider smoke test. No latest
+  Android regression pass was available when documented. The required suite
+  includes 19 cases and still needs a green run on the latest code.
+- **iOS:** [Kotlin/Native and Swift simulator run](https://github.com/sascio/MyBridge/actions/runs/49553000457)
+  queued when documented. App launch in the simulator would not, by itself,
+  verify actual background delivery, a recording deadline or licensed playback.
+  iOS schedules background tasks at the OS's discretion; Android TV launcher
+  integration cannot be reproduced on iOS. Neither limitation excuses remaining
+  compatible product work or an unverified iOS build.
+
+Full parity and release readiness have **not** been established. No merge, tag,
+release, APK/IPA publication or announcement was made in this work.
