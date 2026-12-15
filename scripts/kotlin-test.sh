@@ -74,7 +74,7 @@ sed -e 's/RecordingSchedule\.serializer()/recordingScheduleSerializer()/' \
 
 mapfile -t FILES < <(
     find "$STUBS" -name '*.kt' ! -name 'kotlin-test.kt' ! -name 'test-runner.kt'
-    find "$MAIN/sports" -name '*.kt' ! -name 'LiveTvSportsSettings.kt' ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' ! -name 'LiveTvSportsScreen.kt' ! -name 'LiveTvSportsReminderHost.kt'
+    find "$MAIN/sports" -name '*.kt' ! -name 'LiveTvSportsSettings.kt' ! -name 'LiveTvSportsFiles.kt' ! -name 'LiveTvSportsLocalTime.kt' ! -name 'LiveTvSportsScreen.kt' ! -name 'LiveTvSportsReminderHost.kt' ! -name 'LiveTvSportsChannelPicker.kt'
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"

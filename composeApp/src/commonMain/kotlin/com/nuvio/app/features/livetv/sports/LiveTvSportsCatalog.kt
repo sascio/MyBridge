@@ -435,6 +435,13 @@ object LiveTvSportsCatalog {
             "OTHER" to "Somewhere else",
         )
 
+    fun deviceRegion(country: String): String = when (val code = country.uppercase()) {
+        "GB", "UK" -> "UK"
+        "NZ", "AU" -> "AU"
+        "US", "CA", "IE" -> code
+        else -> "OTHER"
+    }
+
     fun regionName(code: String): String = regions.firstOrNull { it.first == code }?.second ?: code
 
     /** The leagues shown for a region. */

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,6 +64,7 @@ import com.nuvio.app.features.livetv.sports.GameState
 import com.nuvio.app.features.livetv.sports.League
 import com.nuvio.app.features.livetv.sports.LiveTvSportsCatalog
 import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
+import com.nuvio.app.features.livetv.sports.ScoringPlay
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
@@ -152,13 +154,14 @@ data class LiveTvSportsUiState(
  * coroutines and clock.
  */
 object LiveTvSportsRepository : SportsPageSource {
+    internal fun deviceRegion(): String = LiveTvSportsCatalog.deviceRegion(Locale.current.region)
 
     override fun dayStart(offset: Int): Long = LiveTvSportsDays.dayStart(offset)
 
     override fun activeLeagues(
         settings: LiveTvSportsSettings,
         follows: LiveTvSportsFollows,
-    ): List<League> = LiveTvSportsCatalog.activeLeagues(settings, follows)
+    ): List<League> = LiveTvSportsCatalog.activeLeagues(settings, follows, deviceRegion())
 
     override val daysAhead: Int get() = DAYS_AHEAD
 
@@ -204,10 +207,13 @@ object LiveTvSportsRepository : SportsPageSource {
 
     fun updateSettings(transform: (LiveTvSportsSettings) -> LiveTvSportsSettings) {
         ensureLoaded()
-        val updated = transform(_settings.value)
+        val before = _settings.value
+        val updated = transform(before)
+        if (updated == before) return
         _settings.value = updated
         LiveTvStorage.saveSportsSettingsBlob(updated.toJson())
         LiveTvReminderNotifications.sync()
+        if (updated.region != before.region || updated.hiddenLeagues != before.hiddenLeagues) refresh()
     }
 
     fun updateFollows(transform: (LiveTvSportsFollows) -> LiveTvSportsFollows) {
@@ -224,20 +230,20 @@ object LiveTvSportsRepository : SportsPageSource {
     /** Which leagues are on the page: the ones this region shows and the viewer has not hidden. */
     fun activeLeagues(): List<League> {
         ensureLoaded()
-        return LiveTvSportsCatalog.activeLeagues(_settings.value, _follows.value)
+        return LiveTvSportsCatalog.activeLeagues(_settings.value, _follows.value, deviceRegion())
     }
 
     /** The catalogue's leagues in the viewer's region order (for the follow picker). */
     fun orderedLeagues(): List<League> {
         ensureLoaded()
-        return LiveTvSportsCatalog.ordered(_settings.value)
+        return LiveTvSportsCatalog.ordered(_settings.value, deviceRegion())
     }
 
     fun followedLeagueIds(): Set<String> = LiveTvSportsCatalog.followedLeagueIds(_follows.value)
 
     fun toggleLeagueShown(league: League) {
         ensureLoaded()
-        updateSettings { LiveTvSportsCatalog.toggleShown(league, it) }
+        updateSettings { LiveTvSportsCatalog.toggleShown(league, it, deviceRegion()) }
     }
 
     fun toggleFollowedLeague(leagueId: String) {
@@ -321,7 +327,7 @@ object LiveTvSportsRepository : SportsPageSource {
         job = scope.launch {
             val now = Clock.System.now()
             val range = espnDates(now.toEpochMilliseconds())
-            val followed = followedLeagueIds()
+            val followed = followedLeagueIds() + _settings.value.hiddenLeagues.filter { it.startsWith('+') }.map { it.drop(1) }
             val leagues = selectSportsRefreshLeagues(activeLeagues(), followed, DEFAULT_LEAGUES_PER_REFRESH)
             val results = withContext(Dispatchers.Default) {
                 leagues.chunked(MAX_CONCURRENT_LEAGUE_REQUESTS).flatMap { batch ->
@@ -407,6 +413,17 @@ object LiveTvSportsRepository : SportsPageSource {
         (json.parseToJsonElement(raw) as? JsonObject)?.let { root ->
             (root["events"] as? JsonArray)?.size
         } ?: 0
+
+    internal suspend fun scoringPlays(event: SportsEvent): List<ScoringPlay> {
+        val path = LiveTvSportsCatalog.league(event.leagueId)?.espnPath ?: return emptyList()
+        val id = event.espnId?.takeIf { value -> value.isNotEmpty() && value.all { it in '0'..'9' } } ?: return emptyList()
+        val url = "https://site.api.espn.com/apis/site/v2/sports/$path/summary?event=$id"
+        return withContext(Dispatchers.Default) {
+            val text = feedCache.getOrLoadSuspending("summary:$url", maxAgeMs = 45_000L) { httpGetTextWithHeaders(url, headers) }
+            val root = json.parseToJsonElement(text) as? JsonObject ?: error("Invalid sports summary")
+            LiveTvSportsFeeds.parseSummary(root)
+        }
+    }
 
     /** Teams for the picker, including countries from related national competitions. */
     suspend fun teams(league: League): List<TeamInfo> {

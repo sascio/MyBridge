@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,11 +22,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.produceState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,12 +63,31 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
+import com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+import com.nuvio.app.features.livetv.LiveTvParentalGate
+import com.nuvio.app.features.livetv.liveTvGroupIsLocked
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvSportsRepository
 import com.nuvio.app.features.livetv.visibilityRules
 import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_close
+import nuvio.composeapp.generated.resources.live_tv_search_placeholder
+import nuvio.composeapp.generated.resources.live_tv_sports_region
+import nuvio.composeapp.generated.resources.live_tv_sports_device_region
+import nuvio.composeapp.generated.resources.live_tv_sports_competitions
+import nuvio.composeapp.generated.resources.live_tv_sports_choose_channel
+import nuvio.composeapp.generated.resources.live_tv_sports_match_actions
+import nuvio.composeapp.generated.resources.live_tv_sports_wrong_channel
+import nuvio.composeapp.generated.resources.live_tv_sports_restore_matches
+import nuvio.composeapp.generated.resources.live_tv_sports_score_delay
+import nuvio.composeapp.generated.resources.live_tv_sports_scoring_plays
+import nuvio.composeapp.generated.resources.live_tv_sports_scoring_plays_empty
+import nuvio.composeapp.generated.resources.live_tv_sports_scoring_plays_error
+import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import nuvio.composeapp.generated.resources.live_tv_sports_settings
 import nuvio.composeapp.generated.resources.live_tv_sports_reminder_remove
@@ -135,7 +161,17 @@ fun LiveTvSportsScreen(
         }
     }
 
-    val events = sportsState.detailedEvents
+    val owner = ProfileRepository.activeProfileId
+    val rawEvents = sportsState.detailedEvents
+    val scoreDelay = remember(owner) { LiveTvSportsScoreDelay() }
+    val events by produceState(rawEvents, rawEvents, settings.scoreDelaySeconds, scoreDelay) {
+        do {
+            val nowMillis = Clock.System.now().toEpochMilliseconds()
+            value = scoreDelay.apply(rawEvents, settings.scoreDelaySeconds.coerceIn(0, 300) * 1000L, nowMillis)
+            val due = scoreDelay.nextChangeAt.value ?: break
+            kotlinx.coroutines.delay((due - nowMillis).coerceAtLeast(1))
+        } while (true)
+    }
     val channels = remember(liveState.channels, liveState.visibilityRules()) {
         liveTvChannelVisibility(liveState.channels, liveState.visibilityRules()).visible
     }
@@ -155,9 +191,9 @@ fun LiveTvSportsScreen(
     }
     var matches by remember { mutableStateOf<Map<String, List<LiveTvSportsMatcher.Match>>>(emptyMap()) }
     val minute = now / 60_000L
-    LaunchedEffect(events, channels, guidePrograms, settings, minute) {
+    LaunchedEffect(rawEvents, channels, guidePrograms, settings, minute) {
         matches = LiveTvSportsRepository.matchOffline(
-            events = events,
+            events = rawEvents,
             channels = channels,
             guide = guidePrograms,
             now = now,
@@ -203,6 +239,23 @@ fun LiveTvSportsScreen(
 
     val opened = openEventId?.let { id -> events.firstOrNull { it.id == id } }
     if (opened != null) {
+        var channelPickerOpen by remember(opened.id, owner) { mutableStateOf(false) }
+        val parental by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+        val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+        val pickable = remember(channels, parental, unlocked, liveState.displayOverrides, liveState.nameCleaning) {
+            applyChannelDisplayOverrides(channels.filterNot { liveTvGroupIsLocked(it.group, parental, unlocked) },
+                liveState.displayOverrides, liveState.nameCleaning)
+        }
+        if (channelPickerOpen) {
+            LiveTvSportsChannelPicker(opened, pickable, settings,
+                onChoose = { pick, id ->
+                    if (ProfileRepository.activeProfileId == owner && (id == null || pickable.any { it.id == id })) {
+                        LiveTvSportsRepository.updateSettings { it.withChannelPick(opened, pick, id) }
+                    }
+                    channelPickerOpen = false
+                }, onDismiss = { channelPickerOpen = false },
+            )
+        }
         SportsEventPage(
             event = opened,
             matches = matches[opened.id].orEmpty(),
@@ -213,6 +266,15 @@ fun LiveTvSportsScreen(
             onAddToMultiview = onAddToMultiview?.let { add -> { match: LiveTvSportsMatcher.Match -> add(match.channel) } },
             onOpenTable = { tableLeagueId = opened.leagueId },
             onToggleFollowTeam = { team -> LiveTvSportsRepository.toggleFollowedTeam(team) },
+            onChooseChannel = { channelPickerOpen = true },
+            onRejectChannel = { id ->
+                if (ProfileRepository.activeProfileId == owner) LiveTvSportsRepository.updateSettings { it.blockGameChannel(opened.id, id) }
+            },
+            onRestoreMatches = {
+                if (ProfileRepository.activeProfileId == owner) LiveTvSportsRepository.updateSettings { settings ->
+                    settings.copy(blocked = settings.blocked.filterNot { it.startsWith("${opened.id}|") }.toSet())
+                }
+            },
             onToggleReminder = {
                 LiveTvSportsRepository.updateFollows { current ->
                     val existing = current.reminders.any { it.eventId == opened.id }
@@ -274,7 +336,7 @@ private fun SportsHub(
 ) {
     val tokens = MaterialTheme.nuvio
     val followedSports = remember(follows, settings) {
-        LiveTvSportsRows.followedSports(follows, LiveTvSportsCatalog.sportsOrder(settings))
+        LiveTvSportsRows.followedSports(follows, LiveTvSportsCatalog.sportsOrder(settings, LiveTvSportsRepository.deviceRegion()))
     }
     val effectiveChip = chip ?: if (follows.isEmpty) CHIP_ALL else CHIP_MINE
     val rowsSport: Sport? = effectiveChip.takeIf { it.startsWith(CHIP_SPORT) }
@@ -308,6 +370,7 @@ private fun SportsHub(
             settings = settings,
             hasChannels = hasChannels,
             now = now,
+            deviceRegionCode = LiveTvSportsRepository.deviceRegion(),
         )
     }
 
@@ -350,7 +413,7 @@ private fun SportsHub(
                 SportsChip(sport.label, effectiveChip == CHIP_SPORT + sport.name) { onChip(CHIP_SPORT + sport.name) }
             }
             val leagueChips = remember(follows, settings) {
-                LiveTvSportsCatalog.activeLeagues(settings, follows).filter { it.id in follows.pins || it.id in follows.leagues }
+                LiveTvSportsRepository.activeLeagues(settings, follows).filter { it.id in follows.pins || it.id in follows.leagues }
             }
             leagueChips.forEach { league ->
                 SportsChip(league.short, effectiveChip == CHIP_LEAGUE + league.id) { onChip(CHIP_LEAGUE + league.id) }
@@ -472,7 +535,29 @@ private fun SportsEventPage(
     onOpenTable: () -> Unit,
     onToggleFollowTeam: (TeamInfo) -> Unit,
     onToggleReminder: () -> Unit,
+    onChooseChannel: () -> Unit,
+    onRejectChannel: (String) -> Unit,
+    onRestoreMatches: () -> Unit,
 ) {
+    val canShowPlays = !settings.hideScores && event.espnId != null && (event.state == GameState.LIVE || event.state == GameState.POST)
+    var plays by remember(event.id) { mutableStateOf<List<ScoringPlay>?>(null) }
+    var playsError by remember(event.id) { mutableStateOf(false) }
+    var retryPlays by remember(event.id) { mutableStateOf(0) }
+    LaunchedEffect(event.id, canShowPlays, event.state, retryPlays) {
+        if (!canShowPlays) return@LaunchedEffect
+        do {
+            playsError = false
+            try {
+                plays = LiveTvSportsRepository.scoringPlays(event)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                playsError = true
+            }
+            if (event.state != GameState.LIVE) break
+            kotlinx.coroutines.delay(45_000)
+        } while (true)
+    }
     val tokens = MaterialTheme.nuvio
     val league = LiveTvSportsCatalog.league(event.leagueId)
 
@@ -556,6 +641,14 @@ private fun SportsEventPage(
                 }
             }
 
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SportsPillButton(stringResource(Res.string.live_tv_sports_choose_channel), onChooseChannel)
+                    if (settings.blocked.any { it.startsWith("${event.id}|") }) {
+                        SportsPillButton(stringResource(Res.string.live_tv_sports_restore_matches), onRestoreMatches)
+                    }
+                }
+            }
             item { SectionHeading(if (matches.isEmpty()) "No channel found for this game" else "Watch") }
             if (matches.isEmpty()) {
                 item {
@@ -594,6 +687,41 @@ private fun SportsEventPage(
                         if (onAddToMultiview != null) {
                             Spacer(Modifier.width(8.dp))
                             SportsPillButton("+ Multiview") { onAddToMultiview(lead) }
+                        }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Rounded.MoreVert, stringResource(Res.string.live_tv_sports_match_actions))
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_sports_wrong_channel)) },
+                                    onClick = { menu = false; onRejectChannel(lead.channel.id) })
+                            }
+                        }
+                    }
+                }
+            }
+            if (canShowPlays) {
+                item { SectionHeading(stringResource(Res.string.live_tv_sports_scoring_plays)) }
+                val visiblePlays = plays?.let { LiveTvSportsScoreDelay.playsUpTo(it, event) }
+                when {
+                    playsError -> item {
+                        Text(stringResource(Res.string.live_tv_sports_scoring_plays_error), color = tokens.colors.textSecondary)
+                        TextButton(onClick = { retryPlays++ }) { Text(stringResource(Res.string.action_retry)) }
+                    }
+                    visiblePlays == null -> item { CircularProgressIndicator(Modifier.size(24.dp)) }
+                    visiblePlays.isEmpty() -> item {
+                        Text(stringResource(Res.string.live_tv_sports_scoring_plays_empty), color = tokens.colors.textSecondary)
+                    }
+                }
+                items(visiblePlays.orEmpty().take(50)) { play ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(listOfNotNull(play.clock.takeIf { it.isNotBlank() }, play.teamAbbr).joinToString(" · "),
+                            color = tokens.colors.textSecondary, modifier = Modifier.width(82.dp), style = MaterialTheme.typography.labelMedium)
+                        Column(Modifier.weight(1f)) {
+                            Text(play.text, color = tokens.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                            if (play.awayScore != null && play.homeScore != null) Text("${play.awayScore}–${play.homeScore}",
+                                color = tokens.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -710,6 +838,33 @@ private fun SportsSettingsPage(
     onUpdate: ((LiveTvSportsSettings) -> LiveTvSportsSettings) -> Unit,
     onBack: () -> Unit,
 ) {
+    val deviceRegion = LiveTvSportsRepository.deviceRegion()
+    var showRegion by remember { mutableStateOf(false) }
+    var showCompetitions by remember { mutableStateOf(false) }
+    var leagueQuery by remember { mutableStateOf("") }
+    val effectiveRegion = LiveTvSportsCatalog.regionOf(settings, deviceRegion)
+    if (showCompetitions) {
+        val leagues = remember(settings.region, deviceRegion, leagueQuery) {
+            LiveTvSportsCatalog.ordered(settings, deviceRegion).filter { it.name.contains(leagueQuery.trim(), ignoreCase = true) }
+        }
+        AlertDialog(onDismissRequest = { showCompetitions = false },
+            title = { Text(stringResource(Res.string.live_tv_sports_competitions)) },
+            text = {
+                Column {
+                    OutlinedTextField(leagueQuery, { leagueQuery = it }, singleLine = true,
+                        label = { Text(stringResource(Res.string.live_tv_search_placeholder)) })
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                        items(leagues, key = { it.id }) { league ->
+                            SportsSettingRow(league.name, LiveTvSportsCatalog.shown(league, settings, deviceRegion)) {
+                                LiveTvSportsRepository.toggleLeagueShown(league)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCompetitions = false }) { Text(stringResource(Res.string.action_close)) } },
+        )
+    }
     val tokens = MaterialTheme.nuvio
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -719,8 +874,32 @@ private fun SportsSettingsPage(
             Text(stringResource(Res.string.live_tv_sports_settings), style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Black, color = tokens.colors.textPrimary)
         }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(Res.string.live_tv_sports_region), color = tokens.colors.textPrimary)
+            Box {
+                SportsPillButton(LiveTvSportsCatalog.regionName(effectiveRegion)) { showRegion = true }
+                DropdownMenu(expanded = showRegion, onDismissRequest = { showRegion = false }) {
+                    val options = listOf("" to stringResource(Res.string.live_tv_sports_device_region)) + LiveTvSportsCatalog.regions
+                    options.forEach { (code, name) ->
+                        DropdownMenuItem(text = { Text((if (settings.region == code) "✓ " else "") + name) }, onClick = {
+                            showRegion = false
+                            onUpdate { it.copy(region = code) }
+                        })
+                    }
+                }
+            }
+        }
+        SportsPillButton(stringResource(Res.string.live_tv_sports_competitions)) { leagueQuery = ""; showCompetitions = true }
         SportsSettingRow(stringResource(Res.string.live_tv_sports_hide_scores), settings.hideScores) { value ->
             onUpdate { it.copy(hideScores = value) }
+        }
+        Text(stringResource(Res.string.live_tv_sports_score_delay), color = tokens.colors.textPrimary)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiveTvSportsScoreDelay.CHOICES.forEach { seconds ->
+                SportsPillButton((if (settings.scoreDelaySeconds == seconds) "✓ " else "") + LiveTvSportsScoreDelay.label(seconds)) {
+                    onUpdate { it.copy(scoreDelaySeconds = seconds) }
+                }
+            }
         }
         SportsSettingRow(stringResource(Res.string.live_tv_sports_only_my_channels), settings.onlyOnMyChannels) { value ->
             onUpdate { it.copy(onlyOnMyChannels = value) }
@@ -767,7 +946,7 @@ private fun SportsTeamsPicker(
     var query by rememberSaveable { mutableStateOf("") }
     val leagues = remember(settings, query) {
         val needle = LiveTvSportsCatalog.norm(query).trim()
-        LiveTvSportsCatalog.ordered(settings).filter {
+        LiveTvSportsCatalog.ordered(settings, LiveTvSportsRepository.deviceRegion()).filter {
             needle.isBlank() || LiveTvSportsCatalog.hasWord(LiveTvSportsCatalog.norm(it.name), needle) ||
                 LiveTvSportsCatalog.norm(it.name).contains(needle)
         }
@@ -784,8 +963,8 @@ private fun SportsTeamsPicker(
             teamsLoading = true
             try {
                 fun searchable(league: League) = league.espnPath != null && league.kind == LeagueKind.TEAMS && !league.national
-                val priority = (LiveTvSportsCatalog.activeLeagues(settings, follows).filter(::searchable) +
-                    LiveTvSportsCatalog.ordered(settings).filter(::searchable) +
+                val priority = (LiveTvSportsRepository.activeLeagues(settings, follows).filter(::searchable) +
+                    LiveTvSportsCatalog.ordered(settings, LiveTvSportsRepository.deviceRegion()).filter(::searchable) +
                     LiveTvSportsCatalog.leagues.filter { it.national }.distinctBy { it.nationalGroup }).distinctBy { it.id }
                 teamPickerSearchResults(priority, needle, LiveTvSportsRepository::teams).collect { teams = it }
             } finally { teamsLoading = false }
