@@ -9,6 +9,7 @@ EXPECTED = {
     "sportsSettingsUpdateTheRealSportsRepository",
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
+    "stoppingLiveHlsSealsAPlayablePlaylist",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
 

@@ -161,6 +161,37 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun stoppingLiveHlsSealsAPlayablePlaylist() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(video, segment).use { server ->
+            var recordingId = ""
+            try {
+                compose.runOnUiThread {
+                    recordingId = LiveTvRecorder.startManual(LiveTvChannel(
+                        id = "fixture-live-stop", name = "Live fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/live.m3u8",
+                    )).id
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.isPlayable == true
+                }
+                compose.runOnUiThread { LiveTvRecorder.stop(recordingId) }
+                compose.waitUntil(30_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == recordingId }?.status?.isTerminal == true
+                }
+                val saved = LiveTvRecorder.recordings.value.first { it.id == recordingId }
+                org.junit.Assert.assertTrue(saved.isPlayable)
+                val playlist = File(URI(checkNotNull(saved.fileId)))
+                org.junit.Assert.assertTrue(playlist.readText().contains("#EXT-X-ENDLIST"))
+            } finally {
+                compose.runOnUiThread { if (recordingId.isNotBlank()) LiveTvRecorder.remove(recordingId) }
+            }
+        }
+    }
+
+    @Test
     fun scheduledRecordingStartsForItsOwnerAfterProfileSwitch() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
@@ -277,6 +308,8 @@ class LiveTvFixturePlaybackTest {
                 "/recording", "/recording.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
+                "/live.m3u8" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
+                    "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n").encodeToByteArray()
                 "/segment0.ts", "/segment1.ts" -> segment
                 else -> ByteArray(0)
             }
