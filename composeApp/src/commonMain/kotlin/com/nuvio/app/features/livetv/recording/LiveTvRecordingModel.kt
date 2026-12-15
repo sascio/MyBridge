@@ -69,6 +69,8 @@ data class LiveTvRecording(
     val fileId: String? = null,
     /** Private transfer filename used to recover or delete an interrupted capture. */
     val captureFileName: String? = null,
+    /** Source as it was when scheduled, so a refresh or profile switch cannot redirect it. */
+    val channelSnapshot: ChannelSnapshot? = null,
     /** Guide times, kept so a scheduled recording can be matched to its programme. */
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
@@ -109,6 +111,7 @@ internal fun planLiveTvRecording(
         channelId = channel.id,
         channelName = channel.name,
         channelLogoUrl = channel.logoUrl,
+        channelSnapshot = ChannelSnapshot.of(channel),
         title = program.title,
         subtitle = program.description,
         source = LiveTvRecordingSource.PROGRAMME,
@@ -135,6 +138,7 @@ internal fun startManualLiveTvRecording(
     channelId = channel.id,
     channelName = channel.name,
     channelLogoUrl = channel.logoUrl,
+    channelSnapshot = ChannelSnapshot.of(channel),
     title = channel.name,
     source = LiveTvRecordingSource.MANUAL,
     status = LiveTvRecordingStatus.RECORDING,

@@ -22,15 +22,29 @@ data class ChannelSnapshot(
     val url: String,
     val userAgent: String? = null,
     val referer: String? = null,
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val group: String? = null,
+    val playlistId: String? = null,
+    val playlistName: String? = null,
+    val streamType: String? = null,
+    val stalkerCommand: String? = null,
+    val epgId: String? = null,
 ) {
     fun toChannel(): LiveTvChannel = LiveTvChannel(
         id = key,
         name = name,
         streamUrl = url,
         logoUrl = logo,
+        group = group,
+        playlistId = playlistId,
+        playlistName = playlistName,
+        streamType = streamType,
+        stalkerCommand = stalkerCommand,
+        epgId = epgId,
         headers = buildMap {
-            userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
-            referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+            putAll(requestHeaders)
+            if (keys.none { it.equals("User-Agent", true) }) userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+            if (keys.none { it.equals("Referer", true) }) referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
         },
     )
 
@@ -41,8 +55,15 @@ data class ChannelSnapshot(
             name = channel.name,
             logo = channel.logoUrl,
             url = channel.streamUrl,
-            userAgent = channel.headers["User-Agent"],
-            referer = channel.headers["Referer"],
+            userAgent = channel.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value,
+            referer = channel.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value,
+            requestHeaders = channel.headers,
+            group = channel.group,
+            playlistId = channel.playlistId,
+            playlistName = channel.playlistName,
+            streamType = channel.streamType,
+            stalkerCommand = channel.stalkerCommand,
+            epgId = channel.epgId,
         )
     }
 }

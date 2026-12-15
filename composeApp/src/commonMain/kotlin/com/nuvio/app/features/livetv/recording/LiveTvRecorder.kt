@@ -9,6 +9,7 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.addon.isAddonChannel
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,7 @@ private data class LiveTvRecordingPayload(
     val problem: String? = null,
     val fileId: String? = null,
     val captureFileName: String? = null,
+    val channelSnapshot: ChannelSnapshot? = null,
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
 )
@@ -87,6 +89,7 @@ private fun LiveTvRecording.toPayload() = LiveTvRecordingPayload(
     problem = problem,
     fileId = fileId,
     captureFileName = captureFileName,
+    channelSnapshot = channelSnapshot,
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
 )
@@ -109,6 +112,7 @@ private fun LiveTvRecordingPayload.toRecording() = LiveTvRecording(
     problem = problem,
     fileId = fileId,
     captureFileName = captureFileName,
+    channelSnapshot = channelSnapshot,
     programmeStartMillis = programmeStartMillis,
     programmeEndMillis = programmeEndMillis,
 )
@@ -134,9 +138,8 @@ object LiveTvRecorder {
     private var sequence = 0L
     private var activeProfile: Int? = null
 
-    /** Switch the visible list without interrupting transfers owned by other profiles. */
-    fun ensureLoaded() {
-        val profileId = ProfileRepository.activeProfileId
+    /** Load an owner's recordings without changing the currently visible profile. */
+    private fun loadProfile(profileId: Int) {
         if (profileId !in recordingsByProfile) {
             // Transfers in this process are kept in recordingsByProfile. Entries loaded
             // from disk have no attached observer and cannot safely be assumed to run.
@@ -157,6 +160,12 @@ object LiveTvRecorder {
             recordingsByProfile[profileId] = restored
             persist(profileId)
         }
+    }
+
+    /** Switch the visible list without interrupting transfers owned by other profiles. */
+    fun ensureLoaded() {
+        val profileId = ProfileRepository.activeProfileId
+        loadProfile(profileId)
         activeProfile = profileId
         _recordings.value = recordingsByProfile.getValue(profileId)
     }
@@ -238,7 +247,7 @@ object LiveTvRecorder {
             }
         }
         liveTvRecordingsToStart(recordingsByProfile.getValue(profileId), nowMillis).forEach { recording ->
-            val channel = LiveTvRecordingChannels.find(recording.channelId)
+            val channel = LiveTvRecordingChannels.find(recording.channelId) ?: recording.channelSnapshot?.toChannel()
             // Playlists and addon catalogs load asynchronously on a cold start.
             // Keep the schedule pending until the source appears or its window ends.
             if (channel != null) {
@@ -262,9 +271,15 @@ object LiveTvRecorder {
             try {
                 // Add-on streams and portal commands are resolved only at tune-in;
                 // recording their empty/expired catalogue URL cannot produce a video.
-                val playable = LiveTvRepository.prepareForPlayback(channel)
+                val requiresProfile = channel.isAddonChannel() || !channel.stalkerCommand.isNullOrBlank()
+                val playable = if (ProfileRepository.activeProfileId == profileId) {
+                    LiveTvRepository.prepareForPlayback(channel)
+                } else {
+                    check(!requiresProfile) { "This channel must be resolved in its original profile" }
+                    channel
+                }
                 currentCoroutineContext().ensureActive()
-                if (ProfileRepository.activeProfileId != profileId) {
+                if (requiresProfile && ProfileRepository.activeProfileId != profileId) {
                     throw CancellationException("Profile changed while preparing recording")
                 }
                 if (playable.streamUrl.isBlank()) error("No playable stream was returned for this channel")

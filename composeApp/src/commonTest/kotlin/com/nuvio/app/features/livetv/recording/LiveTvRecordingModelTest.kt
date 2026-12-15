@@ -91,6 +91,19 @@ class LiveTvRecordingModelTest {
     }
 
     @Test
+    fun scheduledCaptureKeepsAllSourceHeadersAndChannelIdentity() {
+        val source = channel.copy(headers = mapOf("authorization" to "Bearer fixture", "user-agent" to "test"),
+            group = "Sports", playlistId = "fixture", stalkerCommand = "portal-command")
+        val snapshot = planLiveTvRecording(source, program(), now).channelSnapshot
+        val restored = requireNotNull(snapshot).toChannel()
+        assertEquals(source.headers, restored.headers)
+        assertEquals(source.group, restored.group)
+        assertEquals(source.playlistId, restored.playlistId)
+        assertEquals(source.stalkerCommand, restored.stalkerCommand)
+        assertEquals(source.streamUrl, restored.streamUrl)
+    }
+
+    @Test
     fun aManualRecordingHasNoEndAndNeverAutoStops() {
         val manual = startManualLiveTvRecording(channel, now)
         assertEquals(LiveTvRecordingStatus.RECORDING, manual.status)
