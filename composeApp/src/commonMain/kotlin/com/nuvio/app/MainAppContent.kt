@@ -2321,6 +2321,7 @@ internal fun MainAppContent(
                             false
                         } else {
                             if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
+                                completedProgrammeReminder = null
                                 pendingProgrammeReminder = reminder
                                 reminderChannel = channel
                                 false
@@ -2337,6 +2338,7 @@ internal fun MainAppContent(
                                 false
                             } else if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
                                 if (!automatic) {
+                                    completedSportsEvent = null
                                     pendingSportsEvent = eventId
                                     reminderChannel = channel
                                 }
