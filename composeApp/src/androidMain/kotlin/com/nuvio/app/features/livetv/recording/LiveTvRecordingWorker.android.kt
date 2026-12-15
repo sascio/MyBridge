@@ -17,7 +17,9 @@ import com.nuvio.app.features.downloads.DownloadsPlatformDownloader
 import com.nuvio.app.features.livetv.LiveTvStorage
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -49,22 +51,34 @@ class LiveTvRecordingWorker(context: Context, parameters: WorkerParameters) : Co
         LiveTvStorage.initialize(applicationContext)
         LiveTvHlsStorage.initialize(applicationContext)
         DownloadsPlatformDownloader.initialize(applicationContext)
-        setForeground(foregroundInfo())
-        val started = withContext(Dispatchers.Main) {
-            LiveTvRecorder.startScheduledFromBackground(profile, recordingId, System.currentTimeMillis())
-        }
-        if (!started) return Result.success()
-        while (true) {
-            val recording = withContext(Dispatchers.Main) { LiveTvRecorder.backgroundRecording(profile, recordingId) }
-                ?: return Result.success()
-            if (!recording.isInProgress) return Result.success()
-            if (recording.stopAtMillis > 0 && System.currentTimeMillis() >= recording.stopAtMillis) {
-                withContext(Dispatchers.Main) {
-                    LiveTvRecorder.stopBackgroundRecording(profile, recordingId, System.currentTimeMillis())
-                }
-                return Result.success()
+        try {
+            setForeground(foregroundInfo())
+            val started = withContext(Dispatchers.Main) {
+                LiveTvRecorder.startScheduledFromBackground(profile, recordingId, System.currentTimeMillis())
             }
-            delay(5_000)
+            if (!started) {
+                val pending = withContext(Dispatchers.Main) { LiveTvRecorder.backgroundRecording(profile, recordingId) }
+                return if (pending?.status == LiveTvRecordingStatus.SCHEDULED && pending.startedAtMillis > System.currentTimeMillis()) Result.retry() else Result.success()
+            }
+            while (true) {
+                val recording = withContext(Dispatchers.Main) { LiveTvRecorder.backgroundRecording(profile, recordingId) }
+                    ?: return Result.success()
+                if (!recording.isInProgress) return Result.success()
+                if (recording.stopAtMillis > 0 && System.currentTimeMillis() >= recording.stopAtMillis) {
+                    withContext(Dispatchers.Main) {
+                        LiveTvRecorder.stopBackgroundRecording(profile, recordingId, System.currentTimeMillis())
+                    }
+                    return Result.success()
+                }
+                delay(5_000)
+            }
+        } catch (cancelled: CancellationException) {
+            // System stops can be retried by WorkManager. Preserve a readable part
+            // instead of letting an unobserved coroutine run without its foreground owner.
+            withContext(NonCancellable + Dispatchers.Main) {
+                LiveTvRecorder.interruptBackgroundRecording(profile, recordingId, System.currentTimeMillis())
+            }
+            throw cancelled
         }
     }
 
