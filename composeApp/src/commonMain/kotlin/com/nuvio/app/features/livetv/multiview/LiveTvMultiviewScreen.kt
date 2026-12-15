@@ -2,6 +2,7 @@ package com.nuvio.app.features.livetv.multiview
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,52 +13,49 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.player.PlatformPlayerSurface
-import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerResizeMode
-import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.live_tv_multiview_audio
-import nuvio.composeapp.generated.resources.live_tv_multiview_remove
-import nuvio.composeapp.generated.resources.live_tv_multiview_stream_error
+import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * A grid of Live TV channels playing at once.
- *
- * Every tile owns its own player engine instance — the same
- * [PlatformPlayerSurface] the full player uses, given `liveStream = true` so each
- * tile gets live-specific buffering and recovery. Exactly one tile is audible;
- * the others are muted at the engine, so the grid costs decode time but only one
- * audio path.
- *
- * Tapping a silent tile moves the audio to it. Tapping the audible tile opens the
- * channel full screen, which is how a remote's "select" behaves on a focused tile.
- */
+@Composable
+internal expect fun rememberMultiviewCanPlayAudio(): Boolean
+
+/** Each pane owns an engine, but the grid owns the audio session and system controls. */
 @Composable
 fun LiveTvMultiviewScreen(
     state: LiveTvMultiviewState,
@@ -65,50 +63,76 @@ fun LiveTvMultiviewScreen(
     onOpenFullScreen: (LiveTvChannel) -> Unit,
     onRemoveTile: (slot: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onAdd: (() -> Unit)? = null,
+    onReplace: ((Int) -> Unit)? = null,
+    onRetry: ((Int) -> Unit)? = null,
+    onCycleAudio: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    tuning: Boolean = false,
 ) {
-    // Each arrangement has its own pane rectangles (see LiveTvMultiviewLayout), so two channels
-    // get two usable windows instead of two letterboxed strips, and three do not waste a slot.
-    val layout = LiveTvMultiviewLayout.forPaneCount(state.size)
+    var chosenLayout by rememberSaveable { mutableStateOf<LiveTvMultiviewLayout?>(null) }
+    var layoutMenu by remember { mutableStateOf(false) }
+    val layout = chosenLayout?.takeIf { it.paneCount >= state.size } ?: LiveTvMultiviewLayout.forPaneCount(state.size)
     val bounds = liveTvMultiviewPaneBounds(layout)
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black),
-    ) {
-        val gap = 8.dp
-        val width = maxWidth
-        val height = maxHeight
-        bounds.forEach { pane ->
-            // A pane the arrangement has but no tile fills stays black: it is a slot the
-            // viewer can still pick a channel for, not something to collapse.
-            val tile = state.tiles.firstOrNull { it.slot == pane.id }
-            Box(
-                modifier = Modifier
-                    .offset(
-                        x = (width + gap) * pane.left,
-                        y = (height + gap) * pane.top,
-                    )
-                    .size(
-                        width = (width + gap) * (pane.right - pane.left) - gap,
-                        height = (height + gap) * (pane.bottom - pane.top) - gap,
-                    ),
-            ) {
-                if (tile != null) {
-                    LiveTvMultiviewTileView(
-                        tile = tile,
-                        isAudible = tile.slot == state.audioSlot,
-                        onSelect = {
-                            if (tile.slot == state.audioSlot) {
-                                onOpenFullScreen(tile.channel)
-                            } else {
-                                onRequestAudio(tile.slot)
-                            }
-                        },
-                        onRemove = { onRemoveTile(tile.slot) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+    val audioPermitted = rememberMultiviewCanPlayAudio()
+    Column(modifier.fillMaxSize().background(Color.Black)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back), tint = Color.White)
+            }
+            Text(stringResource(Res.string.live_tv_multiview_title), color = Color.White, fontWeight = FontWeight.SemiBold)
+            Box {
+                TextButton(onClick = { layoutMenu = true }) { Text(stringResource(Res.string.live_tv_multiview_layout)) }
+                DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
+                    LiveTvMultiviewLayout.entries.filter { it.paneCount >= state.size && it.paneCount >= 2 }.forEach { option ->
+                        DropdownMenuItem(text = { Text((if (layout == option) "✓ " else "") + multiviewLayoutName(option)) },
+                            onClick = { layoutMenu = false; chosenLayout = option })
+                    }
                 }
             }
+            if (onAdd != null && !state.isFull) TextButton(onClick = onAdd, enabled = !tuning) {
+                Text(stringResource(Res.string.live_tv_multiview_add_channel))
+            }
+            if (onCycleAudio != null && state.size >= 2) TextButton(onClick = onCycleAudio) {
+                Text(stringResource(Res.string.live_tv_multiview_next_audio))
+            }
+            if (onClose != null) IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, stringResource(Res.string.live_tv_multiview_end), tint = Color.White)
+            }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(4.dp)) {
+            val gap = 6.dp
+            val width = maxWidth
+            val height = maxHeight
+            bounds.forEach { pane ->
+                // Stable slot identities can have holes after removal. Render by ordered
+                // position but keep callback and engine identities tied to the slot.
+                val tile = state.tiles.getOrNull(pane.id)
+                key(tile?.slot ?: "empty-${pane.id}") {
+                    val position = Modifier.offset(x = (width + gap) * pane.left, y = (height + gap) * pane.top)
+                        .size(width = ((width + gap) * (pane.right - pane.left) - gap).coerceAtLeast(0.dp),
+                            height = ((height + gap) * (pane.bottom - pane.top) - gap).coerceAtLeast(0.dp))
+                    if (tile != null) {
+                        LiveTvMultiviewTileView(tile, tile.slot == state.audioSlot, audioPermitted,
+                            onSelect = { if (tile.slot == state.audioSlot) onOpenFullScreen(tile.channel) else onRequestAudio(tile.slot) },
+                            onFullscreen = { onOpenFullScreen(tile.channel) },
+                            onAudio = { onRequestAudio(tile.slot) },
+                            onRemove = { onRemoveTile(tile.slot) },
+                            onReplace = onReplace?.takeUnless { tuning }?.let { { it(tile.slot) } },
+                            onRetry = onRetry?.takeUnless { tuning }?.let { { it(tile.slot) } },
+                            modifier = position,
+                        )
+                    } else {
+                        Box(position.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1D1D1D))
+                            .clickable(enabled = onAdd != null && !tuning) { onAdd?.invoke() }, contentAlignment = Alignment.Center) {
+                            Text(stringResource(Res.string.live_tv_multiview_empty_slot), color = Color.White,
+                                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(8.dp))
+                        }
+                    }
+                }
+            }
+            if (tuning) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 }
@@ -117,115 +141,72 @@ fun LiveTvMultiviewScreen(
 private fun LiveTvMultiviewTileView(
     tile: LiveTvMultiviewTile,
     isAudible: Boolean,
+    audioPermitted: Boolean,
     onSelect: () -> Unit,
+    onFullscreen: () -> Unit,
+    onAudio: () -> Unit,
     onRemove: () -> Unit,
+    onReplace: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    var error by remember(tile.channel.id) { mutableStateOf<String?>(null) }
-    var controller by remember(tile.channel.id) { mutableStateOf<PlayerEngineController?>(null) }
-
-    // Muting is a controller call, so it is applied whenever either the controller
-    // arrives or the audible tile changes — not once at composition.
-    LaunchedEffect(controller, isAudible) {
-        controller?.setMuted(!isAudible)
-    }
-    DisposableEffect(tile.channel.id) {
-        onDispose { controller?.setMuted(true) }
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black),
-    ) {
-        // Keyed on the channel so a slot that is swapped to another channel gets
-        // a fresh engine rather than replaying the previous stream.
-        key(tile.channel.id) {
+    var failed by remember(tile.channel, tile.tuneRevision) { mutableStateOf(false) }
+    var loading by remember(tile.channel, tile.tuneRevision) { mutableStateOf(true) }
+    var menu by remember { mutableStateOf(false) }
+    val tileLabel = stringResource(Res.string.live_tv_multiview_select_tile, tile.channel.name)
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
+        key(tile.channel.id, tile.tuneRevision) {
             PlatformPlayerSurface(
-                sourceUrl = tile.channel.streamUrl,
-                sourceHeaders = tile.channel.headers,
-                streamType = tile.channel.streamType,
-                modifier = Modifier.fillMaxSize(),
-                playWhenReady = true,
-                liveStream = true,
-                resizeMode = PlayerResizeMode.Fit,
-                onControllerReady = { controller = it },
-                onSnapshot = {},
-                onError = { error = it },
+                sourceUrl = tile.channel.streamUrl, sourceHeaders = tile.channel.headers, streamType = tile.channel.streamType,
+                modifier = Modifier.fillMaxSize(), playWhenReady = true, liveStream = true, resizeMode = PlayerResizeMode.Fit,
+                multiviewMuted = !isAudible || !audioPermitted, onControllerReady = {},
+                onSnapshot = { loading = it.isLoading; if (it.isEnded) failed = true }, onError = { failed = it != null },
             )
         }
-
-        if (error != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(Res.string.live_tv_multiview_stream_error),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                )
+        Box(Modifier.matchParentSize().semantics { contentDescription = tileLabel }.clickable(onClick = onSelect))
+        if (failed) {
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .8f)).padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(Res.string.live_tv_multiview_stream_error), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(Res.string.action_retry)) }
+            }
+        } else if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp))
+        Surface(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(4.dp), shape = RoundedCornerShape(8.dp),
+            color = Color.Black.copy(alpha = .65f)) {
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val audioLabel = stringResource(if (isAudible) Res.string.live_tv_multiview_audio_current else Res.string.live_tv_multiview_audio_choose, tile.channel.name)
+                IconButton(onClick = onAudio, modifier = Modifier.size(38.dp)) {
+                    Icon(if (isAudible) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff, audioLabel, tint = Color.White)
+                }
+                Text(tile.channel.name, Modifier.weight(1f).clickable(onClick = onSelect), color = Color.White,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.MoreVert, stringResource(Res.string.live_tv_multiview_tile_actions, tile.channel.name), tint = Color.White)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_multiview_fullscreen)) },
+                            onClick = { menu = false; onFullscreen() })
+                        if (onReplace != null) DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_multiview_replace)) },
+                            onClick = { menu = false; onReplace() })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_multiview_remove)) },
+                            onClick = { menu = false; onRemove() })
+                    }
+                }
             }
         }
-
-        // Bottom strip: which tile is audible, and the channel name.
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(6.dp),
-            shape = RoundedCornerShape(8.dp),
-            color = Color.Black.copy(alpha = 0.62f),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = if (isAudible) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    contentDescription = stringResource(Res.string.live_tv_multiview_audio),
-                    tint = if (isAudible) Color.White else Color.White.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = tile.channel.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = if (isAudible) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        // The close button is drawn above the tap target so closing a tile never
-        // opens it full screen instead.
-        Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = stringResource(Res.string.live_tv_multiview_remove),
-            tint = Color.White,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(onClick = onRemove)
-                .padding(5.dp)
-                .size(16.dp),
-        )
-
-        // Tap target for select, beneath the close button.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(top = 36.dp)
-                .clickable(onClick = onSelect),
-        )
     }
 }
+
+@Composable
+private fun multiviewLayoutName(layout: LiveTvMultiviewLayout): String = stringResource(when (layout) {
+    LiveTvMultiviewLayout.ONE -> Res.string.live_tv_multiview_layout_one
+    LiveTvMultiviewLayout.TWO -> Res.string.live_tv_multiview_layout_two
+    LiveTvMultiviewLayout.TWO_STACKED -> Res.string.live_tv_multiview_layout_stacked
+    LiveTvMultiviewLayout.THREE -> Res.string.live_tv_multiview_layout_three
+    LiveTvMultiviewLayout.THREE_WIDE_TOP -> Res.string.live_tv_multiview_layout_three_wide_top
+    LiveTvMultiviewLayout.THREE_BIG_LEFT -> Res.string.live_tv_multiview_layout_big_left
+    LiveTvMultiviewLayout.FOUR -> Res.string.live_tv_multiview_layout_four
+    LiveTvMultiviewLayout.FOUR_WIDE_TOP -> Res.string.live_tv_multiview_layout_four_wide_top
+})

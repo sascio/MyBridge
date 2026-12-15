@@ -134,6 +134,8 @@ expect fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean = false,
     /** A Live TV channel: an endless stream that gets live-specific buffering and recovery. */
     liveStream: Boolean = false,
+    /** Non-null for a multiview pane: no per-pane system playback session, and mute before load. */
+    multiviewMuted: Boolean? = null,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,

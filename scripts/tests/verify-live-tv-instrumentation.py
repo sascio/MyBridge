@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "sportsSettingsUpdateTheRealSportsRepository",
+    "multiviewChangesLayoutAndAudioWithoutLosingATileAfterRemoval",
     "customGroupCanShowAChannelFromAHiddenProviderGroup",
     "guideNavigatesToFutureListingsAndOpensProgrammeDetails",
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",

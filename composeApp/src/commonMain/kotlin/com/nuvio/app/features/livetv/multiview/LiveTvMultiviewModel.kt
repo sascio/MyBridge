@@ -11,6 +11,7 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 data class LiveTvMultiviewTile(
     val slot: Int,
     val channel: LiveTvChannel,
+    val tuneRevision: Int = 0,
 )
 
 /** Audio is heard from exactly one tile, and this is the only way to say which. */
@@ -75,7 +76,7 @@ internal fun addMultiviewChannel(
         // Swapping to a channel already visible elsewhere would duplicate it.
         if (state.tiles.any { it.slot != replaceSlot && it.channel.id == channel.id }) return state
         return state.copy(
-            tiles = state.tiles.map { if (it.slot == replaceSlot) it.copy(channel = channel) else it },
+            tiles = state.tiles.map { if (it.slot == replaceSlot) it.copy(channel = channel, tuneRevision = it.tuneRevision + 1) else it },
         )
     }
     if (channel.id in state.channelIds()) return state
@@ -83,7 +84,8 @@ internal fun addMultiviewChannel(
 
     val used = state.tiles.map { it.slot }.toSet()
     val slot = (0 until LiveTvMultiviewLimits.MaxTiles).first { it !in used }
-    return state.copy(tiles = (state.tiles + LiveTvMultiviewTile(slot, channel)).sortedBy { it.slot })
+    return state.copy(tiles = (state.tiles + LiveTvMultiviewTile(slot, channel)).sortedBy { it.slot },
+        audioSlot = if (state.tiles.isEmpty()) slot else state.audioSlot)
 }
 
 /**

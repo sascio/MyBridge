@@ -41,12 +41,14 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.StringResource
 
 @Composable
 internal fun LiveTvRecordingChannelPicker(
     channels: List<LiveTvChannel>,
     onChoose: (LiveTvChannel) -> Unit,
     onDismiss: () -> Unit,
+    title: StringResource = Res.string.live_tv_recording_choose_channel,
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(channels, query) {
@@ -54,7 +56,7 @@ internal fun LiveTvRecordingChannelPicker(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.live_tv_recording_choose_channel)) },
+        title = { Text(stringResource(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(query, { query = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) }, singleLine = true)

@@ -67,6 +67,7 @@ actual fun PlatformPlayerSurface(
     useNativeController: Boolean,
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
+    multiviewMuted: Boolean?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -85,10 +86,17 @@ actual fun PlatformPlayerSurface(
     var subtitleText by remember(sourceUrl) { mutableStateOf("") }
     var subtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
 
-    LaunchedEffect(Unit) { trimImageMemoryForPlayback() }
-    DisposableEffect(Unit) { onDispose { collectAfterPlayback() } }
+    if (multiviewMuted == null) {
+        LaunchedEffect(Unit) { trimImageMemoryForPlayback() }
+        DisposableEffect(Unit) { onDispose { collectAfterPlayback() } }
+    }
     val bridge = remember {
-        NuvioPlayerBridgeFactory.create()
+        NuvioPlayerBridgeFactory.create()?.apply {
+            if (multiviewMuted != null) {
+                setEmbeddedPreviewMode(true)
+                setMuted(true)
+            }
+        }
     }
 
     if (bridge == null) {
@@ -99,6 +107,13 @@ actual fun PlatformPlayerSurface(
         return
     }
 
+    androidx.compose.runtime.SideEffect { if (multiviewMuted == true) bridge.setMuted(true) }
+    LaunchedEffect(bridge, multiviewMuted) {
+        if (multiviewMuted == false) {
+            kotlinx.coroutines.yield()
+            bridge.setMuted(false)
+        }
+    }
     bridge.setExperimentalSinglePrimaryPictureInPictureEnabled(experimentalSinglePrimaryPictureInPictureEnabled)
 
     val controller = remember(bridge) {

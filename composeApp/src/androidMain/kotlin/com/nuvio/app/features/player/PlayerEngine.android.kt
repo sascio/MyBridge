@@ -163,6 +163,7 @@ actual fun PlatformPlayerSurface(
     useNativeController: Boolean,
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
+    multiviewMuted: Boolean?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -182,7 +183,7 @@ actual fun PlatformPlayerSurface(
         initialPositionRequestKey.orEmpty(),
     )
 
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback)
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && multiviewMuted == null)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
@@ -206,7 +207,7 @@ actual fun PlatformPlayerSurface(
         if (message == null || castBridge?.isCasting != true) onError(message)
     }
 
-    val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
+    val requestedEngine = if (multiviewMuted != null) AndroidPlaybackEngine.ExoPlayer else playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
     }
@@ -238,6 +239,7 @@ actual fun PlatformPlayerSurface(
             animeContent = animeContent,
             discPlaybackEnabled = discPlaybackEnabled,
             liveStream = liveStream,
+            multiviewMuted = multiviewMuted,
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = surfaceOnControllerReady,
             onSnapshot = surfaceOnSnapshot,
@@ -306,11 +308,13 @@ private fun ExoPlayerSurface(
     animeContent: Boolean,
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
+    multiviewMuted: Boolean?,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
 ) {
+    val isMultiviewPane = multiviewMuted != null
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
@@ -603,7 +607,7 @@ private fun ExoPlayerSurface(
             },
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             volumeBoostAudioProcessor = volumeBoostAudioProcessor,
-            audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
+            audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled && !isMultiviewPane,
             presentCues = { cues ->
                 val format = playerViewRef?.player?.currentTracks?.groups
                     ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
@@ -622,7 +626,7 @@ private fun ExoPlayerSurface(
         val trackSelector = DefaultTrackSelector(context).apply {
             var parameters = buildUponParameters()
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
-            if (playerSettings.tunnelingEnabled) {
+            if (playerSettings.tunnelingEnabled && !isMultiviewPane) {
                 parameters = parameters.setTunnelingEnabled(true)
             }
             val captioningManager = context.getSystemService(Context.CAPTIONING_SERVICE)
@@ -757,11 +761,20 @@ private fun ExoPlayerSurface(
             hasActiveSubtitle = false,
             useCustomSubtitles = false,
         )
+        if (isMultiviewPane) player.volume = 0f
         player
     }
 
-    val nowPlayingController = remember(context, exoPlayer) {
-        AndroidPlayerNowPlayingController(
+    SideEffect { if (multiviewMuted == true) exoPlayer.volume = 0f }
+    LaunchedEffect(exoPlayer, multiviewMuted) {
+        if (multiviewMuted == false) {
+            kotlinx.coroutines.yield() // Let the previously audible pane mute first.
+            exoPlayer.volume = 1f
+        }
+    }
+
+    val nowPlayingController = remember(context, exoPlayer, isMultiviewPane) {
+        if (isMultiviewPane) null else AndroidPlayerNowPlayingController(
             context = context,
             controls = AndroidPlayerNowPlayingController.PlaybackControls(
                 play = {
@@ -803,7 +816,7 @@ private fun ExoPlayerSurface(
                 }
             }
         latestOnSnapshot.value(snapshot)
-        nowPlayingController.syncPlayback(snapshot)
+        nowPlayingController?.syncPlayback(snapshot)
     }
 
     LaunchedEffect(exoPlayer, playerSourceKey) {
@@ -837,7 +850,7 @@ private fun ExoPlayerSurface(
     }
 
     DisposableEffect(nowPlayingController) {
-        onDispose { nowPlayingController.release() }
+        onDispose { nowPlayingController?.release() }
     }
 
     val audioFocus = remember(context, exoPlayer) {
@@ -1000,7 +1013,7 @@ private fun ExoPlayerSurface(
     }
 
     DisposableEffect(exoPlayer) {
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
+        if (!isMultiviewPane) PlayerPictureInPictureManager.registerPausePlaybackCallback {
             exoPlayer.pause()
         }
 
@@ -1193,7 +1206,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (playWhenReady) audioFocus.request()
+                if (playWhenReady && !isMultiviewPane) audioFocus.request()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1383,7 +1396,7 @@ private fun ExoPlayerSurface(
         exoPlayer.addListener(listener)
         exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
+            if (!isMultiviewPane) PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(analyticsListener)
             playerViewRef?.keepScreenOn = false
@@ -1513,15 +1526,15 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {
-                    nowPlayingController.updateMetadata(info)
+                    nowPlayingController?.updateMetadata(info)
                 }
 
                 override fun clearNowPlayingInfo() {
-                    nowPlayingController.clear()
+                    nowPlayingController?.clear()
                 }
 
                 override fun currentPlayerVolume(): PlayerAudioLevel {
-                    val current = volumeBoostAudioProcessor.level.coerceIn(0f, 2f)
+                    val current = if (isMultiviewPane) exoPlayer.volume else volumeBoostAudioProcessor.level.coerceIn(0f, 2f)
                     return PlayerAudioLevel(
                         fraction = current,
                         isMuted = current <= 0.001f,

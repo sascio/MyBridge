@@ -29,6 +29,7 @@ MAIN="$ROOT/composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv"
 TEST_DIRS=(
     "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/sports"
     "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/filter"
+    "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/multiview"
     "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/m3u"
 )
 STUBS="$ROOT/scripts/compile-stubs"
@@ -78,6 +79,8 @@ mapfile -t FILES < <(
     find "$MAIN/filter" -name '*.kt' 2>/dev/null
     find "$MAIN/m3u" -name '*.kt' 2>/dev/null
     echo "$MAIN/LiveTvModels.kt"
+    echo "$MAIN/multiview/LiveTvMultiviewModel.kt"
+    echo "$MAIN/multiview/LiveTvMultiviewLayout.kt"
     echo "$MAIN/LiveTvParental.kt"
     echo "$MAIN/LiveTvReminders.kt"
     echo "$MAIN/LiveTvGuideTimeline.kt"

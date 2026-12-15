@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.MainActivity
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewScreen
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.livetv.LiveTvRepository
@@ -112,6 +115,43 @@ class LiveTvFixturePlaybackTest {
                         .firstOrNull { it.source == playlistUrl }
                         ?.let { LiveTvRepository.removePlaylist(it.id) }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun multiviewChangesLayoutAndAudioWithoutLosingATileAfterRemoval() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        FixtureServer(video).use { server ->
+            val base = "http://127.0.0.1:${server.port}"
+            val news = LiveTvChannel("multi-news", "Multi News", "$base/news.mp4")
+            val sport = LiveTvChannel("multi-sport", "Multi Sport", "$base/sport.mp4")
+            val spare = LiveTvChannel("multi-spare", "Multi Spare", "$base/spare.mp4")
+            try {
+                compose.runOnUiThread {
+                    LiveTvMultiviewRepository.start(news)
+                    LiveTvMultiviewRepository.add(sport)
+                    LiveTvMultiviewRepository.add(spare)
+                    compose.activity.setContent {
+                        val state by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
+                        NuvioTheme {
+                            LiveTvMultiviewScreen(state, LiveTvMultiviewRepository::requestAudio, {}, LiveTvMultiviewRepository::remove)
+                        }
+                    }
+                }
+                compose.waitUntil(45_000) { server.requests.containsAll(listOf("/news.mp4", "/sport.mp4", "/spare.mp4")) }
+                compose.onNodeWithContentDescription("Listen to Multi Sport").performClick()
+                compose.onNodeWithContentDescription("Listening to Multi Sport").assertIsDisplayed()
+                compose.onNodeWithText("Layout").performClick()
+                compose.onNodeWithText("Large tile on left").performClick()
+                compose.onNodeWithContentDescription("Actions for Multi News").performClick()
+                compose.onNodeWithText("Remove from grid").performClick()
+                compose.onNodeWithContentDescription("Listening to Multi Sport").assertIsDisplayed()
+                compose.onNodeWithText("Multi Spare").assertIsDisplayed()
+                screenshot("multiview-audio-layout.png")
+            } finally {
+                compose.runOnUiThread { LiveTvMultiviewRepository.clear() }
             }
         }
     }
@@ -680,7 +720,7 @@ class LiveTvFixturePlaybackTest {
                 "/guide-list.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
                     "#EXTINF:-1 tvg-id=\"fixture.guide\",Fixture Guide\n/news.mp4\n").encodeToByteArray()
                 "/fixture-guide.xml" -> guideXml()
-                "/news.mp4", "/sport.mp4" -> video
+                "/news.mp4", "/sport.mp4", "/spare.mp4" -> video
                 "/recording", "/recording.m3u8", "/mislabelled" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()

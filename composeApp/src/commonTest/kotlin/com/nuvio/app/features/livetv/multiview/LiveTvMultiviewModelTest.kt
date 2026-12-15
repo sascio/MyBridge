@@ -154,4 +154,13 @@ class LiveTvMultiviewModelTest {
         assertEquals(1 to 1, multiviewColumns(1) to multiviewRows(1))
         assertEquals(2 to 2, multiviewColumns(3) to multiviewRows(3))
     }
+    @Test
+    fun tuningTheSameChannelAgainRefreshesItsPaneWithoutChangingAudio() {
+        val original = setMultiviewAudioSlot(stateOf("a", "b"), 1)
+        val after = addMultiviewChannel(original, channel("b"), replaceSlot = 1)
+        assertEquals(original.tileAt(0), after.tileAt(0))
+        assertEquals(1, after.audioSlot)
+        assertEquals(1, after.audioTile?.tuneRevision)
+    }
+
 }
