@@ -442,6 +442,7 @@ object LiveTvRepository {
      * player and an unexplained failure.
      */
     private suspend fun prepareAddonChannelForPlayback(channel: LiveTvChannel): LiveTvChannel {
+        val profileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
         val source = addonChannelSources.value.firstOrNull { source ->
             channel.id.startsWith(addonLiveTvChannelId(source.id, ""))
         }
@@ -456,14 +457,19 @@ object LiveTvRepository {
         }
         val prefix = addonLiveTvChannelId(source.id, "")
         val upstreamId = channel.id.removePrefix(prefix)
-        return when (
-            val resolved = AddonChannelStreamResolver.resolve(
-                channelId = channel.id,
-                manifestUrl = source.manifestUrl,
-                upstreamId = upstreamId,
-                type = LIVE_TV_TYPE,
-            )
-        ) {
+        val resolved = AddonChannelStreamResolver.resolve(
+            channelId = channel.id,
+            manifestUrl = source.manifestUrl,
+            upstreamId = upstreamId,
+            type = LIVE_TV_TYPE,
+        )
+        // A resolver can finish after the user switched profiles or removed the
+        // addon. Never publish its result into another profile's Live TV state.
+        if (profileId != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId ||
+            addonChannelSources.value.none { it.id == source.id }) {
+            throw CancellationException("Live TV source changed while resolving")
+        }
+        return when (resolved) {
             is AddonChannelResolution.Playable -> {
                 _uiState.value = _uiState.value.copy(addonChannelErrors = emptyList())
                 val best = resolved.streams.first()

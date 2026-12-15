@@ -27,6 +27,7 @@ import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_multiview_stream_error
 import nuvio.composeapp.generated.resources.youtube_resolution_failed
 import org.jetbrains.compose.resources.getString
 
@@ -384,7 +385,27 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
 
 internal fun PlayerScreenRuntime.switchToLiveChannel(channel: LiveTvChannel) {
     scope.launch {
-        val playableChannel = runCatching { LiveTvRepository.prepareForPlayback(channel) }.getOrDefault(channel)
+        val profileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
+        val playableChannel = try {
+            LiveTvRepository.prepareForPlayback(channel)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            NuvioToastController.show(getString(Res.string.live_tv_multiview_stream_error))
+            return@launch
+        }
+        if (profileId != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId) return@launch
+        val original = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == channel.id } ?: channel
+        if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(
+                original.group,
+                com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.parentalSettings.value,
+                com.nuvio.app.features.livetv.LiveTvParentalGate.unlockedGroups.value,
+            )) return@launch
+        if (playableChannel.streamUrl.isBlank()) {
+            NuvioToastController.show(LiveTvRepository.uiState.value.addonChannelErrors.firstOrNull()
+                ?: getString(Res.string.live_tv_multiview_stream_error))
+            return@launch
+        }
         switchToPreparedLiveChannel(playableChannel)
     }
 }

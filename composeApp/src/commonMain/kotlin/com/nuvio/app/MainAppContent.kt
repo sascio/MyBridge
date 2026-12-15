@@ -1576,9 +1576,27 @@ internal fun MainAppContent(
 
         val onLiveTvChannelClick: (LiveTvChannel) -> Unit = { channel ->
             coroutineScope.launch {
-                val playableChannel = runCatching {
+                val requestedProfile = activePlaybackProfileId
+                val playableChannel = try {
                     LiveTvRepository.prepareForPlayback(channel)
-                }.getOrDefault(channel)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    NuvioToastController.show(getString(Res.string.live_tv_multiview_stream_error))
+                    return@launch
+                }
+                if (ProfileRepository.activeProfileId != requestedProfile) return@launch
+                val currentChannel = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == channel.id } ?: channel
+                if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(
+                        currentChannel.group,
+                        com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.parentalSettings.value,
+                        com.nuvio.app.features.livetv.LiveTvParentalGate.unlockedGroups.value,
+                    )) return@launch
+                if (playableChannel.streamUrl.isBlank()) {
+                    NuvioToastController.show(LiveTvRepository.uiState.value.addonChannelErrors.firstOrNull()
+                        ?: getString(Res.string.live_tv_multiview_stream_error))
+                    return@launch
+                }
                 val launchId = PlayerLaunchStore.put(
                     PlayerLaunch(
                         profileId = activePlaybackProfileId,
@@ -1605,9 +1623,27 @@ internal fun MainAppContent(
         // which `LiveTvScreen` enforces before calling onOpenMultiview.
         val onLiveTvAddToMultiview: (LiveTvChannel) -> Unit = { channel ->
             coroutineScope.launch {
-                val playable = runCatching {
+                val requestedProfile = activePlaybackProfileId
+                val playable = try {
                     LiveTvRepository.prepareForPlayback(channel)
-                }.getOrDefault(channel)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    NuvioToastController.show(getString(Res.string.live_tv_multiview_stream_error))
+                    return@launch
+                }
+                if (ProfileRepository.activeProfileId != requestedProfile) return@launch
+                val currentChannel = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == channel.id } ?: channel
+                if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(
+                        currentChannel.group,
+                        com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.parentalSettings.value,
+                        com.nuvio.app.features.livetv.LiveTvParentalGate.unlockedGroups.value,
+                    )) return@launch
+                if (playable.streamUrl.isBlank()) {
+                    NuvioToastController.show(LiveTvRepository.uiState.value.addonChannelErrors.firstOrNull()
+                        ?: getString(Res.string.live_tv_multiview_stream_error))
+                    return@launch
+                }
                 val wasOpenable = LiveTvMultiviewRepository.canOpen
                 if (LiveTvMultiviewRepository.state.value.tiles.isEmpty()) {
                     LiveTvMultiviewRepository.start(playable)
