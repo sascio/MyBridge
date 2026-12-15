@@ -146,14 +146,17 @@ object LiveTvRecorder {
             // from disk have no attached observer and cannot safely be assumed to run.
             val restored = decodeRecordings(LiveTvStorage.loadRecordingsBlob(profileId)).map { recording ->
                 if (recording.status == LiveTvRecordingStatus.RECORDING) {
-                    if (recording.captureFileName?.startsWith("hls-") != true) {
+                    if (recording.captureFileName?.startsWith("hls-") == true) {
+                        LiveTvHlsStorage.seal(recording.captureFileName)
+                    } else {
                         recording.captureFileName?.let(DownloadsPlatformDownloader::pausePartialFile)
                     }
                     val partial = recording.captureFileName?.let(::resolveCaptureUri)
                     finishLiveTvRecording(
                         recording = recording.copy(fileId = partial ?: recording.fileId),
                         endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
-                        sizeBytes = recording.sizeBytes,
+                        sizeBytes = recording.captureFileName?.takeIf { it.startsWith("hls-") }
+                            ?.let { maxOf(recording.sizeBytes, LiveTvHlsStorage.size(it)) } ?: recording.sizeBytes,
                         problem = "Recording was interrupted",
                     )
                 } else recording
@@ -220,7 +223,9 @@ object LiveTvRecorder {
         handles.remove(key)?.handle?.cancel()
         update(profileId, recordingId) { current ->
             val partial = current.captureFileName?.let(::resolveCaptureUri)
-            finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, current.sizeBytes)
+            val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
+                ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
+            finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), now, bytes)
         }
     }
 
@@ -276,7 +281,17 @@ object LiveTvRecorder {
     /** Invoked on the main dispatcher by the platform wakeup for one owning profile. */
     fun startScheduledFromBackground(profileId: Int, recordingId: String, nowMillis: Long): Boolean {
         loadProfile(profileId)
-        val recording = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return false
+        var recording = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return false
+        if (recording.problem == "Recording was interrupted" && recording.channelSnapshot != null &&
+            (recording.stopAtMillis <= 0L || nowMillis < recording.stopAtMillis)) {
+            // Preserve the recovered file as its own playable part before making a new
+            // capture; never append new segments to a bundle whose timeline was lost.
+            val old = recordingsByProfile.getValue(profileId)
+            val archive = recording.takeIf { it.isPlayable }?.copy(id = "${recording.id}-interrupted-$nowMillis")
+            recording = recording.copy(status = LiveTvRecordingStatus.SCHEDULED, endedAtMillis = null,
+                sizeBytes = 0, problem = null, fileId = null, captureFileName = null)
+            replace(profileId, old.filterNot { it.id == recordingId } + listOfNotNull(archive, recording))
+        }
         if (recording.status == LiveTvRecordingStatus.RECORDING) return true
         if (recording.status != LiveTvRecordingStatus.SCHEDULED || nowMillis < recording.startedAtMillis) return false
         if (recording.stopAtMillis > 0L && nowMillis >= recording.stopAtMillis) {

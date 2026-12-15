@@ -22,5 +22,17 @@ internal actual object LiveTvHlsStorage {
     }.getOrDefault(false)
     actual fun playlistUri(bundle: String): String? = directory(bundle)?.let { File(it, "index.m3u8") }
         ?.takeIf { it.isFile && it.length() > 0 }?.toURI()?.toString()
+    actual fun seal(bundle: String) {
+        val directory = directory(bundle) ?: return
+        for (name in listOf("index.m3u8", "video.m3u8", "audio.m3u8")) {
+            val file = File(directory, name)
+            val text = runCatching { file.readText() }.getOrNull() ?: continue
+            if (text.contains("#EXTINF:") && !text.contains("#EXT-X-ENDLIST")) {
+                write(bundle, name, (text.trimEnd() + "\n#EXT-X-ENDLIST\n").toByteArray())
+            }
+        }
+    }
+    actual fun size(bundle: String): Long = directory(bundle)?.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") && !it.name.endsWith(".m3u8") }
+        ?.sumOf { it.length() } ?: 0L
     actual fun remove(bundle: String): Boolean = directory(bundle)?.deleteRecursively() ?: false
 }
