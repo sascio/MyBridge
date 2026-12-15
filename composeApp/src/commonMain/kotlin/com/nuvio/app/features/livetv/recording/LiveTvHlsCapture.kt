@@ -207,7 +207,20 @@ internal class LiveTvHlsCapture(
         var video: Track? = null
         var audio: Track? = null
         try {
-            val first = fetch(sourceUrl, maxBytes = 4 * 1024 * 1024)
+            suspend fun firstResponse(): Data {
+                var failures = 0
+                while (true) {
+                    try {
+                        return fetch(sourceUrl, maxBytes = 4 * 1024 * 1024)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (++failures > 20) throw error
+                        delay((failures * 2_000L).coerceAtMost(15_000))
+                    }
+                }
+            }
+            val first = firstResponse()
             val text = first.bytes.decodeToString()
             val choice = if (text.contains("#EXT-X-STREAM-INF:")) choose(first.url, text) ?: error("HLS master has no playable variant") else null
             val videoTrack = Track(choice?.video ?: first.url, "v", if (choice?.audio == null) "index.m3u8" else "video.m3u8")
