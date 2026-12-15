@@ -1,8 +1,10 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -14,6 +16,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +34,10 @@ import com.nuvio.app.features.livetv.sports.Sport
 import com.nuvio.app.features.livetv.sports.SportsEvent
 import com.nuvio.app.features.livetv.sports.liveTvSportsPlayerEvent
 import com.nuvio.app.features.profiles.ProfileRepository
+import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_sports_pin_score
+import nuvio.composeapp.generated.resources.live_tv_sports_unpin_score
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
 
@@ -59,15 +66,7 @@ internal fun rememberPlayerLiveSportsEvent(
         }
     }
     val rawEvents = sports.detailedEvents
-    val scoreDelay = remember(profileId) { LiveTvSportsScoreDelay() }
-    val delayedEvents by produceState(emptyList<SportsEvent>(), rawEvents, settings.scoreDelaySeconds, scoreDelay) {
-        do {
-            val now = Clock.System.now().toEpochMilliseconds()
-            value = scoreDelay.apply(rawEvents, settings.scoreDelaySeconds.coerceIn(0, 300) * 1000L, now)
-            val due = scoreDelay.nextChangeAt.value ?: break
-            delay((due - now).coerceAtLeast(1L))
-        } while (true)
-    }
+    val delayedEvents = rememberDelayedPlayerScores(profileId, rawEvents, settings.scoreDelaySeconds)
     val eligible = remember(rawEvents, nowMillis / 60_000L) {
         rawEvents.filter { it.state == GameState.LIVE || (it.state == GameState.POST && nowMillis - it.startMs <= 6 * 60 * 60_000L) }
     }
@@ -79,6 +78,58 @@ internal fun rememberPlayerLiveSportsEvent(
         result
     }
     return remember(channel.id, matches, delayedEvents) { liveTvSportsPlayerEvent(channel.id, delayedEvents, matches) }
+}
+
+@Composable
+private fun rememberDelayedPlayerScores(profileId: Int, rawEvents: List<SportsEvent>, seconds: Int): List<SportsEvent> {
+    val scoreDelay = remember(profileId) { LiveTvSportsScoreDelay() }
+    val displayed by produceState(emptyList<SportsEvent>(), rawEvents, seconds, scoreDelay) {
+        do {
+            val now = Clock.System.now().toEpochMilliseconds()
+            value = scoreDelay.apply(rawEvents, seconds.coerceIn(0, 300) * 1000L, now)
+            val due = scoreDelay.nextChangeAt.value ?: break
+            delay((due - now).coerceAtLeast(1L))
+        } while (true)
+    }
+    return displayed
+}
+
+@Composable
+internal fun PlayerPinnedScores(profileId: Int, visible: Boolean, modifier: Modifier = Modifier) {
+    if (profileId != ProfileRepository.activeProfileId) return
+    val pinned by LiveTvSportsRepository.pinnedScores.collectAsStateWithLifecycle()
+    val settings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
+    if (pinned.isEmpty() || settings.hideScores || !settings.showInSidebar || !settings.pinnedScores) return
+    val sports by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(profileId) {
+        LiveTvSportsRepository.ensureLoaded()
+        while (true) {
+            LiveTvSportsRepository.refreshIfStale()
+            delay(30_000L)
+        }
+    }
+    val displayed = rememberDelayedPlayerScores(profileId, sports.detailedEvents, settings.scoreDelaySeconds)
+    if (!visible) return
+    val byId = remember(displayed) { displayed.associateBy { it.id } }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        pinned.mapNotNull { byId[it] }.filter { it.hasScore && it.state != GameState.PRE }.forEach { event ->
+            PlayerLiveScoreTag(event, Modifier.clickable(
+                role = Role.Button, onClickLabel = stringResource(Res.string.live_tv_sports_unpin_score),
+            ) { LiveTvSportsRepository.togglePinnedScore(event.id) })
+        }
+    }
+}
+
+@Composable
+internal fun PlayerPinnableLiveScoreTag(profileId: Int, event: SportsEvent) {
+    val settings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
+    val pinned by LiveTvSportsRepository.pinnedScores.collectAsStateWithLifecycle()
+    val canPin = settings.pinnedScores && profileId == ProfileRepository.activeProfileId && event.sides.size == 2
+    val modifier = if (canPin) Modifier.clickable(
+        role = Role.Button,
+        onClickLabel = stringResource(if (event.id in pinned) Res.string.live_tv_sports_unpin_score else Res.string.live_tv_sports_pin_score),
+    ) { LiveTvSportsRepository.togglePinnedScore(event.id) } else Modifier
+    PlayerLiveScoreTag(event, modifier)
 }
 
 @Composable

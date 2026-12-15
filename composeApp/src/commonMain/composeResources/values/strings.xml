@@ -1070,6 +1070,9 @@
     <string name="live_tv_sports_scoring_plays">Scoring plays</string>
     <string name="live_tv_sports_scoring_plays_empty">No scoring plays available yet.</string>
     <string name="live_tv_sports_scoring_plays_error">Could not load scoring plays.</string>
+    <string name="live_tv_sports_pin_score">Pin score</string>
+    <string name="live_tv_sports_unpin_score">Unpin score</string>
+    <string name="live_tv_sports_pinned_scores">Pinned scoreboards in player</string>
     <string name="live_tv_sports_score_in_player">Show score in the live player</string>
     <string name="live_tv_sports_score_delay">Score delay</string>
     <string name="live_tv_sports_region">Sports region</string>

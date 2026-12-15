@@ -70,6 +70,7 @@ import com.nuvio.app.features.livetv.sports.ScoringPlay
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import com.nuvio.app.features.livetv.sports.LiveTvSportsPins
 import com.nuvio.app.features.livetv.sports.selectSportsRefreshLeagues
 import com.nuvio.app.features.livetv.sports.mergeSportsRefreshEvents
 import com.nuvio.app.features.livetv.sports.LiveTvSportsSettings
@@ -186,6 +187,35 @@ object LiveTvSportsRepository : SportsPageSource {
     private val _follows = MutableStateFlow(LiveTvSportsFollows())
     val follows: StateFlow<LiveTvSportsFollows> = _follows.asStateFlow()
 
+    private val _pinnedScores = MutableStateFlow<List<String>>(emptyList())
+    internal val pinnedScores: StateFlow<List<String>> = _pinnedScores.asStateFlow()
+    private var pinFirstSeen = emptyMap<String, Long>()
+
+    internal fun togglePinnedScore(eventId: String) {
+        ensureLoaded()
+        val current = _pinnedScores.value
+        if (eventId !in current) {
+            val settings = _settings.value
+            if (!settings.showInSidebar || !settings.pinnedScores || settings.hideScores) return
+            if (_uiState.value.detailedEvents.none { it.id == eventId && it.state == GameState.LIVE && it.hasScore && it.sides.size == 2 }) return
+        }
+        val updated = LiveTvSportsPins.toggle(current, eventId)
+        _pinnedScores.value = updated
+        pinFirstSeen = pinFirstSeen.filterKeys { it in updated }
+    }
+
+    private fun prunePinnedScores(events: List<SportsEvent>, now: Long) {
+        val current = _pinnedScores.value
+        if (current.isEmpty()) return
+        val byId = events.associateBy { it.id }
+        pinFirstSeen = LiveTvSportsPins.firstSeen(current, byId, pinFirstSeen, now)
+        val due = LiveTvSportsPins.dueToDrop(current, byId, pinFirstSeen, now)
+        if (due.isNotEmpty()) {
+            _pinnedScores.value = current - due.toSet()
+            pinFirstSeen = pinFirstSeen - due.toSet()
+        }
+    }
+
     /** The viewer's tables, by league id. Loaded when a table is opened. */
     private val _standings = MutableStateFlow<Map<String, Standings>>(emptyMap())
     val standings: StateFlow<Map<String, Standings>> = _standings.asStateFlow()
@@ -204,6 +234,8 @@ object LiveTvSportsRepository : SportsPageSource {
         job = null
         loadedProfileId = profileId
         _uiState.value = LiveTvSportsUiState()
+        _pinnedScores.value = emptyList()
+        pinFirstSeen = emptyMap()
         _settings.value = LiveTvSportsSettings.fromJson(LiveTvStorage.loadSportsSettingsBlob())
         _follows.value = LiveTvSportsFollows.fromJson(LiveTvStorage.loadSportsFollowsBlob())
     }
@@ -313,7 +345,7 @@ object LiveTvSportsRepository : SportsPageSource {
         val state = _uiState.value
         if (state.isLoading) return
         val now = Clock.System.now().toEpochMilliseconds()
-        val maxAge = if (state.events.any { it.state == LiveTvSportsState.Live }) 60_000L else 5 * 60_000L
+        val maxAge = if (_pinnedScores.value.isNotEmpty() || state.events.any { it.state == LiveTvSportsState.Live }) 60_000L else 5 * 60_000L
         if (state.hasLoaded && now - state.updatedAtMillis < maxAge) return
         refresh()
     }
@@ -334,7 +366,12 @@ object LiveTvSportsRepository : SportsPageSource {
             val now = Clock.System.now()
             val range = espnDates(now.toEpochMilliseconds())
             val followed = followedLeagueIds() + _settings.value.hiddenLeagues.filter { it.startsWith('+') }.map { it.drop(1) }
-            val leagues = selectSportsRefreshLeagues(activeLeagues(), followed, DEFAULT_LEAGUES_PER_REFRESH)
+            val pinnedIds = _pinnedScores.value.toSet()
+            val pinnedLeagues = _uiState.value.detailedEvents.asSequence().filter { it.id in pinnedIds }.map { it.leagueId }.toSet()
+            val leagues = selectSportsRefreshLeagues(
+                (activeLeagues() + pinnedLeagues.mapNotNull { LiveTvSportsCatalog.league(it) }).distinctBy { it.id },
+                followed + pinnedLeagues, DEFAULT_LEAGUES_PER_REFRESH,
+            )
             val results = withContext(Dispatchers.Default) {
                 leagues.chunked(MAX_CONCURRENT_LEAGUE_REQUESTS).flatMap { batch ->
                     batch.map { league ->
@@ -369,6 +406,7 @@ object LiveTvSportsRepository : SportsPageSource {
                 detailedEvents = events,
                 updatedAtMillis = nowMillis,
             )
+            prunePinnedScores(events, nowMillis)
             LiveTvReminderNotifications.sync()
         }
     }

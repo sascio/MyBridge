@@ -76,6 +76,9 @@ import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
+import nuvio.composeapp.generated.resources.live_tv_sports_pin_score
+import nuvio.composeapp.generated.resources.live_tv_sports_unpin_score
+import nuvio.composeapp.generated.resources.live_tv_sports_pinned_scores
 import nuvio.composeapp.generated.resources.live_tv_sports_region
 import nuvio.composeapp.generated.resources.live_tv_sports_device_region
 import nuvio.composeapp.generated.resources.live_tv_sports_competitions
@@ -540,6 +543,7 @@ private fun SportsEventPage(
     onRejectChannel: (String) -> Unit,
     onRestoreMatches: () -> Unit,
 ) {
+    val pinned by LiveTvSportsRepository.pinnedScores.collectAsStateWithLifecycle()
     val canShowPlays = !settings.hideScores && event.espnId != null && (event.state == GameState.LIVE || event.state == GameState.POST)
     var plays by remember(event.id) { mutableStateOf<List<ScoringPlay>?>(null) }
     var playsError by remember(event.id) { mutableStateOf(false) }
@@ -644,6 +648,11 @@ private fun SportsEventPage(
 
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (event.id in pinned || (settings.showInSidebar && settings.pinnedScores && !settings.hideScores &&
+                            event.state == GameState.LIVE && event.hasScore && event.sides.size == 2)) {
+                        SportsPillButton(stringResource(if (event.id in pinned) Res.string.live_tv_sports_unpin_score
+                            else Res.string.live_tv_sports_pin_score)) { LiveTvSportsRepository.togglePinnedScore(event.id) }
+                    }
                     SportsPillButton(stringResource(Res.string.live_tv_sports_choose_channel), onChooseChannel)
                     if (settings.blocked.any { it.startsWith("${event.id}|") }) {
                         SportsPillButton(stringResource(Res.string.live_tv_sports_restore_matches), onRestoreMatches)
@@ -896,6 +905,9 @@ private fun SportsSettingsPage(
         }
         SportsSettingRow(stringResource(Res.string.live_tv_sports_score_in_player), settings.scoreOnInfoBar) { value ->
             onUpdate { it.copy(scoreOnInfoBar = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_pinned_scores), settings.pinnedScores) { value ->
+            onUpdate { it.copy(pinnedScores = value) }
         }
         Text(stringResource(Res.string.live_tv_sports_score_delay), color = tokens.colors.textPrimary)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

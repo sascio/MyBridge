@@ -424,6 +424,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             modifier = panelModifier,
         )
         Box(modifier = videoModifier) {
+            PlayerPinnedScores(profileId, visible = !controlsVisible && !isInPip && initialLoadCompleted && errorMessage == null,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp))
             RenderPlaybackOverlays(
                 runtime = runtime,
                 currentGestureFeedback = currentGestureFeedback,
@@ -735,7 +737,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else null,
             onLiveChannelsClick = if (isLiveTvPlayback && liveChannel == null) ({ showLiveChannelsPanel = true }) else null,
             liveTvControls = if (liveChannel != null) ({
-                if (liveSport != null) PlayerLiveScoreTag(liveSport)
+                if (liveSport != null) PlayerPinnableLiveScoreTag(profileId, liveSport)
                 PlayerLiveProgrammeControls(
                     liveChannel.copy(name = activeStreamTitle.ifBlank { liveChannel.name }, streamUrl = activeSourceUrl,
                         headers = activeSourceHeaders, streamType = activeStreamType, drm = activePlaybackDrm),
