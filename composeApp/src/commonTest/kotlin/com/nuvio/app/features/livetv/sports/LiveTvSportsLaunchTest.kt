@@ -42,6 +42,17 @@ class LiveTvSportsLaunchTest {
     }
 
     @Test
+    fun `reopening the same game notifies an active screen`() {
+        val before = LiveTvSportsLaunch.eventRevision.value
+        LiveTvSportsLaunch.openEvent("e1")
+        assertEquals(before + 1, LiveTvSportsLaunch.eventRevision.value)
+        assertEquals("e1", LiveTvSportsLaunch.takeOpenEvent())
+        LiveTvSportsLaunch.openEvent("e1")
+        assertEquals(before + 2, LiveTvSportsLaunch.eventRevision.value)
+        assertEquals("e1", LiveTvSportsLaunch.takeOpenEvent())
+    }
+
+    @Test
     fun `the page a game came from is kept for Back`() {
         LiveTvSportsLaunch.openEvent("e1", LiveTvSportsLaunch.Origin("row:t:arsenal", "Arsenal"))
         val from = LiveTvSportsLaunch.takeOpenFrom()
