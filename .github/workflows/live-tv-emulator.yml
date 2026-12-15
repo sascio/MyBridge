@@ -13,6 +13,9 @@ on:
       upload_evidence:
         type: boolean
         default: false
+      provider_url:
+        type: string
+        default: ''
     secrets:
       NUVIO_LOCAL_PROPERTIES_BASE64:
         required: false
@@ -58,6 +61,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LIVE_TV_PROVIDER_URL: ${{ inputs.provider_url }}
         with:
           api-level: 35
           arch: x86_64

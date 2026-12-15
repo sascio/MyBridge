@@ -37,6 +37,11 @@ on:
         required: false
         type: boolean
         default: false
+      live_tv_provider_url:
+        description: Optional public HTTPS address for a separate Live TV import and playback test (no credentials)
+        required: false
+        type: string
+        default: ''
       upload_artifacts:
         description: Upload CI reports/APKs and allow CI issue updates
         required: false
@@ -84,6 +89,7 @@ jobs:
     uses: ./.github/workflows/live-tv-emulator.yml
     with:
       upload_evidence: ${{ inputs.upload_artifacts == true }}
+      provider_url: ${{ inputs.live_tv_provider_url }}
     secrets:
       NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
 

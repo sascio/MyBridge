@@ -3,6 +3,22 @@
 # evidence collection in this single script so a failure is never masked.
 set -uo pipefail
 log_file="${RUNNER_TEMP:-/tmp}/live-tv-fixture-gradle.log"
+if [[ -n "${LIVE_TV_PROVIDER_URL:-}" ]]; then
+    if [[ ! "$LIVE_TV_PROVIDER_URL" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/%-]*)?$ ]]; then
+        echo '::error title=Live TV provider::Supply a public HTTPS URL without user info, query credentials, or fragments.'
+        exit 2
+    fi
+    ./gradlew :androidApp:connectedFullDebugAndroidTest \
+        -Pnuvio.android.distribution=full \
+        -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LiveTvProviderPlaybackTest \
+        "-Pandroid.testInstrumentationRunnerArguments.liveTvPublicPlaylist=$LIVE_TV_PROVIDER_URL" \
+        --stacktrace
+    status=$?
+    report_status=0
+    python3 scripts/tests/verify-live-tv-instrumentation.py --provider || report_status=$?
+    if (( status == 0 )); then status=$report_status; fi
+    exit "$status"
+fi
 ./gradlew :androidApp:connectedFullDebugAndroidTest \
     -Pnuvio.android.distribution=full \
     -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.android.LiveTvFixturePlaybackTest \
