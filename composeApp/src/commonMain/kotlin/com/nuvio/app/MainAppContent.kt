@@ -2319,6 +2319,20 @@ internal fun MainAppContent(
                             true
                         }
                     })
+                    com.nuvio.app.features.livetv.sports.LiveTvSportsReminderHost(
+                        onWatch = { channel ->
+                            if (com.nuvio.app.features.livetv.liveTvGroupIsLocked(channel.group, reminderParental, reminderUnlocked)) {
+                                reminderChannel = channel
+                            } else {
+                                LiveTvRepository.markChannelWatched(channel)
+                                onLiveTvChannelClick(channel)
+                            }
+                        },
+                        onOpenGame = { eventId ->
+                            com.nuvio.app.features.livetv.sports.LiveTvSportsLaunch.openEvent(eventId)
+                            navController.navigate(LiveTvSportsRoute)
+                        },
+                    )
                     reminderChannel?.let { channel ->
                         com.nuvio.app.features.livetv.LiveTvPinDialog(
                             groupName = channel.group.orEmpty(),

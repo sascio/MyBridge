@@ -1072,6 +1072,17 @@
     <string name="live_tv_sports_no_channels">No matching channel in your playlists</string>
     <string name="live_tv_sports_empty_title">No events</string>
     <string name="live_tv_sports_empty_message">There are no live or upcoming events right now.</string>
+    <string name="live_tv_sports_reminder_add">Remind me</string>
+    <string name="live_tv_sports_reminder_remove">Remove reminder</string>
+    <string name="live_tv_sports_remind_followed">Remind me about my teams and leagues</string>
+    <string name="live_tv_sports_auto_switch">Automatically switch to a confirmed channel</string>
+    <string name="live_tv_sports_reminder_lead">Remind me before the game</string>
+    <string name="live_tv_sports_reminder_title">Game reminder</string>
+    <string name="live_tv_sports_reminder_watch">Watch</string>
+    <string name="live_tv_sports_reminder_open">Open game</string>
+    <string name="live_tv_sports_reminder_dismiss">Dismiss</string>
+    <string name="live_tv_sports_reminder_cancel_switch">Cancel switch</string>
+    <string name="live_tv_sports_reminder_switching">Switching to %1$s in 10 seconds</string>
     <string name="live_tv_sports_load_failed">Couldn't load sports</string>
     <string name="live_tv_on_demand_movies">Movies</string>
     <string name="live_tv_on_demand_series">Series</string>

@@ -3,6 +3,7 @@ package com.nuvio.app.features.livetv.sports
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,11 @@ import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import nuvio.composeapp.generated.resources.live_tv_sports_settings
+import nuvio.composeapp.generated.resources.live_tv_sports_reminder_remove
+import nuvio.composeapp.generated.resources.live_tv_sports_reminder_add
+import nuvio.composeapp.generated.resources.live_tv_sports_remind_followed
+import nuvio.composeapp.generated.resources.live_tv_sports_auto_switch
+import nuvio.composeapp.generated.resources.live_tv_sports_reminder_lead
 import nuvio.composeapp.generated.resources.live_tv_sports_hide_scores
 import nuvio.composeapp.generated.resources.live_tv_sports_only_my_channels
 import nuvio.composeapp.generated.resources.live_tv_sports_best_channel_first
@@ -112,7 +118,7 @@ fun LiveTvSportsScreen(
 
     var day by rememberSaveable { mutableStateOf(0) }
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
-    var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openEventId by rememberSaveable { mutableStateOf(LiveTvSportsLaunch.takeOpenEvent()) }
     var tableLeagueId by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -195,6 +201,13 @@ fun LiveTvSportsScreen(
             onAddToMultiview = onAddToMultiview?.let { add -> { match: LiveTvSportsMatcher.Match -> add(match.channel) } },
             onOpenTable = { tableLeagueId = opened.leagueId },
             onToggleFollowTeam = { team -> LiveTvSportsRepository.toggleFollowedTeam(team) },
+            onToggleReminder = {
+                LiveTvSportsRepository.updateFollows { current ->
+                    val existing = current.reminders.any { it.eventId == opened.id }
+                    current.copy(reminders = if (existing) current.reminders.filterNot { it.eventId == opened.id }
+                    else current.reminders + SportsReminderJson(opened.id, opened.title, opened.startMs))
+                }
+            },
         )
         return
     }
@@ -446,6 +459,7 @@ private fun SportsEventPage(
     onAddToMultiview: ((LiveTvSportsMatcher.Match) -> Unit)?,
     onOpenTable: () -> Unit,
     onToggleFollowTeam: (TeamInfo) -> Unit,
+    onToggleReminder: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val league = LiveTvSportsCatalog.league(event.leagueId)
@@ -488,6 +502,15 @@ private fun SportsEventPage(
                     color = tokens.colors.textSecondary,
                     fontSize = 13.sp,
                 )
+            }
+            if (event.hasTime && event.state == GameState.PRE) {
+                item {
+                    val reminded = follows.reminders.any { it.eventId == event.id }
+                    SportsPillButton(
+                        stringResource(if (reminded) Res.string.live_tv_sports_reminder_remove else Res.string.live_tv_sports_reminder_add),
+                        onToggleReminder,
+                    )
+                }
             }
             if (event.sides.size == 2) {
                 item {
@@ -676,7 +699,7 @@ private fun SportsSettingsPage(
     onBack: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = tokens.colors.textPrimary)
@@ -692,6 +715,20 @@ private fun SportsSettingsPage(
         }
         SportsSettingRow(stringResource(Res.string.live_tv_sports_best_channel_first), settings.bestChannelFirst) { value ->
             onUpdate { it.copy(bestChannelFirst = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_remind_followed), settings.remindMyTeams) { value ->
+            onUpdate { it.copy(remindMyTeams = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_auto_switch), settings.autoSwitch) { value ->
+            onUpdate { it.copy(autoSwitch = value) }
+        }
+        Text(stringResource(Res.string.live_tv_sports_reminder_lead), color = tokens.colors.textPrimary)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 5, 15, 30, 60).forEach { minutes ->
+                SportsPillButton((if (settings.remindMinutes == minutes) "✓ " else "") + "$minutes min") {
+                    onUpdate { it.copy(remindMinutes = minutes) }
+                }
+            }
         }
     }
 }

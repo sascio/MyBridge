@@ -191,7 +191,7 @@ object LiveTvSportsRepository : SportsPageSource {
     private var job: Job? = null
 
     /** Reload the current profile before reading or writing its sports preferences. */
-    private fun ensureLoaded() {
+    internal fun ensureLoaded() {
         val profileId = ProfileRepository.activeProfileId
         if (loadedProfileId == profileId) return
         job?.cancel()
