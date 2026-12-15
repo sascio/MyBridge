@@ -279,8 +279,10 @@ object LiveTvRecorder {
             }
         }
         liveTvRecordingsToStart(recordingsByProfile.getValue(profileId), nowMillis).forEach { recording ->
-            val channel = LiveTvRecordingChannels.find(recording.channelId) ?: recording.channelSnapshot?.toChannel()
-            // Playlists and addon catalogs load asynchronously on a cold start.
+            // A scheduled programme belongs to the source that was selected when
+            // it was created, not a later playlist entry reusing the same ID.
+            val channel = recording.channelSnapshot?.toChannel() ?: LiveTvRecordingChannels.find(recording.channelId)
+            // Older schedules may lack a snapshot; catalogs load asynchronously.
             // Keep the schedule pending until the source appears or its window ends.
             if (channel != null) {
                 update(profileId, recording.id) { it.copy(status = LiveTvRecordingStatus.RECORDING) }
