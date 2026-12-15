@@ -12,6 +12,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import platform.BackgroundTasks.BGProcessingTaskRequest
 import platform.BackgroundTasks.BGTask
 import platform.BackgroundTasks.BGTaskScheduler
@@ -25,7 +27,7 @@ import platform.UIKit.UIBackgroundTaskIdentifier
 import platform.UIKit.UIBackgroundTaskInvalid
 
 /** Installs iOS background processing at application launch, before the OS delivers tasks. */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalTime::class)
 object IosLiveTvRecordingWakeups {
     private val identifier: String get() = (NSBundle.mainBundle.bundleIdentifier ?: "com.streambridge.app") + ".live-recordings"
     private const val storageKey = "live_recording_wakeups"
@@ -87,7 +89,7 @@ object IosLiveTvRecordingWakeups {
         backgroundAssertion = UIBackgroundTaskInvalid
     }
 
-    private fun now(): Long = (NSDate().timeIntervalSince1970 * 1_000).toLong()
+    private fun now(): Long = Clock.System.now().toEpochMilliseconds()
 
     private fun submit() {
         if (!installed) return
