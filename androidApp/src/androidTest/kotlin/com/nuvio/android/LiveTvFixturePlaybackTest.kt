@@ -21,7 +21,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -313,7 +315,8 @@ class LiveTvFixturePlaybackTest {
                 val sportSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))
                 sportSearch.performTextInput("Fixture Sport")
                 sportSearch.performImeAction()
-                compose.onNodeWithText("Fixture Sport").performScrollTo().performClick()
+                compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(hasText("Fixture Sport"))
+                compose.onNodeWithText("Fixture Sport").performClick()
                 compose.onNodeWithText("Save").performClick()
                 compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
                 compose.onNodeWithText("Fixture News").assertDoesNotExist()
@@ -327,8 +330,10 @@ class LiveTvFixturePlaybackTest {
                 val newsSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))
                 newsSearch.performTextInput("Fixture News")
                 newsSearch.performImeAction()
+                compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(hasText("Select shown channels"))
                 compose.onNodeWithText("Select shown channels").performClick()
                 compose.onNodeWithText("Clear shown selection").assertIsDisplayed()
+                compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(hasText("Channel order"))
                 compose.onNodeWithText("Channel order").performClick()
                 compose.onNodeWithContentDescription("Drag to reorder Fixture News").performTouchInput {
                     swipe(start = center, end = center - Offset(0f, height * 1.6f), durationMillis = 650)

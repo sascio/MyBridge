@@ -29,13 +29,14 @@ class FixtureReportTest(unittest.TestCase):
             report = Path(root) / "TEST-fixture.xml"
             report.write_text(
                 f'<testsuite><testcase classname="{module.CLASS}" name="{name}">'
-                '<failure message="sensitive.example">at Fixture.test(LiveTvFixturePlaybackTest.kt:42)</failure>'
+                '<failure message="could not find any node matching sensitive.example">at Fixture.test(LiveTvFixturePlaybackTest.kt:42)</failure>'
                 '</testcase></testsuite>', encoding="utf-8",
             )
             out = io.StringIO()
             with redirect_stdout(out):
                 self.assertEqual(module.main(root), 1)
             self.assertIn(f"{name} (failure) at LiveTvFixturePlaybackTest.kt:42", out.getvalue())
+            self.assertIn("selector matched no composed node", out.getvalue())
             self.assertNotIn("sensitive.example", out.getvalue())
 
 

@@ -33,12 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -138,25 +140,38 @@ private fun LiveTvCustomGroupEditor(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initial.id.isBlank()) Res.string.live_tv_custom_group_new else Res.string.live_tv_custom_group_edit)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) },
-                    singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = !ordering, onClick = { ordering = false }, label = { Text(stringResource(Res.string.live_tv_custom_group_select_channels)) })
-                    FilterChip(selected = ordering, onClick = { focusManager.clearFocus(); ordering = true }, label = { Text(stringResource(Res.string.live_tv_custom_group_order)) })
+            // The form and results share the same scroll viewport. A separate lazy
+            // list below two fields can be measured at zero height with the IME up.
+            key(ordering) {
+                val listState = rememberLazyListState()
+                val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                    val sourceId = (from.key as? String)?.takeIf { it.startsWith("channel:") }?.removePrefix("channel:")
+                    val destinationId = (to.key as? String)?.takeIf { it.startsWith("channel:") }?.removePrefix("channel:")
+                    val source = if (sourceId == null) -1 else selected.indexOf(sourceId)
+                    val destination = if (destinationId == null) -1 else selected.indexOf(destinationId)
+                    selected = liveTvMoveGroupItemTo(selected, source, destination)
                 }
-                if (ordering) {
-                    if (selected.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_no_members))
-                    val listState = rememberLazyListState()
-                    val reorder = rememberReorderableLazyListState(listState) { from, to ->
-                        selected = liveTvMoveGroupItemTo(selected, from.index, to.index)
+                val displayedIds = remember(filtered) { filtered.map { it.id } }
+                val selectedIds = remember(selected) { selected.toSet() }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 410.dp).testTag("live-tv-custom-group-editor"), state = listState,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item(key = "editor-name") {
+                        OutlinedTextField(
+                            name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) },
+                            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
+                        )
                     }
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp), state = listState) {
-                        itemsIndexed(selected, key = { _, id -> id }) { index, id ->
+                    item(key = "editor-mode") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !ordering, onClick = { ordering = false }, label = { Text(stringResource(Res.string.live_tv_custom_group_select_channels)) })
+                            FilterChip(selected = ordering, onClick = { focusManager.clearFocus(); ordering = true }, label = { Text(stringResource(Res.string.live_tv_custom_group_order)) })
+                        }
+                    }
+                    if (ordering) {
+                        if (selected.isEmpty()) item { Text(stringResource(Res.string.live_tv_custom_group_no_members)) }
+                        itemsIndexed(selected, key = { _, id -> "channel:$id" }) { index, id ->
                             val label = channelsById[id]?.name ?: stringResource(Res.string.live_tv_custom_group_unavailable_channel)
-                            ReorderableItem(reorder, key = id) { dragging ->
+                            ReorderableItem(reorder, key = "channel:$id") { dragging ->
                                 Row(Modifier.fillMaxWidth().background(if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     LiveTvReorderHandle(label, Modifier.draggableHandle())
@@ -170,24 +185,24 @@ private fun LiveTvCustomGroupEditor(
                                 }
                             }
                         }
-                    }
-                } else {
-                    OutlinedTextField(
-                        search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) },
-                        singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
-                    )
-                    val displayedIds = remember(filtered) { filtered.map { it.id } }
-                    val selectedIds = remember(selected) { selected.toSet() }
-                    if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
-                    else TextButton(onClick = {
-                        focusManager.clearFocus()
-                        selected = liveTvToggleGroupSelection(selected, displayedIds)
-                    }) {
-                        Text(stringResource(if (displayedIds.all { it in selectedIds }) Res.string.live_tv_custom_group_clear_shown
-                            else Res.string.live_tv_custom_group_select_shown))
-                    }
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
-                        items(filtered, key = { it.id }) { channel ->
+                    } else {
+                        item(key = "editor-search") {
+                            OutlinedTextField(
+                                search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) },
+                                singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
+                            )
+                        }
+                        item(key = "editor-bulk") {
+                            if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
+                            else TextButton(onClick = {
+                                focusManager.clearFocus()
+                                selected = liveTvToggleGroupSelection(selected, displayedIds)
+                            }) {
+                                Text(stringResource(if (displayedIds.all { it in selectedIds }) Res.string.live_tv_custom_group_clear_shown
+                                    else Res.string.live_tv_custom_group_select_shown))
+                            }
+                        }
+                        items(filtered, key = { "channel:${it.id}" }) { channel ->
                             val checked = channel.id in selectedIds
                             Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
                                 selected = if (it) selected + channel.id else selected - channel.id

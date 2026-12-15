@@ -62,8 +62,17 @@ def main(root, provider=False):
                 frame = re.search(r"\(LiveTvFixturePlaybackTest\.kt:(\d+)\)", problem.text or "")
                 location = f" at LiveTvFixturePlaybackTest.kt:{frame.group(1)}" if frame else ""
                 print(f"::error title=Live TV fixture::Test did not pass: {name} ({tag}){location}")
+                detail = problem.get("message", "") + "\n" + (problem.text or "")
+                for pattern, diagnosis in (
+                    (r"no nodes|could not find any node", "selector matched no composed node"),
+                    (r"more than one node|but found .{0,5}[2-9][0-9]*.{0,5} nodes", "selector matched multiple nodes"),
+                    (r"not displayed|not placed", "selected node was not displayed"),
+                    (r"does not have.*(?:action|semantics)", "selected node lacked the requested action"),
+                ):
+                    if re.search(pattern, detail, flags=re.IGNORECASE):
+                        print(f"::error title=Live TV fixture::{name}: {diagnosis}")
+                        break
                 if provider:
-                    detail = problem.get("message", "") + "\n" + (problem.text or "")
                     for reason in PROVIDER_OUTCOMES:
                         if reason in detail:
                             print(f"::error title=Live TV provider::{reason}")
