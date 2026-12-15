@@ -3479,6 +3479,9 @@
     <string name="live_tv_recording_empty">No recordings yet. Record from a channel or a guide listing.</string>
     <string name="live_tv_recording_start">Record</string>
     <string name="live_tv_recording_stop">Stop recording</string>
+    <string name="live_tv_recording_save_archive">Save to recordings</string>
+    <string name="live_tv_recording_already_added">Already in recordings</string>
+    <string name="live_tv_recording_archive_source">From archive</string>
     <string name="live_tv_recording_schedule">Record this programme</string>
     <string name="live_tv_recording_open">Play recording</string>
     <string name="live_tv_recording_delete">Delete recording</string>

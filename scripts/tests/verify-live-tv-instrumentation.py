@@ -13,6 +13,7 @@ EXPECTED = {
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
     "stoppingLiveHlsSealsAPlayablePlaylist",
     "interruptedWindowKeepsASealedPartAndStartsASeparateCapture",
+    "savingAnArchiveCapturesTheReplayInsteadOfTheLiveChannel",
     "extensionlessMislabelledHlsIsRecordedAsSegments",
     "encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia",
     "lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange",

@@ -9,6 +9,7 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.buildLiveTvCatchupUrl
 import com.nuvio.app.features.livetv.addon.isAddonChannel
 import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -242,6 +243,22 @@ object LiveTvRecorder {
         replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), planned))
         if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(profileId, planned, channel)
         LiveTvRecordingWakeups.schedule(profileId, planned.id, planned.startedAtMillis)
+        return planned
+    }
+
+    /** Save a completed broadcast from the same provider archive used by Replay. */
+    fun saveArchive(channel: LiveTvChannel, programme: LiveTvEpgProgram): LiveTvRecording? {
+        ensureLoaded()
+        val now = Clock.System.now().toEpochMilliseconds()
+        val source = buildLiveTvCatchupUrl(channel, programme, now) ?: return null
+        val planned = planLiveTvArchiveRecording(channel, programme, source, now) ?: return null
+        val owner = checkNotNull(activeProfile)
+        val entries = recordingsByProfile.getValue(owner)
+        val existing = entries.firstOrNull { it.id == planned.id }
+        if (existing != null && (existing.isInProgress || existing.isPlayable)) return existing
+        replace(owner, upsertLiveTvRecording(entries, planned))
+        beginCapture(owner, planned, checkNotNull(planned.channelSnapshot).toChannel())
+        LiveTvRecordingWakeups.schedule(owner, planned.id, planned.startedAtMillis)
         return planned
     }
 
@@ -492,7 +509,7 @@ object LiveTvRecorder {
                 ?.let { queueRepeat(profileId, it, nowMillis) }
         }
         if (recording.canResumeAfterInterruption(nowMillis)) {
-            if (recording.channelSnapshot?.toChannel()?.requiresOriginalProfile() == true && ProfileRepository.activeProfileId != profileId) return false
+            if (recording.source != LiveTvRecordingSource.CATCHUP && recording.channelSnapshot?.toChannel()?.requiresOriginalProfile() == true && ProfileRepository.activeProfileId != profileId) return false
             // Preserve the recovered file as its own playable part before making a new
             // capture; never append new segments to a bundle whose timeline was lost.
             val old = recordingsByProfile.getValue(profileId)
@@ -510,7 +527,7 @@ object LiveTvRecorder {
         }
         val channel = recording.channelSnapshot?.toChannel()
             ?: if (profileId == ProfileRepository.activeProfileId) LiveTvRecordingChannels.find(recording.channelId) else null
-        if (channel == null || (channel.requiresOriginalProfile() && ProfileRepository.activeProfileId != profileId)) {
+        if (channel == null || (recording.source != LiveTvRecordingSource.CATCHUP && channel.requiresOriginalProfile() && ProfileRepository.activeProfileId != profileId)) {
             // The owner may reopen the app before the window ends, or an older saved
             // schedule may still be waiting for its catalogue. Do not discard it yet.
             return false
@@ -552,7 +569,7 @@ object LiveTvRecorder {
             try {
                 // Add-on streams and portal commands are resolved only at tune-in;
                 // recording their empty/expired catalogue URL cannot produce a video.
-                val requiresProfile = channel.requiresOriginalProfile()
+                val requiresProfile = recording.source != LiveTvRecordingSource.CATCHUP && channel.requiresOriginalProfile()
                 val playable = if (requiresProfile) {
                     check(ProfileRepository.activeProfileId == profileId) { "This channel must be resolved in its original profile" }
                     LiveTvRepository.prepareForPlayback(channel)
@@ -680,7 +697,10 @@ object LiveTvRecorder {
         val job = callbackScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val gapProblem = "Some segments were missing from the live stream"
-                val captured = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers) { bytes, hasGaps ->
+                val archiveDuration = (recording.programmeEndMillis - recording.programmeStartMillis)
+                    .takeIf { recording.source == LiveTvRecordingSource.CATCHUP && it > 0 }
+                    ?.let { it / 1_000.0 }
+                val captured = LiveTvHlsCapture(bundle, channel.streamUrl, channel.headers, archiveDuration) { bytes, hasGaps ->
                     callbackScope.launch {
                         if (handles[key]?.token == token) update(profileId, recording.id) {
                             it.copy(sizeBytes = bytes, fileId = LiveTvHlsStorage.playlistUri(bundle) ?: it.fileId,

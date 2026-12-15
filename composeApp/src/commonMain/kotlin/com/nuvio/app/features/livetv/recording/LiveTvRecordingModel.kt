@@ -110,6 +110,30 @@ internal const val LiveTvMinimumRecordingBytes = 1024L
 internal fun liveTvRecordingId(channelId: String, startMillis: Long): String =
     "rec-$channelId-$startMillis"
 
+internal fun liveTvArchiveRecordingId(channelId: String, startMillis: Long): String =
+    "archive-${liveTvRecordingId(channelId, startMillis)}"
+
+internal fun planLiveTvArchiveRecording(
+    channel: LiveTvChannel,
+    programme: LiveTvEpgProgram,
+    sourceUrl: String,
+    nowMillis: Long,
+): LiveTvRecording? {
+    if (programme.endMillis > nowMillis || programme.endMillis <= programme.startMillis || sourceUrl.isBlank()) return null
+    val archiveChannel = channel.copy(streamUrl = sourceUrl, stalkerCommand = null, streamType = null)
+    val duration = programme.endMillis - programme.startMillis
+    // A misconfigured archive may never terminate. Give it time to download but do
+    // not capture another part of the broadcast indefinitely.
+    val deadline = nowMillis + (duration + 120_000).coerceIn(300_000L, 12 * 3_600_000L)
+    return planLiveTvRecording(channel, programme, nowMillis).copy(
+        id = liveTvArchiveRecordingId(channel.id, programme.startMillis),
+        source = LiveTvRecordingSource.CATCHUP,
+        channelSnapshot = ChannelSnapshot.of(archiveChannel),
+        startedAtMillis = nowMillis,
+        stopAtMillis = deadline,
+    )
+}
+
 /** Builds the scheduled recording for a guide programme. */
 internal fun planLiveTvRecording(
     channel: LiveTvChannel,

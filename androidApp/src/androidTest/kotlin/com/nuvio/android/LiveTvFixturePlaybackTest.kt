@@ -381,6 +381,35 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun savingAnArchiveCapturesTheReplayInsteadOfTheLiveChannel() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            var id = ""
+            try {
+                compose.runOnUiThread {
+                    val base = "http://127.0.0.1:${server.port}"
+                    val channel = LiveTvChannel("archive-fixture", "Archive fixture", "$base/live.m3u8",
+                        headers = mapOf("User-Agent" to "Fixture archive recorder"),
+                        catchup = com.nuvio.app.features.livetv.LiveTvCatchup("default", "$base/recording.m3u8?start={utc}"))
+                    val now = System.currentTimeMillis()
+                    val programme = LiveTvEpgProgram("Earlier programme", now - 120_000, now - 100_000)
+                    id = checkNotNull(LiveTvRecorder.saveArchive(channel, programme)).id
+                }
+                compose.waitUntil(60_000) { LiveTvRecorder.recordings.value.any { it.id == id && it.status.isTerminal } }
+                val saved = LiveTvRecorder.recordings.value.single { it.id == id }
+                org.junit.Assert.assertTrue(saved.isPlayable)
+                org.junit.Assert.assertTrue("/recording.m3u8" in server.requests)
+                org.junit.Assert.assertEquals("Fixture archive recorder", server.requestHeaders["/recording.m3u8"]?.get("user-agent"))
+                org.junit.Assert.assertFalse("/live.m3u8" in server.requests)
+                org.junit.Assert.assertTrue(File(URI(checkNotNull(saved.fileId))).readText().contains("#EXT-X-ENDLIST"))
+            } finally {
+                compose.runOnUiThread { if (id.isNotBlank()) LiveTvRecorder.remove(id) }
+            }
+        }
+    }
+
+    @Test
     fun interruptedWindowKeepsASealedPartAndStartsASeparateCapture() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val segment = assets.open("livetv/segment.ts").use { it.readBytes() }

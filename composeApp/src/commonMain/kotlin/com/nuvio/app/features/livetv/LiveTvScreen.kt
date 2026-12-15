@@ -2,6 +2,7 @@ package com.nuvio.app.features.livetv
 
 import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.recording.liveTvRecordingId
+import com.nuvio.app.features.livetv.recording.liveTvArchiveRecordingId
 import com.nuvio.app.features.livetv.recording.liveTvSeriesTitle
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
 import kotlin.time.Clock
@@ -1074,7 +1075,8 @@ fun LiveTvScreen(
                 val series = seriesRules.firstOrNull { it.channel.key == channelId && it.norm == liveTvSeriesTitle(program.title) }
                 LiveTvProgrammeActionsDialog(
                     channel = channel, program = program, isArchive = archive != null,
-                    hasRecording = liveTvRecordingId(channelId, program.startMillis) in recordedKeys,
+                    hasRecording = (if (archive == null) liveTvRecordingId(channelId, program.startMillis)
+                        else liveTvArchiveRecordingId(channelId, program.startMillis)) in recordedKeys,
                     hasReminder = reminders.any { it.channelId == channelId && it.startMillis == program.startMillis },
                     series = series,
                     onPlay = when {
@@ -1082,10 +1084,11 @@ fun LiveTvScreen(
                         archive != null -> ({ programmeDetails = null; gatedChannel(channel) { onCatchupClick(it, program, archive) } })
                         else -> null
                     },
-                    onRecord = if (recordable) ({
-                        programmeDetails = null
-                        gatedChannel(channel) { LiveTvRecorder.schedule(it, program) }
-                    }) else null,
+                    onRecord = when {
+                        recordable -> ({ programmeDetails = null; gatedChannel(channel) { LiveTvRecorder.schedule(it, program) } })
+                        archive != null -> ({ programmeDetails = null; gatedChannel(channel) { LiveTvRecorder.saveArchive(it, program) } })
+                        else -> null
+                    },
                     onSaveSeries = { newOnly, keep ->
                         programmeDetails = null
                         gatedChannel(channel) { LiveTvRecorder.scheduleSeries(it, program, newOnly, keep) }

@@ -220,6 +220,9 @@ private fun LiveTvRecordingRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    if (recording.source == LiveTvRecordingSource.CATCHUP) {
+                        Text(stringResource(Res.string.live_tv_recording_archive_source), style = MaterialTheme.typography.labelSmall)
+                    }
                     if (recording.sizeBytes > 0L) {
                         Text(
                             text = stringResource(

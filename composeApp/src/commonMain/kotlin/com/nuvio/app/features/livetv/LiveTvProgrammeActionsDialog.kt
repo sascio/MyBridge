@@ -62,7 +62,11 @@ internal fun LiveTvProgrammeActionsDialog(
                     Text(stringResource(if (hasReminder) Res.string.live_tv_reminder_remove else Res.string.live_tv_reminder_add))
                 }
                 if (onRecord != null) TextButton(onClick = onRecord, enabled = !hasRecording) {
-                    Text(stringResource(if (hasRecording) Res.string.live_tv_recording_status_scheduled else Res.string.live_tv_recording_schedule))
+                    Text(stringResource(when {
+                        hasRecording -> Res.string.live_tv_recording_already_added
+                        isArchive -> Res.string.live_tv_recording_save_archive
+                        else -> Res.string.live_tv_recording_schedule
+                    }))
                 }
                 if (onSaveSeries != null) TextButton(onClick = { seriesOptions = true }) {
                     Text(stringResource(if (series != null) Res.string.live_tv_recording_series_active else Res.string.live_tv_recording_series))

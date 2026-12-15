@@ -23,6 +23,7 @@ internal class LiveTvHlsCapture(
     private val bundle: String,
     private val sourceUrl: String,
     private val headers: Map<String, String>,
+    private val archiveDuration: Double? = null,
     private val progress: (bytes: Long, hasGaps: Boolean) -> Unit,
 ) {
     private data class Data(val url: String, val bytes: ByteArray)
@@ -173,6 +174,8 @@ internal class LiveTvHlsCapture(
         private var mapName: String? = null
         private var target = 6
         private var fileIndex = 0
+        private var savedDuration = 0.0
+        val reachedArchiveEnd: Boolean get() = archiveDuration?.let { savedDuration >= it } == true
         val hasSegments: Boolean get() = saved.isNotEmpty()
 
         suspend fun read(): Media {
@@ -186,7 +189,7 @@ internal class LiveTvHlsCapture(
                 lastSequence = null; gap = saved.isNotEmpty()
                 hasGaps = hasGaps || gap
             }
-            val parts = if (lastSequence == null && saved.isEmpty() && !media.ended) media.parts.takeLast(3) else media.parts
+            val parts = if (archiveDuration == null && lastSequence == null && saved.isEmpty() && !media.ended) media.parts.takeLast(3) else media.parts
             // A new poll can rotate keys at the same URI. Keep keys only for this media snapshot.
             val keys = mutableMapOf<Key, ByteArray>()
             suspend fun segment(url: String, range: Range?, encryption: Key?, sequence: Long): ByteArray {
@@ -203,6 +206,7 @@ internal class LiveTvHlsCapture(
                 } else data
             }
             for (part in parts) {
+                if (!media.ended && reachedArchiveEnd) break
                 if (lastSequence != null && part.sequence <= lastSequence!!) continue
                 if (lastSequence != null && part.sequence > lastSequence!! + 1) {
                     gap = true
@@ -237,6 +241,7 @@ internal class LiveTvHlsCapture(
                 check(LiveTvHlsStorage.write(bundle, name, data)) { "Cannot write HLS segment" }
                 totalBytes += data.size
                 saved += Saved(name, part.duration, part.discontinuity || gap, mapName)
+                savedDuration += part.duration
                 gap = false; lastSequence = part.sequence
                 write(false)
                 progress(totalBytes, hasGaps)
@@ -305,7 +310,7 @@ internal class LiveTvHlsCapture(
                         progress(totalBytes, hasGaps)
                     }
                     failures = 0
-                    if (media.ended) break
+                    if (media.ended || (videoTrack.reachedArchiveEnd && (audioTrack == null || audioTrack.reachedArchiveEnd))) break
                     delay((media.target * 500L).coerceIn(1_000, 6_000))
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {

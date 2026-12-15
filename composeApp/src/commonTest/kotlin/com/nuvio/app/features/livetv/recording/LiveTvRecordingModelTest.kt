@@ -5,6 +5,7 @@ import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -243,6 +244,23 @@ class LiveTvRecordingModelTest {
         assertFalse(interrupted.copy(stopAtMillis = 0).canResumeAfterInterruption(20_000))
         assertFalse(interrupted.copy(problem = null).canResumeAfterInterruption(20_000))
         assertFalse(interrupted.copy(stopAtMillis = 15_000).canResumeAfterInterruption(20_000))
+    }
+
+    @Test
+    fun archiveRecordingUsesTheReplaySourceAndPreservesTheGuideAndHeaders() {
+        val channel = com.nuvio.app.features.livetv.LiveTvChannel("channel", "Channel", "https://example.test/live.m3u8",
+            headers = mapOf("User-Agent" to "Fixture"), streamType = "hls")
+        val programme = com.nuvio.app.features.livetv.LiveTvEpgProgram("Completed show", 10_000, 20_000)
+        val replayUrl = "https://example.test/archive?start=10"
+        val planned = checkNotNull(planLiveTvArchiveRecording(channel, programme, replayUrl, 25_000))
+        assertEquals(LiveTvRecordingSource.CATCHUP, planned.source)
+        assertEquals(10_000L, planned.programmeStartMillis)
+        assertEquals(20_000L, planned.programmeEndMillis)
+        assertEquals(LiveTvRecordingStatus.RECORDING, planned.status)
+        assertEquals(replayUrl, planned.channelSnapshot?.toChannel()?.streamUrl)
+        assertEquals(channel.headers, planned.channelSnapshot?.toChannel()?.headers)
+        assertNull(planned.channelSnapshot?.toChannel()?.streamType)
+        assertNull(planLiveTvArchiveRecording(channel, programme, replayUrl, 19_999))
     }
 
 }
