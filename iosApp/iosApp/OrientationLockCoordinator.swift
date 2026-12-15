@@ -12,6 +12,7 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        IosLiveTvRecordingWakeups.shared.install()
         OrientationLockCoordinator.shared.start()
         DownloadsLiveActivityManager.shared.start()
         UNUserNotificationCenter.current().delegate = self
@@ -37,7 +38,12 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        IosLiveTvRecordingWakeups.shared.didEnterBackground()
         DownloadsPlatformDownloader_iosKt.pauseDownloadsForAppBackground()
+    }
+
+    func applicationWillEnterForeground(_ application: UIApplication) {
+        IosLiveTvRecordingWakeups.shared.willEnterForeground()
     }
 
     func userNotificationCenter(

@@ -287,7 +287,7 @@ object LiveTvRecorder {
             // Preserve the recovered file as its own playable part before making a new
             // capture; never append new segments to a bundle whose timeline was lost.
             val old = recordingsByProfile.getValue(profileId)
-            val archive = recording.takeIf { it.isPlayable }?.copy(id = "${recording.id}-interrupted-$nowMillis")
+            val archive = recording.takeIf { it.isPlayable || (it.sizeBytes > 0 && it.captureFileName != null) }?.copy(id = "${recording.id}-interrupted-$nowMillis")
             recording = recording.copy(status = LiveTvRecordingStatus.SCHEDULED, endedAtMillis = null,
                 sizeBytes = 0, problem = null, fileId = null, captureFileName = null)
             replace(profileId, old.filterNot { it.id == recordingId } + listOfNotNull(archive, recording))
@@ -317,6 +317,22 @@ object LiveTvRecorder {
     fun stopBackgroundRecording(profileId: Int, recordingId: String, nowMillis: Long) {
         loadProfile(profileId)
         stop(profileId, recordingId, nowMillis)
+    }
+
+    /** Settle a capture at OS expiration without cancelling its durable retry. */
+    fun interruptBackgroundRecording(profileId: Int, recordingId: String, nowMillis: Long) {
+        loadProfile(profileId)
+        val current = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return
+        if (current.status != LiveTvRecordingStatus.RECORDING) return
+        val key = CaptureKey(profileId, recordingId)
+        preparations.remove(key)?.cancel()
+        handles.remove(key)?.handle?.cancel()
+        val partial = current.captureFileName?.let(::resolveCaptureUri)
+        val bytes = current.captureFileName?.takeIf { it.startsWith("hls-") }
+            ?.let { maxOf(current.sizeBytes, LiveTvHlsStorage.size(it)) } ?: current.sizeBytes
+        update(profileId, recordingId) {
+            finishLiveTvRecording(it.copy(fileId = partial ?: it.fileId), nowMillis, bytes, "Recording was interrupted")
+        }
     }
 
     private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
