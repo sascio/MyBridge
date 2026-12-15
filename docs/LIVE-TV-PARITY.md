@@ -158,21 +158,22 @@ the changelog.
 
 ## Remaining limitations
 
-Multiview, recording, reminders and parental controls have source implementations
-behind common interfaces. They have not been demonstrated end-to-end on Android or
-iOS, and their parity remains incomplete. Known design limitations include:
+Platform coverage differs by feature. Android emulator fixtures cover HLS playback,
+recording, and partial recovery; they do not establish device parity. Known limitations:
 
 - **Multiview** is bounded by device decode capability; behavior when a device
   cannot sustain all tiles has not been demonstrated.
-- **Recording** relies on a running app timer and the download subsystem. Its
-  profile-scoped persistence is not isolated from in-flight transfer callbacks,
-  cold-start channel loading is incomplete, and stopping a transfer does not yet
-  establish a verified playable partial-file URI. Expired schedules are marked
-  missed rather than starting late, but the timer must have loaded their profile.
-  Do not rely on this for recording until fixed
-  and tested on both platforms.
-- **Reminders** surface inside Live TV rather than as OS notifications, so nothing
-  claims a background wake-up that is not performed.
+- **Recording** uses Android WorkManager and iOS BGProcessing in addition to the
+  foreground timer. Android emulator fixtures cover exact-window recording and
+  representative HLS recovery. iOS background work is opportunistic, not a
+  guarantee of recording at the requested start time; iOS playback and recovery
+  still need device verification.
+- **Reminders** retain their in-app Watch and Dismiss actions. Android schedules
+  permission-gated WorkManager notifications, and iOS schedules permission-gated
+  local notifications. Only the selected profile's next 16 alerts are queued;
+  sports team reminders use events from the last loaded feed. Notification taps
+  open the app without bypassing the player or parental gate. Background delivery
+  and profile-switch cancellation still need platform verification.
 - **Parental controls** unlock for the session only. Closing the app re-locks, and
   no PIN derivative is stored anywhere beyond the profile-scoped settings blob.
 
@@ -185,7 +186,7 @@ reporting server, add-from-phone pairing, and cross-device settings sync.
 The Sports tab now routes to a dedicated Compose hub with event pages, following,
 standings and matched-channel playback with parental checks. It uses the full feed
 models rather than reconstructing team IDs. This is an initial integration, **not
-full Sports parity**: feeds beyond the current ESPN subset, reminders, complete
+full Sports parity**: broader feed coverage, reminder delivery verification, complete
 follow/settings controls, localization and device verification remain to be completed.
 Multiview controls are connected in source, but playback and parental behavior need
 device verification. The local pure-Kotlin harness does not compile this UI.
