@@ -335,6 +335,7 @@ fun LiveTvScreen(
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
     var pendingLockedGroup by remember { mutableStateOf("") }
     var pendingLockedAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
+    var pendingLockedProfile by remember { mutableStateOf<Int?>(null) }
     val playUnlocked: (LiveTvChannel) -> Unit = { channel ->
         LiveTvRepository.markChannelWatched(channel)
         onChannelClick(channel)
@@ -344,6 +345,7 @@ fun LiveTvScreen(
         if (liveTvGroupIsLocked(originalGroup, parentalSettings, unlockedGroups)) {
             pendingLockedGroup = originalGroup.orEmpty()
             pendingLockedAction = action
+            pendingLockedProfile = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
             pendingLockedChannel = channel
         } else {
             action(channel)
@@ -360,11 +362,18 @@ fun LiveTvScreen(
             settings = parentalSettings,
             onUnlocked = {
                 val action = pendingLockedAction
+                val owner = pendingLockedProfile
                 pendingLockedChannel = null
                 pendingLockedAction = null
-                action?.invoke(locked)
+                pendingLockedProfile = null
+                val state = LiveTvRepository.uiState.value
+                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible.firstOrNull { it.id == locked.id }
+                val settings = LiveTvParentalAndRemindersRepository.parentalSettings.value
+                val unlocked = LiveTvParentalGate.unlockedGroups.value
+                if (owner == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId && current != null &&
+                    !liveTvGroupIsLocked(current.group, settings, unlocked)) action?.invoke(current)
             },
-            onDismiss = { pendingLockedChannel = null; pendingLockedAction = null },
+            onDismiss = { pendingLockedChannel = null; pendingLockedAction = null; pendingLockedProfile = null },
         )
     }
 
@@ -926,7 +935,7 @@ fun LiveTvScreen(
                 },
                 recordedKeys = recordings.map { it.id }.toSet(),
                 onRecord = { program ->
-                    LiveTvRecorder.schedule(guideChannel, program)
+                    gatedChannel(guideChannel) { channel -> LiveTvRecorder.schedule(channel, program) }
                 },
                 onHideChannel = {
                     guideChannelId = null

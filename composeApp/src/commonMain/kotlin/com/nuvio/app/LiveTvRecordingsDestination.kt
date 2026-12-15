@@ -2,8 +2,18 @@ package com.nuvio.app
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+import com.nuvio.app.features.livetv.LiveTvParentalGate
+import com.nuvio.app.features.livetv.LiveTvPinDialog
+import com.nuvio.app.features.livetv.liveTvGroupIsLocked
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import com.nuvio.app.features.livetv.recording.LiveTvRecordingStatus
 import com.nuvio.app.features.livetv.recording.LiveTvRecording
@@ -21,8 +31,38 @@ internal fun LiveTvRecordingsDestination(
     onOpenRecording: (LiveTvRecording) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    LiveTvParentalAndRemindersRepository.ensureLoaded()
+    val settings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+    val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    var pending by remember { mutableStateOf<LiveTvRecording?>(null) }
+    var pendingProfile by remember { mutableStateOf<Int?>(null) }
+    fun group(recording: LiveTvRecording): String? =
+        LiveTvRepository.uiState.value.channels.firstOrNull { it.id == recording.channelId }?.group
+            ?: recording.channelSnapshot?.group
+    pending?.let { recording ->
+        LiveTvPinDialog(
+            groupName = group(recording).orEmpty(),
+            settings = settings,
+            onUnlocked = {
+                val owner = pendingProfile
+                pending = null
+                pendingProfile = null
+                val current = LiveTvRecorder.recordings.value.firstOrNull { it.id == recording.id }
+                val currentSettings = LiveTvParentalAndRemindersRepository.parentalSettings.value
+                val currentUnlocked = LiveTvParentalGate.unlockedGroups.value
+                if (owner == ProfileRepository.activeProfileId && current?.isPlayable == true &&
+                    !liveTvGroupIsLocked(group(current), currentSettings, currentUnlocked)) onOpenRecording(current)
+            },
+            onDismiss = { pending = null; pendingProfile = null },
+        )
+    }
     LiveTvRecordingsScreen(
-        onOpen = onOpenRecording,
+        onOpen = { recording ->
+            if (liveTvGroupIsLocked(group(recording), settings, unlocked)) {
+                pendingProfile = ProfileRepository.activeProfileId
+                pending = recording
+            } else onOpenRecording(recording)
+        },
         modifier = modifier.fillMaxSize(),
     )
 }
