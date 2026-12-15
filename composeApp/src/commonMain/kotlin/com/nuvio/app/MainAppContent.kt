@@ -2346,7 +2346,7 @@ internal fun MainAppContent(
                         completedEventId = completedSportsEvent,
                         onOpenGame = { eventId ->
                             com.nuvio.app.features.livetv.sports.LiveTvSportsLaunch.openEvent(eventId)
-                            navController.navigate(LiveTvSportsRoute)
+                            navController.navigate(LiveTvSportsRoute) { launchSingleTop = true }
                         },
                     )
                     reminderChannel?.let { channel ->
