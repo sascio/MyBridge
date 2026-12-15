@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.nuvio.app.features.livetv.recording
 
 import androidx.compose.foundation.BorderStroke
@@ -7,14 +9,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,25 +27,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.live_tv_recording_delete
-import nuvio.composeapp.generated.resources.live_tv_recording_empty
-import nuvio.composeapp.generated.resources.live_tv_recording_open
-import nuvio.composeapp.generated.resources.live_tv_recording_new
-import nuvio.composeapp.generated.resources.live_tv_recording_status_done
-import nuvio.composeapp.generated.resources.live_tv_recording_status_failed
-import nuvio.composeapp.generated.resources.live_tv_recording_status_partial
-import nuvio.composeapp.generated.resources.live_tv_recording_status_recording
-import nuvio.composeapp.generated.resources.live_tv_recording_status_scheduled
-import nuvio.composeapp.generated.resources.live_tv_recording_stop
-import nuvio.composeapp.generated.resources.live_tv_recordings_title
-import nuvio.composeapp.generated.resources.live_tv_recording_size
+import com.nuvio.app.features.livetv.formatLiveTvEpgTime
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
+import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -57,7 +58,35 @@ fun LiveTvRecordingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
-    val sorted = recordings.sortedByDescending { it.startedAtMillis }
+    val repeats by LiveTvRecorder.repeatRules.collectAsStateWithLifecycle()
+    val profile by ProfileRepository.state.collectAsStateWithLifecycle()
+    var deletion by remember(profile.activeProfile?.profileIndex) { mutableStateOf<LiveTvRecording?>(null) }
+    var repeatCancellation by remember(profile.activeProfile?.profileIndex) { mutableStateOf<RepeatRule?>(null) }
+    val owner = ProfileRepository.activeProfileId
+    val now = recordings.filter { it.status == LiveTvRecordingStatus.RECORDING }.sortedByDescending { it.startedAtMillis }
+    val scheduled = recordings.filter { it.status == LiveTvRecordingStatus.SCHEDULED }.sortedBy { it.startedAtMillis }
+    val done = recordings.filter { it.status.isTerminal }.sortedByDescending { it.startedAtMillis }
+    deletion?.let { recording ->
+        AlertDialog(onDismissRequest = { deletion = null }, title = { Text(stringResource(Res.string.live_tv_recording_delete_confirm)) },
+            text = { Text(recording.title) },
+            confirmButton = { TextButton(onClick = {
+                if (owner == ProfileRepository.activeProfileId) LiveTvRecorder.remove(recording.id)
+                deletion = null
+            }) { Text(stringResource(Res.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deletion = null }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+    }
+    repeatCancellation?.let { rule ->
+        AlertDialog(onDismissRequest = { repeatCancellation = null },
+            title = { Text(stringResource(Res.string.live_tv_recording_remove_repeat)) },
+            text = { Text(stringResource(Res.string.live_tv_recording_remove_repeat_help)) },
+            confirmButton = { TextButton(onClick = {
+                if (owner == ProfileRepository.activeProfileId) LiveTvRecorder.removeRepeat(rule.id)
+                repeatCancellation = null
+            }) { Text(stringResource(Res.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { repeatCancellation = null }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -71,7 +100,7 @@ fun LiveTvRecordingsScreen(
                 TextButton(onClick = onNewRecording) { Text(stringResource(Res.string.live_tv_recording_new)) }
             }
         }
-        if (sorted.isEmpty()) {
+        if (recordings.isEmpty() && repeats.isEmpty()) {
             item {
                 Text(stringResource(Res.string.live_tv_recording_empty),
                     modifier = Modifier.padding(vertical = 32.dp),
@@ -79,15 +108,43 @@ fun LiveTvRecordingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        items(items = sorted, key = { it.id }) { recording ->
-            LiveTvRecordingRow(
-                recording = recording,
-                onOpen = { onOpen(recording) },
-                onStop = { LiveTvRecorder.stop(recording.id) },
-                onDelete = { LiveTvRecorder.remove(recording.id) },
-            )
+        fun LazyListScope.recordingSection(label: StringResource, entries: List<LiveTvRecording>) {
+            if (entries.isEmpty()) return
+            item { RecordingSectionTitle(label) }
+            items(entries, key = { it.id }) { recording ->
+                LiveTvRecordingRow(recording,
+                    onOpen = { onOpen(recording) },
+                    onStop = { if (owner == ProfileRepository.activeProfileId) LiveTvRecorder.stop(recording.id) },
+                    onDelete = { deletion = recording },
+                )
+            }
         }
+        recordingSection(Res.string.live_tv_recording_now_section, now)
+        recordingSection(Res.string.live_tv_recording_scheduled_section, scheduled)
+        if (repeats.isNotEmpty()) {
+            item { RecordingSectionTitle(Res.string.live_tv_recording_repeating) }
+            items(repeats, key = { "rule:${it.id}" }) { rule ->
+                val time = "${(rule.minuteOfDay / 60).toString().padStart(2, '0')}:${(rule.minuteOfDay % 60).toString().padStart(2, '0')}"
+                Surface(shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(rule.title, style = MaterialTheme.typography.titleSmall)
+                            Text("${rule.channel.name} · ${RepeatRule.daysLabel(rule.days)} · $time", style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconButton(onClick = { repeatCancellation = rule }) {
+                            Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_recording_remove_repeat))
+                        }
+                    }
+                }
+            }
+        }
+        recordingSection(Res.string.live_tv_recording_saved_section, done)
     }
+}
+
+@Composable
+private fun RecordingSectionTitle(label: StringResource) {
+    Text(stringResource(label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
@@ -140,8 +197,12 @@ private fun LiveTvRecordingRow(
                         )
                     }
                 }
-                // A partial recording says why, so the missing minutes are not a mystery.
-                if (recording.status == LiveTvRecordingStatus.PARTIAL && recording.problem != null) {
+                if (recording.status == LiveTvRecordingStatus.SCHEDULED || recording.status == LiveTvRecordingStatus.RECORDING) {
+                    val start = Instant.fromEpochMilliseconds(recording.startedAtMillis).toLocalDateTime(TimeZone.currentSystemDefault())
+                    val end = if (recording.stopAtMillis > 0) "–${formatLiveTvEpgTime(recording.stopAtMillis)}" else ""
+                    Text("${start.date} · ${formatLiveTvEpgTime(recording.startedAtMillis)}$end", style = MaterialTheme.typography.bodySmall)
+                }
+                if (recording.problem != null) {
                     Text(
                         text = recording.problem,
                         style = MaterialTheme.typography.labelSmall,
@@ -155,8 +216,9 @@ private fun LiveTvRecordingRow(
             if (recording.isInProgress) {
                 IconButton(onClick = onStop) {
                     Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = stringResource(Res.string.live_tv_recording_stop),
+                        imageVector = if (recording.status == LiveTvRecordingStatus.SCHEDULED) Icons.Rounded.Close else Icons.Rounded.Stop,
+                        contentDescription = stringResource(if (recording.status == LiveTvRecordingStatus.SCHEDULED)
+                            Res.string.live_tv_recording_cancel_schedule else Res.string.live_tv_recording_stop),
                     )
                 }
             }
@@ -168,12 +230,10 @@ private fun LiveTvRecordingRow(
                     )
                 }
             }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = stringResource(Res.string.live_tv_recording_delete),
-                    modifier = Modifier.size(20.dp),
-                )
+            if (recording.status.isTerminal) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_recording_delete))
+                }
             }
         }
     }

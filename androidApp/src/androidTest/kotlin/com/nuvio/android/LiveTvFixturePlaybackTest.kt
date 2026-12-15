@@ -412,6 +412,43 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun repeatingRecordingQueuesItsNextOccurrenceFromTheBackgroundEntryPoint() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val segment = assets.open("livetv/segment.ts").use { it.readBytes() }
+        FixtureServer(ByteArray(0), segment).use { server ->
+            var ruleId = ""
+            var firstId = ""
+            try {
+                compose.runOnUiThread {
+                    val channel = LiveTvChannel(id = "repeat-fixture", name = "Recurring fixture",
+                        streamUrl = "http://127.0.0.1:${server.port}/recording.m3u8")
+                    org.junit.Assert.assertTrue(LiveTvRecorder.scheduleRepeat(channel, "Daily fixture", 20 * 60, 30, (1..7).toSet()))
+                    ruleId = LiveTvRecorder.repeatRules.value.single { it.channel.key == channel.id }.id
+                    val first = LiveTvRecorder.recordings.value.single { it.repeatRuleId == ruleId }
+                    firstId = first.id
+                    org.junit.Assert.assertEquals(LiveTvRecordingStatus.SCHEDULED, first.status)
+                    org.junit.Assert.assertTrue(LiveTvRecorder.startScheduledFromBackground(
+                        ProfileRepository.activeProfileId, firstId, first.startedAtMillis))
+                    val next = LiveTvRecorder.recordings.value.single { it.repeatRuleId == ruleId && it.id != firstId }
+                    org.junit.Assert.assertTrue(next.startedAtMillis > first.startedAtMillis)
+                    org.junit.Assert.assertEquals(30 * 60_000L, next.stopAtMillis - next.startedAtMillis)
+                    LiveTvRecorder.removeRepeat(ruleId)
+                    org.junit.Assert.assertFalse(LiveTvRecorder.recordings.value.any { it.id == next.id })
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRecorder.recordings.value.firstOrNull { it.id == firstId }?.status?.isTerminal == true
+                }
+                org.junit.Assert.assertTrue(LiveTvRecorder.recordings.value.first { it.id == firstId }.isPlayable)
+            } finally {
+                compose.runOnUiThread {
+                    if (ruleId.isNotBlank()) LiveTvRecorder.removeRepeat(ruleId)
+                    if (firstId.isNotBlank()) LiveTvRecorder.remove(firstId)
+                }
+            }
+        }
+    }
+
+    @Test
     fun sportsSettingsUpdateTheRealSportsRepository() {
         compose.runOnUiThread { LiveTvSportsRepository.refreshIfStale() }
         val original = LiveTvSportsRepository.settings.value

@@ -103,17 +103,25 @@ internal fun LiveTvRecordingsDestination(
         )
     }
     schedulingChannel?.let { channel ->
-        ManualLiveTvRecordingDialog(channel = channel, onDismiss = { schedulingChannel = null; schedulingProfile = null },
+        fun currentChannel(): LiveTvChannel? {
+            if (schedulingProfile != ProfileRepository.activeProfileId) return null
+            val state = LiveTvRepository.uiState.value
+            return liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
+                .firstOrNull { it.id == channel.id }
+                ?.takeUnless { liveTvGroupIsLocked(it.group, LiveTvParentalAndRemindersRepository.parentalSettings.value,
+                    LiveTvParentalGate.unlockedGroups.value) }
+        }
+        fun close() { schedulingChannel = null; schedulingProfile = null }
+        ManualLiveTvRecordingDialog(channel = channel, onDismiss = ::close,
             onSchedule = { title, start, stop ->
-                val state = LiveTvRepository.uiState.value
-                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible.firstOrNull { it.id == channel.id }
-                if (schedulingProfile == ProfileRepository.activeProfileId && current != null &&
-                    !liveTvGroupIsLocked(current.group, LiveTvParentalAndRemindersRepository.parentalSettings.value, LiveTvParentalGate.unlockedGroups.value)) {
-                    LiveTvRecorder.scheduleManual(current, title, start, stop)
-                }
-                schedulingChannel = null
-                schedulingProfile = null
-            })
+                currentChannel()?.let { LiveTvRecorder.scheduleManual(it, title, start, stop) }
+                close()
+            },
+            onRepeat = { title, minuteOfDay, lengthMin, days ->
+                currentChannel()?.let { LiveTvRecorder.scheduleRepeat(it, title, minuteOfDay, lengthMin, days) }
+                close()
+            },
+        )
     }
     LiveTvRecordingsScreen(
         onNewRecording = {

@@ -74,6 +74,7 @@ data class LiveTvRecording(
     /** Guide times, kept so a scheduled recording can be matched to its programme. */
     val programmeStartMillis: Long = 0L,
     val programmeEndMillis: Long = 0L,
+    val repeatRuleId: String? = null,
 ) {
     /** Whether the user can play what was captured. */
     val isPlayable: Boolean

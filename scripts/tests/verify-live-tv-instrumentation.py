@@ -15,6 +15,7 @@ EXPECTED = {
     "encryptedHlsUsesSequenceIvAndStoresOnlyPlayableMedia",
     "lowLatencyWindowSkipsIncompletePartsAndRecoversAByteRange",
     "manualTimeWindowStopsAtItsEndAndCanBeRemoved",
+    "repeatingRecordingQueuesItsNextOccurrenceFromTheBackgroundEntryPoint",
 }
 CLASS = "com.nuvio.android.LiveTvFixturePlaybackTest"
 
