@@ -280,11 +280,10 @@ internal suspend fun probeLiveTvHls(url: String, headers: Map<String, String>): 
             val type = head.headers[HttpHeaders.ContentType].orEmpty()
             if (head.status.value in 200..299 && isPlaylist(type, head.call.request.url.toString())) {
                 true
-            } else if (head.status.value in 200..299 && type.isNotBlank() &&
-                !type.substringBefore(';').trim().equals("application/octet-stream", true)) {
-                false
             } else {
-                // A number of IPTV servers reject HEAD or label playlists as octet-stream.
+                // Some IPTV servers reject HEAD or mislabel playlists (including as
+                // text/plain or video types), so an unfamiliar MIME type is not proof
+                // that this is a raw stream.
                 // Inspect only the beginning and close the response even if it is a live TS stream.
                 client.prepareGet(url) {
                     sourceHeaders.forEach { (key, value) ->
