@@ -140,6 +140,8 @@ import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.visibilityRules
+import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.livetv.catchupUrlAlternatives
 import com.nuvio.app.features.livetv.LiveTvBackgroundWork
@@ -2309,7 +2311,9 @@ internal fun MainAppContent(
                     val reminderUnlocked by com.nuvio.app.features.livetv.LiveTvParentalGate
                         .unlockedGroups.collectAsStateWithLifecycle()
                     com.nuvio.app.features.livetv.LiveTvReminderHost(onWatch = { reminder ->
-                        val channel = LiveTvRepository.uiState.value.channels.firstOrNull { it.id == reminder.channelId }
+                        val state = LiveTvRepository.uiState.value
+                        val channel = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
+                            .firstOrNull { it.id == reminder.channelId }
                         if (channel == null) {
                             LiveTvRepository.ensureChannelsLoaded()
                             false
@@ -2351,12 +2355,20 @@ internal fun MainAppContent(
                             settings = reminderParental,
                             onUnlocked = {
                                 reminderChannel = null
-                                completedProgrammeReminder = pendingProgrammeReminder
+                                val state = LiveTvRepository.uiState.value
+                                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible
+                                    .firstOrNull { it.id == channel.id }
+                                val settings = com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository.parentalSettings.value
+                                val unlocked = com.nuvio.app.features.livetv.LiveTvParentalGate.unlockedGroups.value
+                                if (ProfileRepository.activeProfileId == activePlaybackProfileId && current != null &&
+                                    !com.nuvio.app.features.livetv.liveTvGroupIsLocked(current.group, settings, unlocked)) {
+                                    completedProgrammeReminder = pendingProgrammeReminder
+                                    completedSportsEvent = pendingSportsEvent
+                                    LiveTvRepository.markChannelWatched(current)
+                                    onLiveTvChannelClick(current)
+                                }
                                 pendingProgrammeReminder = null
-                                completedSportsEvent = pendingSportsEvent
                                 pendingSportsEvent = null
-                                LiveTvRepository.markChannelWatched(channel)
-                                onLiveTvChannelClick(channel)
                             },
                             onDismiss = {
                                 reminderChannel = null

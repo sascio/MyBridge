@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -39,6 +40,7 @@ import org.jetbrains.compose.resources.stringResource
  * Deliberately not a full-screen flow: a parent unlocking a group mid-browse
  * should not lose their place in the grid, and the dialog dismisses back to it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveTvPinDialog(
     groupName: String,
