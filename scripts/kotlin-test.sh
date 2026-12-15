@@ -85,6 +85,8 @@ mapfile -t FILES < <(
     echo "$MAIN/LiveTvParental.kt"
     echo "$MAIN/LiveTvReminders.kt"
     echo "$MAIN/LiveTvGuideTimeline.kt"
+    echo "$MAIN/LiveTvEpg.kt"
+    echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvEpgAssignmentTest.kt"
     echo "$MAIN/LiveTvCustomGroupOrdering.kt"
     echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvCustomGroupOrderingTest.kt"
     echo "$ROOT/composeApp/src/commonTest/kotlin/com/nuvio/app/features/livetv/LiveTvGuideTimelineTest.kt"

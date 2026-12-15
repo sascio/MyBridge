@@ -13,6 +13,7 @@ EXPECTED = {
     "multiviewChangesLayoutAndAudioWithoutLosingATileAfterRemoval",
     "customGroupCanShowAChannelFromAHiddenProviderGroup",
     "guideNavigatesToFutureListingsAndOpensProgrammeDetails",
+    "unmatchedChannelCanUseAManualGuideAndResetIt",
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
     "stoppingLiveHlsSealsAPlayablePlaylist",

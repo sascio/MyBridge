@@ -129,6 +129,8 @@ import nuvio.composeapp.generated.resources.live_tv_show_hidden_channels
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
 import nuvio.composeapp.generated.resources.live_tv_title
 import nuvio.composeapp.generated.resources.live_tv_action_clear_recents
+import androidx.compose.material.icons.rounded.MoreVert
+import nuvio.composeapp.generated.resources.live_tv_open_channel_guide
 import nuvio.composeapp.generated.resources.live_tv_action_search
 import nuvio.composeapp.generated.resources.live_tv_action_grid_view
 import nuvio.composeapp.generated.resources.live_tv_action_list_view
@@ -215,6 +217,7 @@ fun LiveTvScreen(
         uiState.hiddenGroupTags, uiState.keptChannelIds, uiState.favoriteChannelIds, uiState.customGroups,
         uiState.channelSort, uiState.displayOverrides, uiState.nameCleaning) { uiState.visibilityRules() }
     var guideChannelId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var epgAssignmentChannelId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
     var copyChannelId by remember(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val guideScrollState = rememberScrollState()
@@ -1130,11 +1133,32 @@ fun LiveTvScreen(
             }
         }
 
+        val assignChannel = uiState.channels.firstOrNull { it.id == epgAssignmentChannelId }
+            ?.takeUnless { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+        if (assignChannel != null) {
+            val owner = ProfileRepository.activeProfileId
+            LiveTvEpgAssignmentDialog(
+                channel = assignChannel,
+                choices = uiState.epgChoices,
+                currentId = uiState.displayOverrides.channelEpgAssignments[assignChannel.id],
+                loading = uiState.isEpgLoading,
+                onReload = { LiveTvRepository.refreshEpg(force = true, includeChoices = true) },
+                onSelect = { choice ->
+                    if (owner == ProfileRepository.activeProfileId) {
+                        LiveTvRepository.setChannelEpgAssignment(assignChannel.id, choice)
+                        epgAssignmentChannelId = null
+                        guideChannelId = assignChannel.id
+                    }
+                },
+                onDismiss = { epgAssignmentChannelId = null; guideChannelId = assignChannel.id },
+            )
+        }
+
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
             ?.takeUnless { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
-                channel = guideChannel,
+                channel = guideChannel.copy(logoUrl = uiState.displayOverrides.channelLogos[guideChannel.id] ?: guideChannel.logoUrl),
                 programs = uiState.epgPrograms[guideChannel.id].orEmpty(),
                 nowMillis = epgNowMillis,
                 onPlayClick = {
@@ -1170,6 +1194,12 @@ fun LiveTvScreen(
                 onRenumberChannel = { number ->
                     LiveTvRepository.setChannelNumberOverride(guideChannel.id, number)
                 },
+                onAssignEpg = {
+                    epgAssignmentChannelId = guideChannel.id
+                    guideChannelId = null
+                    if (uiState.epgChoices.isEmpty()) LiveTvRepository.refreshEpg(force = false, includeChoices = true)
+                },
+                onLogo = { logo -> LiveTvRepository.setChannelLogoOverride(guideChannel.id, logo) },
                 onCopyToGroup = {
                     guideChannelId = null
                     copyChannelId = guideChannel.id
@@ -1902,6 +1932,9 @@ private fun LiveTvChannelCard(
                         onClick = onGuideClick,
                     )
                 }
+            }
+            if (programs.isEmpty()) IconButton(onClick = onGuideClick) {
+                Icon(Icons.Rounded.MoreVert, stringResource(Res.string.live_tv_open_channel_guide, channel.name))
             }
             IconButton(onClick = onFavoriteClick) {
                 Icon(

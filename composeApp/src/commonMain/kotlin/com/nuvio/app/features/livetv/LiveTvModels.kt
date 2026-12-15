@@ -128,6 +128,9 @@ data class LiveTvPlaylist(
         get() = userAgent.trim()
 }
 
+/** One selectable XMLTV channel (labelled with its source to disambiguate names). */
+data class LiveTvEpgChoice(val id: String, val name: String, val xmltvId: String, val sourceLabel: String)
+
 data class LiveTvUiState(
     val playlistUrl: String = "",
     val playlists: List<LiveTvPlaylist> = emptyList(),
@@ -144,6 +147,7 @@ data class LiveTvUiState(
     val epgSources: List<LiveTvEpgSource> = emptyList(),
     val isEpgAutoDetectEnabled: Boolean = true,
     val epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
+    val epgChoices: List<LiveTvEpgChoice> = emptyList(),
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
     /**

@@ -361,6 +361,41 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun unmatchedChannelCanUseAManualGuideAndResetIt() {
+        FixtureServer(ByteArray(0)).use { server ->
+            val url = "http://127.0.0.1:${server.port}/guide-unmatched.m3u"
+            var channelId: String? = null
+            try {
+                compose.runOnUiThread {
+                    LiveTvRepository.addPlaylistUrl("Manual guide fixture", url)
+                    compose.activity.setContent { NuvioTheme { LiveTvScreen(onChannelClick = {}) } }
+                }
+                compose.waitUntil(60_000) {
+                    val state = LiveTvRepository.uiState.value
+                    state.channels.any { it.name == "Unmatched Fixture" } && state.epgChoices.any { it.xmltvId == "fixture.guide" }
+                }
+                val id = LiveTvRepository.uiState.value.channels.first { it.name == "Unmatched Fixture" }.id
+                channelId = id
+                compose.onNodeWithContentDescription("Guide for Unmatched Fixture").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("Channel actions").performClick()
+                compose.onNodeWithText("Assign programme guide").performClick()
+                compose.onNodeWithText("Fixture Guide").performClick()
+                compose.waitUntil(25_000) { LiveTvRepository.uiState.value.epgPrograms[id]?.any { it.title == "Future programme" } == true }
+                org.junit.Assert.assertTrue(id in LiveTvRepository.uiState.value.displayOverrides.channelEpgAssignments)
+                compose.onNodeWithContentDescription("Channel actions").performClick()
+                compose.onNodeWithText("Assign programme guide").performClick()
+                compose.onNodeWithText("Use automatic match").performClick()
+                compose.waitUntil(25_000) { id !in LiveTvRepository.uiState.value.epgPrograms }
+            } finally {
+                compose.runOnUiThread {
+                    channelId?.let { LiveTvRepository.setChannelEpgAssignment(it, null) }
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
     fun guideNavigatesToFutureListingsAndOpensProgrammeDetails() {
         FixtureServer(ByteArray(0)).use { server ->
             val url = "http://127.0.0.1:${server.port}/guide-list.m3u"
@@ -894,6 +929,8 @@ class LiveTvFixturePlaybackTest {
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()
                 "/guide-list.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
                     "#EXTINF:-1 tvg-id=\"fixture.guide\",Fixture Guide\n/news.mp4\n").encodeToByteArray()
+                "/guide-unmatched.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
+                    "#EXTINF:-1,Unmatched Fixture\n/news.mp4\n").encodeToByteArray()
                 "/fixture-guide.xml" -> guideXml()
                 "/news.mp4", "/sport.mp4", "/spare.mp4" -> video
                 "/recording", "/recording.m3u8", "/mislabelled" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +

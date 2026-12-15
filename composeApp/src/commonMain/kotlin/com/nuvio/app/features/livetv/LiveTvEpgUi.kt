@@ -80,6 +80,9 @@ import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_custom_group_copy_channel
+import nuvio.composeapp.generated.resources.live_tv_assign_epg
+import nuvio.composeapp.generated.resources.live_tv_channel_logo
+import nuvio.composeapp.generated.resources.live_tv_channel_logo_url
 import nuvio.composeapp.generated.resources.live_tv_channel_actions
 import nuvio.composeapp.generated.resources.live_tv_channel_number
 import nuvio.composeapp.generated.resources.live_tv_channel_number_hint
@@ -236,6 +239,8 @@ fun LiveTvEpgGuideSheet(
     /** The viewer's own name for the channel's group. */
     onRenameGroup: ((String?) -> Unit)? = null,
     onCopyToGroup: (() -> Unit)? = null,
+    onAssignEpg: (() -> Unit)? = null,
+    onLogo: ((String?) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -332,6 +337,8 @@ fun LiveTvEpgGuideSheet(
                     onRenumberChannel = onRenumberChannel,
                     onRenameGroup = onRenameGroup,
                     onCopyToGroup = onCopyToGroup,
+                    onAssignEpg = onAssignEpg,
+                    onLogo = onLogo,
                 )
             }
         }
@@ -584,6 +591,8 @@ private fun ChannelOverflowMenu(
     onRenumberChannel: ((Int?) -> Unit)? = null,
     onRenameGroup: ((String?) -> Unit)? = null,
     onCopyToGroup: (() -> Unit)? = null,
+    onAssignEpg: (() -> Unit)? = null,
+    onLogo: ((String?) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // Typed as the interface on purpose: `mutableStateOf(None)` infers the object's own
@@ -601,6 +610,14 @@ private fun ChannelOverflowMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            if (onAssignEpg != null) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_assign_epg)) },
+                    onClick = { expanded = false; onAssignEpg() })
+            }
+            if (onLogo != null) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_channel_logo)) },
+                    onClick = { expanded = false; editing = ChannelEditDialog.Logo(channel.logoUrl.orEmpty()) })
+            }
             if (onCopyToGroup != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.live_tv_custom_group_copy_channel)) },
@@ -675,6 +692,16 @@ private fun ChannelOverflowMenu(
                 onRenameGroup?.invoke(value)
             },
         )
+        is ChannelEditDialog.Logo -> ChannelTextPrompt(
+            title = stringResource(Res.string.live_tv_channel_logo),
+            label = stringResource(Res.string.live_tv_channel_logo_url),
+            initial = dialog.current,
+            onDismiss = { editing = ChannelEditDialog.None },
+            onConfirm = { value ->
+                editing = ChannelEditDialog.None
+                onLogo?.invoke(value)
+            },
+        )
         ChannelEditDialog.Number -> ChannelNumberPrompt(
             title = stringResource(Res.string.live_tv_channel_number),
             hint = stringResource(Res.string.live_tv_channel_number_hint),
@@ -692,6 +719,7 @@ private sealed interface ChannelEditDialog {
     data object None : ChannelEditDialog
     data class Rename(val current: String) : ChannelEditDialog
     data class RenameGroup(val current: String) : ChannelEditDialog
+    data class Logo(val current: String) : ChannelEditDialog
     data object Number : ChannelEditDialog
 }
 

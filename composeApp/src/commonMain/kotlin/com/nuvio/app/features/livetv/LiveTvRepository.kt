@@ -867,9 +867,9 @@ object LiveTvRepository {
      *   while the player is on screen, because a guide download competing with the video
      *   shows up as a stutter in what they are watching.
      */
-    fun refreshEpg(force: Boolean = true) {
+    fun refreshEpg(force: Boolean = true, includeChoices: Boolean = false) {
         ensureLoaded()
-        if (!force && LiveTvBackgroundWork.isPlayerOpen) {
+        if (!force && !includeChoices && LiveTvBackgroundWork.isPlayerOpen) {
             // Nothing is lost: the refresh runs the next time it is asked for, and the
             // guide already on screen stays usable.
             return
@@ -881,13 +881,14 @@ object LiveTvRepository {
         if (state.channels.isEmpty() || requests.isEmpty()) {
             _uiState.value = state.copy(
                 epgPrograms = emptyMap(),
+                epgChoices = emptyList(),
                 isEpgLoading = false,
                 epgErrorMessage = null,
             )
             return
         }
 
-        if (!force && applyRestoredEpg()) return
+        if (!force && !includeChoices && applyRestoredEpg()) return
         val epgSignature = liveTvEpgSignature(state, requests)
 
         _uiState.value = state.copy(isEpgLoading = true, epgErrorMessage = null)
@@ -911,7 +912,9 @@ object LiveTvRepository {
                         if (epgGuideCache[request.cacheKey]?.guide !== guide) {
                             epgGuideCache[request.cacheKey] = LiveTvCachedEpgGuide(guide, nowMillis)
                         }
-                        guides += guide
+                        guides += if (request.cacheKey.startsWith("xmltv:")) guide.copy(
+                            sourceKey = "${request.cacheKey.length}:${request.cacheKey.hashCode()}", sourceLabel = request.label,
+                        ) else guide
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
@@ -921,9 +924,15 @@ object LiveTvRepository {
                 )
             }
             val channels = _uiState.value.channels
-            val programs = withContext(Dispatchers.Default) { matchEpgToChannels(channels, guides) }
+            val assignments = _uiState.value.displayOverrides.channelEpgAssignments
+            val (programs, choices) = withContext(Dispatchers.Default) {
+                matchEpgToChannels(channels, guides, assignments) to guides.flatMap { it.choices() }
+                    .distinctBy { it.id }.sortedWith(compareBy({ it.name.lowercase() }, { it.sourceLabel }))
+            }
+            if (owner != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId) return@launch
             _uiState.value = _uiState.value.copy(
                 epgPrograms = programs,
+                epgChoices = choices,
                 isEpgLoading = false,
                 epgErrorMessage = if (failedGuideNames.isNotEmpty()) {
                     "Some guides could not be loaded: ${failedGuideNames.joinToString()}"
@@ -1179,6 +1188,21 @@ object LiveTvRepository {
         saveDisplayOverrides(current.copy(channelLogos = updated))
     }
 
+    fun setChannelEpgAssignment(channelId: String, choiceId: String?) {
+        ensureLoaded()
+        val state = _uiState.value
+        if (state.channels.none { it.id == channelId }) return
+        if (choiceId != null && state.epgChoices.none { it.id == choiceId }) return
+        val current = state.displayOverrides
+        if (current.channelEpgAssignments[channelId] == choiceId) return
+        val updated = current.channelEpgAssignments.toMutableMap().apply {
+            if (choiceId == null) remove(channelId) else put(channelId, choiceId)
+        }
+        saveDisplayOverrides(current.copy(channelEpgAssignments = updated))
+        _uiState.value = _uiState.value.copy(epgPrograms = _uiState.value.epgPrograms - channelId)
+        refreshEpg(force = false, includeChoices = true)
+    }
+
     /** How provider decoration is stripped from the names the viewer has not named themselves. */
     fun setNameCleaning(cleaning: ChannelNameCleaning) {
         ensureLoaded()
@@ -1361,7 +1385,9 @@ private fun readStoredLineSet(blob: String?): Set<String> =
 private const val LIVE_TV_EPG_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
 private fun liveTvEpgSignature(state: LiveTvUiState, requests: List<LiveTvEpgRequest>): String =
-    liveTvChannelSourceSignature(state) + "#${LIVE_TV_EPG_PAST_WINDOW_MILLIS}#" + requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" }
+    liveTvChannelSourceSignature(state) + "#${LIVE_TV_EPG_PAST_WINDOW_MILLIS}#" +
+        state.displayOverrides.channelEpgAssignments.hashCode() + "#" +
+        requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" }
 
 internal data class LiveTvCachedEpgGuide(
     val guide: LiveTvEpgGuide,

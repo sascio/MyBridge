@@ -8,7 +8,7 @@ package com.nuvio.app.features.livetv.filter
  * loses a rename does not fail loudly, it just quietly shows the provider's name again.
  * Pure functions over strings, so they are tested on both targets.
  *
- * Four record kinds share one blob - `name`, `number`, `group`, `logo` - one entry per
+ * `name`, `number`, `group`, `logo`, and `epg` share one blob, one entry per
  * line, fields separated by the same control characters the playlist blob uses. Separate
  * records rather than one record per channel, because a rename and a number are
  * independent: setting one must not overwrite the other.
@@ -31,6 +31,7 @@ internal object ChannelDisplayOverridesCodec {
         overrides.channelLogos.forEach { (channelId, logo) ->
             records += record("logo", channelId, logo)
         }
+        overrides.channelEpgAssignments.forEach { (channelId, id) -> records += record("epg", channelId, id) }
         return records.joinToString(RECORD)
     }
 
@@ -40,6 +41,7 @@ internal object ChannelDisplayOverridesCodec {
         val channelNumbers = LinkedHashMap<String, Int>()
         val groupNames = LinkedHashMap<String, String>()
         val channelLogos = LinkedHashMap<String, String>()
+        val channelEpgAssignments = LinkedHashMap<String, String>()
         blob.split(RECORD).forEach { line ->
             if (line.isBlank()) return@forEach
             val fields = line.split(FIELD).map(::unescape)
@@ -50,6 +52,7 @@ internal object ChannelDisplayOverridesCodec {
                 "number" -> value.toIntOrNull()?.takeIf { it > 0 }?.let { channelNumbers[key] = it }
                 "group" -> if (value.isNotBlank()) groupNames[key] = value
                 "logo" -> if (value.isNotBlank()) channelLogos[key] = value
+                "epg" -> if (value.isNotBlank()) channelEpgAssignments[key] = value
             }
         }
         return ChannelDisplayOverrides(
@@ -57,6 +60,7 @@ internal object ChannelDisplayOverridesCodec {
             channelNumbers = channelNumbers,
             groupNames = groupNames,
             channelLogos = channelLogos,
+            channelEpgAssignments = channelEpgAssignments,
         )
     }
 

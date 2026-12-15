@@ -18,6 +18,8 @@ data class ChannelDisplayOverrides(
     val groupNames: Map<String, String> = emptyMap(),
     /** channel id → the viewer's chosen logo */
     val channelLogos: Map<String, String> = emptyMap(),
+    /** channel id → source-scoped XMLTV selection id */
+    val channelEpgAssignments: Map<String, String> = emptyMap(),
 )
 
 /**

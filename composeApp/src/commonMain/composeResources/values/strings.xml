@@ -1212,6 +1212,13 @@
     <string name="live_tv_epg_on_now">On now</string>
     <string name="live_tv_epg_guide_title">TV Guide</string>
     <string name="live_tv_hide_channel">Hide this channel</string>
+    <string name="live_tv_open_channel_guide">Guide for %1$s</string>
+    <string name="live_tv_assign_epg">Assign programme guide</string>
+    <string name="live_tv_epg_assignment_search">Search guide channels</string>
+    <string name="live_tv_epg_assignment_auto">Use automatic match</string>
+    <string name="live_tv_epg_assignment_empty">No XMLTV channels are available. Add or enable an XMLTV guide in Live TV settings and refresh.</string>
+    <string name="live_tv_channel_logo">Channel logo</string>
+    <string name="live_tv_channel_logo_url">Logo URL (blank uses the provider logo)</string>
     <string name="live_tv_channel_actions">Channel actions</string>
     <string name="live_tv_rename_channel">Rename channel</string>
     <string name="live_tv_rename_channel_hint">Name shown in the grid (blank for the provider's)</string>

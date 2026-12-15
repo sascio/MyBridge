@@ -8,28 +8,14 @@ internal data class LiveTvEpgGuide(
     val programsByEpgKey: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val epgKeysByName: Map<String, String> = emptyMap(),
     val programsByChannelId: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
-)
-
-internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGuide {
-    val xml = downloadXmltv(url)
-    return parseXmltvGuide(
-        xml = xml,
-        windowStartMillis = nowMillis - LIVE_TV_EPG_PAST_WINDOW_MILLIS,
-        windowEndMillis = nowMillis + LIVE_TV_EPG_FUTURE_WINDOW_MILLIS,
-    )
-}
-
-private suspend fun downloadXmltv(url: String): String {
-    // A guide is downloaded the same way a playlist is: it is an address the viewer
-    // typed in, it is large, a provider may serve it gzipped without saying so, and a
-    // slow EPG host can take longer than a metadata call would allow. Going through the
-    // addon client meant the same failures the playlists had.
-    return liveTvFetchPlaylist(
-        url = url,
-        extraHeaders = mapOf(
-            "Accept" to "application/xml, text/xml, application/gzip, application/octet-stream, */*",
-        ),
-    ).body
+    val channelNamesByEpgKey: Map<String, String> = emptyMap(),
+    val sourceKey: String? = null,
+    val sourceLabel: String = "",
+) {
+    fun choices(): List<LiveTvEpgChoice> {
+        val source = sourceKey ?: return emptyList()
+        return channelNamesByEpgKey.map { (key, name) -> LiveTvEpgChoice("$source|$key", name, key, sourceLabel) }
+    }
 }
 
 internal fun parseXmltvGuide(
@@ -38,6 +24,7 @@ internal fun parseXmltvGuide(
     windowEndMillis: Long,
 ): LiveTvEpgGuide {
     val keysByName = HashMap<String, String>()
+    val channelNames = LinkedHashMap<String, String>()
     val idKeysByName = HashMap<String, String>()
     var index = 0
     while (true) {
@@ -55,10 +42,10 @@ internal fun parseXmltvGuide(
         index = close + 1
         val id = readXmlAttribute(openTag, "id")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: continue
         val key = liveTvEpgKey(id)
-        if (!selfClosing) {
-            readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name").forEach { name ->
-                normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
-            }
+        val names = if (selfClosing) emptyList() else readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name")
+        channelNames.getOrPut(key) { names.firstOrNull { it.isNotBlank() } ?: id }
+        names.forEach { name ->
+            normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
         }
         epgIdNameCandidates(id).forEach { candidate -> idKeysByName.getOrPut(candidate) { key } }
     }
@@ -109,6 +96,7 @@ internal fun parseXmltvGuide(
     return LiveTvEpgGuide(
         programsByEpgKey = finalized,
         epgKeysByName = keysByName.filterValues { it in finalized },
+        channelNamesByEpgKey = channelNames + finalized.keys.filterNot { it in channelNames }.associateWith { it },
     )
 }
 
@@ -130,10 +118,20 @@ internal fun finalizeEpgPrograms(
 internal fun matchEpgToChannels(
     channels: List<LiveTvChannel>,
     guides: List<LiveTvEpgGuide>,
+    assignments: Map<String, String> = emptyMap(),
 ): Map<String, List<LiveTvEpgProgram>> {
     if (guides.isEmpty() || channels.isEmpty()) return emptyMap()
     val result = HashMap<String, List<LiveTvEpgProgram>>()
     channels.forEach { channel ->
+        val assignment = assignments[channel.id]
+        if (assignment != null) {
+            val source = assignment.substringBefore('|')
+            val key = assignment.substringAfter('|', missingDelimiterValue = "")
+            guides.firstOrNull { it.sourceKey == source }?.programsByEpgKey?.get(key)
+                ?.takeIf { it.isNotEmpty() }?.let { result[channel.id] = it }
+            // A stale or unavailable manual mapping must not attach the wrong automatic guide.
+            return@forEach
+        }
         val epgKey = channel.epgId?.trim()?.takeIf(String::isNotBlank)?.let(::liveTvEpgKey)
         val nameKey = normalizeEpgChannelName(channel.name)
         val programs = guides.firstNotNullOfOrNull { guide ->
