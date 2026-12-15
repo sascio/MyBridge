@@ -525,6 +525,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val liveListings = liveChannel?.let { liveTvEpgState.epgPrograms[it.id] }.orEmpty()
     val liveTvNowProgram = liveListings.currentProgram(liveTvEpgNowMillis)
     val liveTvNowProgramTitle = liveTvNowProgram?.title
+    val liveSport = rememberPlayerLiveSportsEvent(profileId, liveChannel, liveListings, liveTvEpgNowMillis)
     var showLiveProgramme by remember(liveChannel?.id) { mutableStateOf(false) }
     if (showLiveProgramme && liveChannel != null && !isInPip) {
         PlayerLiveProgrammeDialog(activeStreamTitle.ifBlank { liveChannel.name }, liveTvNowProgram,
@@ -733,6 +734,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else null,
             onLiveChannelsClick = if (isLiveTvPlayback && liveChannel == null) ({ showLiveChannelsPanel = true }) else null,
             liveTvControls = if (liveChannel != null) ({
+                if (liveSport != null) PlayerLiveScoreTag(liveSport)
                 PlayerLiveProgrammeControls(
                     liveChannel.copy(name = activeStreamTitle.ifBlank { liveChannel.name }, streamUrl = activeSourceUrl,
                         headers = activeSourceHeaders, streamType = activeStreamType),

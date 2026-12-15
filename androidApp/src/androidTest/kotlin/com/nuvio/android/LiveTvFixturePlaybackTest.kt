@@ -661,6 +661,8 @@ class LiveTvFixturePlaybackTest {
             screenshot("sports-settings.png")
             compose.onNodeWithContentDescription("Hide scores on event cards").performClick()
             compose.runOnIdle { org.junit.Assert.assertEquals(!original.hideScores, LiveTvSportsRepository.settings.value.hideScores) }
+            compose.onNodeWithContentDescription("Show score in the live player").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(!original.scoreOnInfoBar, LiveTvSportsRepository.settings.value.scoreOnInfoBar) }
         } finally {
             compose.runOnUiThread { LiveTvSportsRepository.updateSettings { original } }
         }

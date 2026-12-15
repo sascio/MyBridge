@@ -83,6 +83,7 @@ import nuvio.composeapp.generated.resources.live_tv_sports_choose_channel
 import nuvio.composeapp.generated.resources.live_tv_sports_match_actions
 import nuvio.composeapp.generated.resources.live_tv_sports_wrong_channel
 import nuvio.composeapp.generated.resources.live_tv_sports_restore_matches
+import nuvio.composeapp.generated.resources.live_tv_sports_score_in_player
 import nuvio.composeapp.generated.resources.live_tv_sports_score_delay
 import nuvio.composeapp.generated.resources.live_tv_sports_scoring_plays
 import nuvio.composeapp.generated.resources.live_tv_sports_scoring_plays_empty
@@ -892,6 +893,9 @@ private fun SportsSettingsPage(
         SportsPillButton(stringResource(Res.string.live_tv_sports_competitions)) { leagueQuery = ""; showCompetitions = true }
         SportsSettingRow(stringResource(Res.string.live_tv_sports_hide_scores), settings.hideScores) { value ->
             onUpdate { it.copy(hideScores = value) }
+        }
+        SportsSettingRow(stringResource(Res.string.live_tv_sports_score_in_player), settings.scoreOnInfoBar) { value ->
+            onUpdate { it.copy(scoreOnInfoBar = value) }
         }
         Text(stringResource(Res.string.live_tv_sports_score_delay), color = tokens.colors.textPrimary)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

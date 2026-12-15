@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -173,6 +175,7 @@ object LiveTvSportsRepository : SportsPageSource {
         "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
     )
     private val feedCache = sportsFeedCache()
+    private val matchMutex = Mutex()
 
     private val _uiState = MutableStateFlow(LiveTvSportsUiState())
     val uiState: StateFlow<LiveTvSportsUiState> = _uiState.asStateFlow()
@@ -288,16 +291,19 @@ object LiveTvSportsRepository : SportsPageSource {
     ): Map<String, List<LiveTvSportsMatcher.Match>> {
         ensureLoaded()
         if (events.isEmpty() || channels.isEmpty()) return emptyMap()
+        val settings = _settings.value
         return withContext(Dispatchers.Default) {
-            LiveTvSportsMatcher.match(
-                LiveTvSportsMatcher.Input(
-                    events = events,
-                    channels = channels,
-                    guide = LiveTvSportsMatcher.Guide(guide),
-                    settings = _settings.value,
-                    now = now,
-                ),
-            ).matches
+            matchMutex.withLock {
+                LiveTvSportsMatcher.match(
+                    LiveTvSportsMatcher.Input(
+                        events = events,
+                        channels = channels,
+                        guide = LiveTvSportsMatcher.Guide(guide),
+                        settings = settings,
+                        now = now,
+                    ),
+                ).matches
+            }
         }
     }
 
