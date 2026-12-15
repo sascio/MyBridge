@@ -79,6 +79,11 @@ class LiveTvRecordingWorker(context: Context, parameters: WorkerParameters) : Co
                 LiveTvRecorder.interruptBackgroundRecording(profile, recordingId, System.currentTimeMillis())
             }
             throw cancelled
+        } catch (error: Exception) {
+            // Background service startup can be temporarily restricted by the OS.
+            // Keep the persisted schedule and ask WorkManager for another opportunity.
+            android.util.Log.w("LiveTvRecording", "Recording worker will retry", error)
+            return Result.retry()
         }
     }
 
