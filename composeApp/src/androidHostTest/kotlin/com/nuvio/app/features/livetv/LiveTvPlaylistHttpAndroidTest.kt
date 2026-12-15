@@ -55,6 +55,26 @@ class LiveTvPlaylistHttpAndroidTest {
     }
 
     @Test
+    fun landingRefererStaysOnItsOwnOrigin() = runBlocking {
+        MockWebServer().use { destination ->
+            destination.start()
+            destination.enqueue(MockResponse().setBody("#EXTM3U\n"))
+            MockWebServer().use { origin ->
+                origin.start()
+                origin.enqueue(MockResponse().setBody("<html><a href='/list.m3u'>Playlist</a></html>"))
+                origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/same-origin"))
+                origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", destination.url("/catalogue").toString()))
+                val result = LiveTvPlaylistHttp.fetch(origin.url("/private?query=secret").toString(), followLandingLink = true)
+                assertEquals(destination.url("/catalogue").toString(), result.finalUrl)
+                assertNull(origin.takeRequest().getHeader("Referer"))
+                assertEquals(origin.url("/").toString(), origin.takeRequest().getHeader("Referer"))
+                assertEquals(origin.url("/").toString(), origin.takeRequest().getHeader("Referer"))
+                assertNull(destination.takeRequest().getHeader("Referer"))
+            }
+        }
+    }
+
+    @Test
     fun redirectedGzipPlaylistCarriesHeadersAndResolvesItsMetadata() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/catalog/list.m3u?ticket=two%2Fthree"))

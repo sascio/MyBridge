@@ -7,6 +7,7 @@ import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -64,6 +65,8 @@ internal object LiveTvPlaylistHttp {
             .build()
     }
 
+    private data class LandingOrigin(val url: HttpUrl)
+
     internal suspend fun fetch(
         url: String,
         userAgent: String? = null,
@@ -74,13 +77,22 @@ internal object LiveTvPlaylistHttp {
         followLandingLink: Boolean = false,
         httpClient: OkHttpClient = client,
     ): LiveTvPlaylistDownload = withContext(Dispatchers.IO) {
-        val requestClient = httpClient.newBuilder().cookieJar(PlaylistRedirectCookieJar()).build()
+        val requestClient = httpClient.newBuilder().cookieJar(PlaylistRedirectCookieJar())
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val origin = request.tag(LandingOrigin::class.java)?.url
+                val target = request.url
+                val crossOrigin = origin != null && (origin.scheme != target.scheme || origin.host != target.host || origin.port != target.port)
+                chain.proceed(if (crossOrigin) request.newBuilder().removeHeader("Referer").build() else request)
+            }.build()
         loadLiveTvPlaylistDocument(url, followLandingLink) { target, landingReferer ->
             val request = Request.Builder().url(target)
                 .header("User-Agent", userAgent?.takeIf { it.isNotBlank() } ?: LIVE_TV_PLAYLIST_DEFAULT_USER_AGENT)
                 .header("Accept", "*/*")
                 .apply {
-                    if (landingReferer == null) {
+                    if (landingReferer != null) {
+                        tag(LandingOrigin::class.java, LandingOrigin(landingReferer.toHttpUrl()))
+                    } else {
                         etag?.takeIf { it.isNotBlank() }?.let { header("If-None-Match", it) }
                         lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
                     }
