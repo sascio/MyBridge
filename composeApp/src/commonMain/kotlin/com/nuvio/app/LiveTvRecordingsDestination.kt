@@ -3,7 +3,9 @@ package com.nuvio.app
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.recording.LiveTvRecorder
+import com.nuvio.app.features.livetv.recording.LiveTvRecordingStatus
 import com.nuvio.app.features.livetv.recording.LiveTvRecording
 import com.nuvio.app.features.livetv.recording.LiveTvRecordingsScreen
 
@@ -32,5 +34,9 @@ internal fun LiveTvRecordingsDestination(
  * runs while the user is elsewhere in the app.
  */
 internal fun tickLiveTvRecordings() {
+    LiveTvRecorder.ensureLoaded()
+    if (LiveTvRecorder.recordings.value.any { it.status == LiveTvRecordingStatus.SCHEDULED }) {
+        LiveTvRepository.ensureChannelsLoaded()
+    }
     LiveTvRecorder.tick()
 }

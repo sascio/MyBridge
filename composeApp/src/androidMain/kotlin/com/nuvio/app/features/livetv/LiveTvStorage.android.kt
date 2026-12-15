@@ -184,6 +184,13 @@ actual object LiveTvStorage {
             ?.apply()
     }
 
+    actual fun loadRecordingsBlob(profileId: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(recordingsBlobKey, profileId), null)
+
+    actual fun saveRecordingsBlob(profileId: Int, blob: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(recordingsBlobKey, profileId), blob)?.apply()
+    }
+
     actual fun loadAddonChannelSourceStatesBlob(): String? =
         preferences?.getString(ProfileScopedKey.of(addonChannelSourceStatesBlobKey), null)
 

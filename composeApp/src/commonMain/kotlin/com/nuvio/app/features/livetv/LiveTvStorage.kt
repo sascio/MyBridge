@@ -30,6 +30,8 @@ internal expect object LiveTvStorage {
     fun saveRemindersBlob(blob: String)
     fun loadRecordingsBlob(): String?
     fun saveRecordingsBlob(blob: String)
+    fun loadRecordingsBlob(profileId: Int): String?
+    fun saveRecordingsBlob(profileId: Int, blob: String)
 
     /**
      * Which addon Live TV sources the viewer switched off.

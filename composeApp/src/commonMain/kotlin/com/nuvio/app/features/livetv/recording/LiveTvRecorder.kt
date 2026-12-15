@@ -8,6 +8,11 @@ import com.nuvio.app.features.downloads.DownloadsTaskHandle
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvStorage
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,115 +114,130 @@ object LiveTvRecorder {
     private val _recordings = MutableStateFlow<List<LiveTvRecording>>(emptyList())
     val recordings: StateFlow<List<LiveTvRecording>> = _recordings.asStateFlow()
 
-    private val handles = mutableMapOf<String, DownloadsTaskHandle>()
-    private var sequence = 0
+    // All mutable recorder state is confined to the main dispatcher. A capture belongs
+    // to the profile that started it, even if a different profile is now on screen.
+    private val callbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val recordingsByProfile = mutableMapOf<Int, List<LiveTvRecording>>()
+    private data class CaptureKey(val profileId: Int, val recordingId: String)
+    private data class Capture(val token: Long, val handle: DownloadsTaskHandle)
+    private val handles = mutableMapOf<CaptureKey, Capture>()
+    private var sequence = 0L
+    private var activeProfile: Int? = null
 
-    private var hasLoaded = false
-
-    /** Loads saved recordings once, settling any capture the process interrupted. */
+    /** Switch the visible list without interrupting transfers owned by other profiles. */
     fun ensureLoaded() {
-        if (hasLoaded) return
-        hasLoaded = true
-        restore(decodeRecordings(LiveTvStorage.loadRecordingsBlob()))
+        val profileId = ProfileRepository.activeProfileId
+        if (profileId !in recordingsByProfile) {
+            // Transfers in this process are kept in recordingsByProfile. Entries loaded
+            // from disk have no attached observer and cannot safely be assumed to run.
+            val restored = decodeRecordings(LiveTvStorage.loadRecordingsBlob(profileId)).map { recording ->
+                if (recording.status == LiveTvRecordingStatus.RECORDING) {
+                    finishLiveTvRecording(
+                        recording = recording,
+                        endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
+                        sizeBytes = recording.sizeBytes,
+                        problem = "Recording was interrupted",
+                    )
+                } else recording
+            }
+            recordingsByProfile[profileId] = restored
+            persist(profileId)
+        }
+        activeProfile = profileId
+        _recordings.value = recordingsByProfile.getValue(profileId)
     }
 
-    fun restore(saved: List<LiveTvRecording>) {
-        // A capture cannot survive the process, so anything that was mid-record
-        // when the app closed is settled as partial rather than left spinning.
-        _recordings.value = saved.map { recording ->
-            if (recording.status == LiveTvRecordingStatus.RECORDING) {
-                finishLiveTvRecording(
-                    recording = recording,
-                    endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
-                    sizeBytes = recording.sizeBytes,
-                    problem = null,
-                )
-            } else {
-                recording
-            }
-        }
+    fun onProfileChanged() {
+        if (activeProfile != null) ensureLoaded()
     }
 
     /** Schedules a recording of [program], or returns null if there is nothing to record. */
     fun schedule(channel: LiveTvChannel, program: LiveTvEpgProgram): LiveTvRecording? {
+        ensureLoaded()
         val now = Clock.System.now().toEpochMilliseconds()
         if (program.endMillis <= now) return null
+        val profileId = checkNotNull(activeProfile)
         val planned = planLiveTvRecording(channel, program, now)
-        _recordings.value = upsertLiveTvRecording(_recordings.value, planned)
-        persist()
-        if (planned.status == LiveTvRecordingStatus.RECORDING) {
-            beginCapture(planned, channel)
-        }
+        // Do not start a duplicate transfer for a programme already being captured.
+        val existing = recordingsByProfile.getValue(profileId).firstOrNull { it.id == planned.id }
+        if (existing?.isInProgress == true) return existing
+        replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), planned))
+        if (planned.status == LiveTvRecordingStatus.RECORDING) beginCapture(profileId, planned, channel)
         return planned
     }
 
     /** Starts recording whatever [channel] is showing now. */
     fun startManual(channel: LiveTvChannel): LiveTvRecording {
-        val now = Clock.System.now().toEpochMilliseconds()
-        val recording = startManualLiveTvRecording(channel, now)
-        _recordings.value = upsertLiveTvRecording(_recordings.value, recording)
-        persist()
-        beginCapture(recording, channel)
+        ensureLoaded()
+        val profileId = checkNotNull(activeProfile)
+        val recording = startManualLiveTvRecording(channel, Clock.System.now().toEpochMilliseconds())
+        replace(profileId, upsertLiveTvRecording(recordingsByProfile.getValue(profileId), recording))
+        beginCapture(profileId, recording, channel)
         return recording
     }
 
-    /** Stops a running capture, keeping what was written. */
+    /** Stops a running capture. A scheduled recording is cancelled without starting it. */
     fun stop(recordingId: String) {
-        val recording = _recordings.value.firstOrNull { it.id == recordingId } ?: return
+        ensureLoaded()
+        val profileId = checkNotNull(activeProfile)
+        stop(profileId, recordingId, Clock.System.now().toEpochMilliseconds())
+    }
+
+    private fun stop(profileId: Int, recordingId: String, now: Long) {
+        val recording = recordingsByProfile[profileId]?.firstOrNull { it.id == recordingId } ?: return
         if (!recording.isInProgress) return
-        handles.remove(recordingId)?.cancel()
-        // The transfer is paused rather than deleted, so the bytes written so far
-        // stay on disk and the recording is settled as partial.
-        val now = Clock.System.now().toEpochMilliseconds()
-        update(recordingId) { current ->
-            finishLiveTvRecording(
-                recording = current,
-                endedAtMillis = now,
-                sizeBytes = current.sizeBytes,
-                problem = null,
-            )
+        // Remove the generation before cancellation: callbacks already queued for this
+        // transfer must not change a completed capture or a newly-started one.
+        handles.remove(CaptureKey(profileId, recordingId))?.handle?.cancel()
+        update(profileId, recordingId) { current ->
+            finishLiveTvRecording(current, now, current.sizeBytes)
         }
     }
 
     fun remove(recordingId: String) {
-        handles.remove(recordingId)?.cancel()
-        _recordings.value = _recordings.value.filterNot { it.id == recordingId }
-        persist()
+        ensureLoaded()
+        val profileId = checkNotNull(activeProfile)
+        handles.remove(CaptureKey(profileId, recordingId))?.handle?.cancel()
+        val old = recordingsByProfile.getValue(profileId)
+        val removed = old.firstOrNull { it.id == recordingId } ?: return
+        replace(profileId, old.filterNot { it.id == recordingId })
+        removed.fileId?.let { DownloadsPlatformDownloader.removeFile(it) }
     }
 
-    /** Starts any scheduled recording that has come due. Call on a timer. */
+    /** Starts due captures for the active profile and stops elapsed captures for all profiles. */
     fun tick(nowMillis: Long = Clock.System.now().toEpochMilliseconds()) {
-        liveTvRecordingsMissed(_recordings.value, nowMillis).forEach { recording ->
-            update(recording.id) { finishLiveTvRecording(it, nowMillis, 0L, "Scheduled time passed while recording was unavailable") }
+        ensureLoaded()
+        val profileId = checkNotNull(activeProfile)
+        liveTvRecordingsMissed(recordingsByProfile.getValue(profileId), nowMillis).forEach { recording ->
+            update(profileId, recording.id) {
+                finishLiveTvRecording(it, nowMillis, 0L, "Scheduled time passed while recording was unavailable")
+            }
         }
-        val due = liveTvRecordingsToStart(_recordings.value, nowMillis)
-        due.forEach { recording ->
+        liveTvRecordingsToStart(recordingsByProfile.getValue(profileId), nowMillis).forEach { recording ->
             val channel = LiveTvRecordingChannels.find(recording.channelId)
-            if (channel == null) {
-                update(recording.id) {
-                    finishLiveTvRecording(it, nowMillis, 0L, "Channel is no longer in the playlist")
-                }
-            } else {
-                update(recording.id) { it.copy(status = LiveTvRecordingStatus.RECORDING) }
-                beginCapture(recording, channel)
+            // Playlists and addon catalogs load asynchronously on a cold start.
+            // Keep the schedule pending until the source appears or its window ends.
+            if (channel != null) {
+                update(profileId, recording.id) { it.copy(status = LiveTvRecordingStatus.RECORDING) }
+                beginCapture(profileId, recording, channel)
             }
         }
-
-        liveTvRecordingsToStop(_recordings.value, nowMillis).forEach { recording ->
-            handles.remove(recording.id)?.cancel()
-            update(recording.id) {
-                finishLiveTvRecording(it, nowMillis, it.sizeBytes)
-            }
+        recordingsByProfile.toMap().forEach { (owner, recordings) ->
+            liveTvRecordingsToStop(recordings, nowMillis).forEach { stop(owner, it.id, nowMillis) }
         }
-
-        _recordings.value = _recordings.value.filterNot { isStaleLiveTvRecording(it, nowMillis) }
+        val current = recordingsByProfile.getValue(profileId)
+        val retained = current.filterNot { isStaleLiveTvRecording(it, nowMillis) }
+        if (retained.size != current.size) replace(profileId, retained)
     }
 
-    private fun beginCapture(recording: LiveTvRecording, channel: LiveTvChannel) {
-        if (handles.containsKey(recording.id)) return
-        sequence += 1
+    private fun beginCapture(profileId: Int, recording: LiveTvRecording, channel: LiveTvChannel) {
+        val key = CaptureKey(profileId, recording.id)
+        if (key in handles) return
+        val token = ++sequence
         val item = DownloadItem(
-            id = recording.id,
+            // The download scheduler is shared between profiles. Its id and filename
+            // must not collide when both profiles record the same channel and programme.
+            id = "live-$profileId-${recording.id}",
             contentType = "live",
             parentMetaId = channel.id,
             parentMetaType = "live",
@@ -230,9 +250,7 @@ object LiveTvRecorder {
             providerAddonId = "live-tv",
             sourceUrl = channel.streamUrl,
             sourceHeaders = channel.headers,
-            // A distinct name per capture keeps re-recording the same programme
-            // from colliding with the earlier file.
-            fileName = "${recording.id}-$sequence.mp4",
+            fileName = "live-$profileId-${recording.id.hashCode()}-${Clock.System.now().toEpochMilliseconds()}-$token.mp4",
             status = DownloadStatus.Downloading,
             downloadedBytes = 0L,
             totalBytes = null,
@@ -240,61 +258,63 @@ object LiveTvRecorder {
             createdAtEpochMs = Clock.System.now().toEpochMilliseconds(),
             updatedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
         )
-        val handle = DownloadsPlatformDownloader.start(
-            request = DownloadPlatformRequest(item),
-            onProgress = { downloadedBytes, _ ->
-                update(recording.id) { it.copy(sizeBytes = downloadedBytes) }
-            },
-            onSuccess = { localFileUri, totalBytes ->
-                handles.remove(recording.id)
-                update(recording.id) { current ->
-                    finishLiveTvRecording(
-                        recording = current.copy(fileId = localFileUri),
-                        endedAtMillis = Clock.System.now().toEpochMilliseconds(),
-                        sizeBytes = totalBytes ?: current.sizeBytes,
-                    )
-                }
-            },
-            onFailure = { message ->
-                handles.remove(recording.id)
-                update(recording.id) { current ->
-                    finishLiveTvRecording(
-                        recording = current,
-                        endedAtMillis = Clock.System.now().toEpochMilliseconds(),
-                        sizeBytes = current.sizeBytes,
-                        problem = message,
-                    )
-                }
-            },
-            onPaused = {
-                handles.remove(recording.id)
-                update(recording.id) { current ->
-                    finishLiveTvRecording(
-                        recording = current,
-                        endedAtMillis = Clock.System.now().toEpochMilliseconds(),
-                        sizeBytes = current.sizeBytes,
-                    )
-                }
-            },
-        )
-        handles[recording.id] = handle
-    }
-
-    private fun update(recordingId: String, transform: (LiveTvRecording) -> LiveTvRecording) {
-        _recordings.value = _recordings.value.map {
-            if (it.id == recordingId) transform(it) else it
+        fun dispatch(block: () -> Unit) {
+            callbackScope.launch {
+                if (handles[key]?.token == token) block()
+            }
         }
-        persist()
+        val handle = try {
+            DownloadsPlatformDownloader.start(
+                request = DownloadPlatformRequest(item),
+                onProgress = { bytes, _ -> dispatch {
+                    update(profileId, recording.id) { it.copy(sizeBytes = bytes) }
+                } },
+                onSuccess = { uri, bytes -> dispatch {
+                    handles.remove(key)
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current.copy(fileId = uri), Clock.System.now().toEpochMilliseconds(), bytes ?: current.sizeBytes)
+                    }
+                } },
+                onFailure = { message -> dispatch {
+                    handles.remove(key)
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes, message)
+                    }
+                } },
+                onPaused = { dispatch {
+                    handles.remove(key)
+                    update(profileId, recording.id) { current ->
+                        finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes)
+                    }
+                } },
+            )
+        } catch (error: Exception) {
+            update(profileId, recording.id) { current ->
+                finishLiveTvRecording(current, Clock.System.now().toEpochMilliseconds(), current.sizeBytes, error.message ?: "Recording could not start")
+            }
+            return
+        }
+        handles[key] = Capture(token, handle)
     }
 
-    private fun persist() {
+    private fun update(profileId: Int, recordingId: String, transform: (LiveTvRecording) -> LiveTvRecording) {
+        val old = recordingsByProfile[profileId] ?: return
+        if (old.none { it.id == recordingId }) return
+        replace(profileId, old.map { if (it.id == recordingId) transform(it) else it })
+    }
+
+    private fun replace(profileId: Int, recordings: List<LiveTvRecording>) {
+        recordingsByProfile[profileId] = recordings
+        if (activeProfile == profileId) _recordings.value = recordings
+        persist(profileId)
+    }
+
+    private fun persist(profileId: Int) {
+        val recordings = recordingsByProfile[profileId] ?: return
         runCatching {
             LiveTvStorage.saveRecordingsBlob(
-                json.encodeToString(
-                    LiveTvRecordingsPayload(
-                        recordings = _recordings.value.map { it.toPayload() },
-                    ),
-                ),
+                profileId,
+                json.encodeToString(LiveTvRecordingsPayload(recordings = recordings.map { it.toPayload() })),
             )
         }
     }

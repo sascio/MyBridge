@@ -164,6 +164,13 @@ actual object LiveTvStorage {
         )
     }
 
+    actual fun loadRecordingsBlob(profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(recordingsBlobKey, profileId))
+
+    actual fun saveRecordingsBlob(profileId: Int, blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(recordingsBlobKey, profileId))
+    }
+
     actual fun loadAddonChannelSourceStatesBlob(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(
             ProfileScopedKey.of(addonChannelSourceStatesBlobKey),
