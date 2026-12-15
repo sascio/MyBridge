@@ -153,11 +153,16 @@ object LiveTvRecorder {
                         recording.captureFileName?.let(DownloadsPlatformDownloader::pausePartialFile)
                     }
                     val partial = recording.captureFileName?.let(::resolveCaptureUri)
+                    val hlsBundle = recording.captureFileName?.takeIf { it.startsWith("hls-") }
+                    val bytes = when {
+                        hlsBundle == null -> recording.sizeBytes
+                        partial == null -> 0L
+                        else -> maxOf(recording.sizeBytes, LiveTvHlsStorage.size(hlsBundle))
+                    }
                     finishLiveTvRecording(
-                        recording = recording.copy(fileId = partial ?: recording.fileId),
+                        recording = recording.copy(fileId = if (hlsBundle != null) partial else partial ?: recording.fileId),
                         endedAtMillis = recording.endedAtMillis ?: Clock.System.now().toEpochMilliseconds(),
-                        sizeBytes = recording.captureFileName?.takeIf { it.startsWith("hls-") }
-                            ?.let { maxOf(recording.sizeBytes, LiveTvHlsStorage.size(it)) } ?: recording.sizeBytes,
+                        sizeBytes = bytes,
                         problem = "Recording was interrupted",
                     )
                 } else recording
