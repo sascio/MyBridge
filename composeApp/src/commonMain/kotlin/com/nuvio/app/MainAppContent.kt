@@ -2069,6 +2069,21 @@ internal fun MainAppContent(
                 entry<LiveTvSportsRoute> { _ ->
                     LiveTvSportsDestination(
                         onWatchChannel = onLiveTvChannelClick,
+                        onWatchHighlight = { video, url ->
+                            val id = PlayerLaunchStore.put(PlayerLaunch(
+                                profileId = activePlaybackProfileId,
+                                title = video.title,
+                                sourceUrl = url,
+                                streamTitle = video.title,
+                                providerName = video.source,
+                                providerAddonId = "sports:video",
+                                contentType = "sports-highlight",
+                                videoId = video.id,
+                                parentMetaId = video.id,
+                                parentMetaType = "sports-highlight",
+                            ))
+                            navController.navigate(PlayerRoute(launchId = id))
+                        },
                         onAddToMultiview = onLiveTvAddToMultiview,
                         onOpenMultiview = onLiveTvOpenMultiview,
                         onBack = { navController.popBackStack() },

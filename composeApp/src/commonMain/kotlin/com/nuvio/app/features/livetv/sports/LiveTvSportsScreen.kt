@@ -76,6 +76,13 @@ import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
+import nuvio.composeapp.generated.resources.live_tv_sports_highlights
+import nuvio.composeapp.generated.resources.live_tv_sports_highlights_empty
+import nuvio.composeapp.generated.resources.live_tv_sports_highlights_error
+import nuvio.composeapp.generated.resources.live_tv_sports_highlights_play_error
+import nuvio.composeapp.generated.resources.live_tv_sports_highlight_condensed
+import nuvio.composeapp.generated.resources.live_tv_sports_highlight_recap
+import nuvio.composeapp.generated.resources.live_tv_sports_highlight_play
 import nuvio.composeapp.generated.resources.live_tv_sports_pin_score
 import nuvio.composeapp.generated.resources.live_tv_sports_unpin_score
 import nuvio.composeapp.generated.resources.live_tv_sports_pinned_scores
@@ -139,6 +146,7 @@ fun LiveTvSportsScreen(
     /** Opens the multiview grid, when the host has one. */
     onOpenMultiview: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onWatchHighlight: ((LiveTvSportsHighlight, String) -> Unit)? = null,
 ) {
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
     val liveState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
@@ -271,6 +279,7 @@ fun LiveTvSportsScreen(
             onOpenTable = { tableLeagueId = opened.leagueId },
             onToggleFollowTeam = { team -> LiveTvSportsRepository.toggleFollowedTeam(team) },
             onChooseChannel = { channelPickerOpen = true },
+            onWatchHighlight = onWatchHighlight,
             onRejectChannel = { id ->
                 if (ProfileRepository.activeProfileId == owner) LiveTvSportsRepository.updateSettings { it.blockGameChannel(opened.id, id) }
             },
@@ -542,6 +551,7 @@ private fun SportsEventPage(
     onChooseChannel: () -> Unit,
     onRejectChannel: (String) -> Unit,
     onRestoreMatches: () -> Unit,
+    onWatchHighlight: ((LiveTvSportsHighlight, String) -> Unit)?,
 ) {
     val pinned by LiveTvSportsRepository.pinnedScores.collectAsStateWithLifecycle()
     val canShowPlays = !settings.hideScores && event.espnId != null && (event.state == GameState.LIVE || event.state == GameState.POST)
@@ -562,6 +572,40 @@ private fun SportsEventPage(
             if (event.state != GameState.LIVE) break
             kotlinx.coroutines.delay(45_000)
         } while (true)
+    }
+    val owner = ProfileRepository.activeProfileId
+    val showVideos = onWatchHighlight != null && event.state == GameState.POST && !settings.hideScores
+    var videos by remember(event.id, owner) { mutableStateOf<List<LiveTvSportsHighlight>?>(null) }
+    var videoLoadFailed by remember(event.id, owner) { mutableStateOf(false) }
+    var retryVideos by remember(event.id, owner) { mutableStateOf(0) }
+    var pendingVideo by remember(event.id, owner) { mutableStateOf<LiveTvSportsHighlight?>(null) }
+    var videoPlayFailed by remember(event.id, owner) { mutableStateOf(false) }
+    LaunchedEffect(event.id, owner, showVideos, retryVideos) {
+        if (!showVideos) return@LaunchedEffect
+        videoLoadFailed = false
+        videos = try {
+            LiveTvSportsRepository.highlights(event)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            videoLoadFailed = true
+            null
+        }
+    }
+    LaunchedEffect(event.id, owner, showVideos, pendingVideo) {
+        val video = pendingVideo ?: return@LaunchedEffect
+        if (!showVideos) return@LaunchedEffect
+        videoPlayFailed = false
+        val url = try {
+            LiveTvSportsHighlights.resolve(video)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        if (owner != ProfileRepository.activeProfileId) return@LaunchedEffect
+        pendingVideo = null
+        if (url == null) videoPlayFailed = true else onWatchHighlight?.invoke(video, url)
     }
     val tokens = MaterialTheme.nuvio
     val league = LiveTvSportsCatalog.league(event.leagueId)
@@ -707,6 +751,41 @@ private fun SportsEventPage(
                                 DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_sports_wrong_channel)) },
                                     onClick = { menu = false; onRejectChannel(lead.channel.id) })
                             }
+                        }
+                    }
+                }
+            }
+            if (showVideos) {
+                item { SectionHeading(stringResource(Res.string.live_tv_sports_highlights)) }
+                when {
+                    videoLoadFailed -> item {
+                        Text(stringResource(Res.string.live_tv_sports_highlights_error), color = tokens.colors.textSecondary)
+                        TextButton(onClick = { retryVideos++ }) { Text(stringResource(Res.string.action_retry)) }
+                    }
+                    videos == null -> item { CircularProgressIndicator(Modifier.size(24.dp)) }
+                    videos.orEmpty().isEmpty() -> item {
+                        Text(stringResource(Res.string.live_tv_sports_highlights_empty), color = tokens.colors.textSecondary)
+                    }
+                }
+                if (videoPlayFailed) item {
+                    Text(stringResource(Res.string.live_tv_sports_highlights_play_error), color = tokens.colors.textSecondary)
+                }
+                items(videos.orEmpty(), key = { "highlight:${it.id}" }) { video ->
+                    val type = stringResource(when (video.kind) {
+                        LiveTvSportsHighlight.Kind.CONDENSED -> Res.string.live_tv_sports_highlight_condensed
+                        LiveTvSportsHighlight.Kind.RECAP -> Res.string.live_tv_sports_highlight_recap
+                        LiveTvSportsHighlight.Kind.HIGHLIGHTS -> Res.string.live_tv_sports_highlights
+                        LiveTvSportsHighlight.Kind.PLAY -> Res.string.live_tv_sports_highlight_play
+                    })
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(tokens.colors.surface)
+                        .clickable(enabled = pendingVideo == null) { pendingVideo = video }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (pendingVideo?.id == video.id) CircularProgressIndicator(Modifier.size(22.dp))
+                        else Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = tokens.colors.textPrimary)
+                        Column(Modifier.weight(1f)) {
+                            Text(video.title, color = tokens.colors.textPrimary)
+                            Text(listOfNotNull(video.source, type, video.seconds?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" }).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
                         }
                     }
                 }

@@ -69,6 +69,8 @@ import com.nuvio.app.features.livetv.sports.LiveTvSportsDays
 import com.nuvio.app.features.livetv.sports.ScoringPlay
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFeeds
 import com.nuvio.app.features.livetv.sports.LiveTvSportsFollows
+import com.nuvio.app.features.livetv.sports.LiveTvSportsHighlight
+import com.nuvio.app.features.livetv.sports.LiveTvSportsHighlights
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
 import com.nuvio.app.features.livetv.sports.LiveTvSportsPins
 import com.nuvio.app.features.livetv.sports.selectSportsRefreshLeagues
@@ -458,14 +460,21 @@ object LiveTvSportsRepository : SportsPageSource {
             (root["events"] as? JsonArray)?.size
         } ?: 0
 
-    internal suspend fun scoringPlays(event: SportsEvent): List<ScoringPlay> {
-        val path = LiveTvSportsCatalog.league(event.leagueId)?.espnPath ?: return emptyList()
-        val id = event.espnId?.takeIf { value -> value.isNotEmpty() && value.all { it in '0'..'9' } } ?: return emptyList()
+    internal suspend fun scoringPlays(event: SportsEvent): List<ScoringPlay> =
+        eventSummary(event, 45_000L)?.let(LiveTvSportsFeeds::parseSummary).orEmpty()
+
+    internal suspend fun highlights(event: SportsEvent): List<LiveTvSportsHighlight> =
+        LiveTvSportsHighlights.load(event) { eventSummary(event, 6 * 60 * 60_000L) }
+
+    private suspend fun eventSummary(event: SportsEvent, ttl: Long): JsonObject? {
+        val path = LiveTvSportsCatalog.league(event.leagueId)?.espnPath ?: return null
+        val id = event.espnId?.takeIf { value -> value.isNotEmpty() && value.all { it in '0'..'9' } } ?: return null
         val url = "https://site.api.espn.com/apis/site/v2/sports/$path/summary?event=$id"
         return withContext(Dispatchers.Default) {
-            val text = feedCache.getOrLoadSuspending("summary:$url", maxAgeMs = 45_000L) { httpGetTextWithHeaders(url, headers) }
-            val root = json.parseToJsonElement(text) as? JsonObject ?: error("Invalid sports summary")
-            LiveTvSportsFeeds.parseSummary(root)
+            val key = if (ttl > 45_000L) "summary-final:$url" else "summary:$url"
+            feedCache.getOrLoadSuspending(key, maxAgeMs = ttl) {
+                json.parseToJsonElement(httpGetTextWithHeaders(url, headers)) as? JsonObject ?: error("Invalid sports summary")
+            }
         }
     }
 

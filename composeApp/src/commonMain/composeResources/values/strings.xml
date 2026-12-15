@@ -1070,6 +1070,13 @@
     <string name="live_tv_sports_scoring_plays">Scoring plays</string>
     <string name="live_tv_sports_scoring_plays_empty">No scoring plays available yet.</string>
     <string name="live_tv_sports_scoring_plays_error">Could not load scoring plays.</string>
+    <string name="live_tv_sports_highlights">Highlights</string>
+    <string name="live_tv_sports_highlights_empty">No official clips are available for this event yet.</string>
+    <string name="live_tv_sports_highlights_error">Official highlights could not load.</string>
+    <string name="live_tv_sports_highlights_play_error">This clip could not be opened. Try again or choose another clip.</string>
+    <string name="live_tv_sports_highlight_condensed">Condensed game</string>
+    <string name="live_tv_sports_highlight_recap">Recap</string>
+    <string name="live_tv_sports_highlight_play">Play</string>
     <string name="live_tv_sports_pin_score">Pin score</string>
     <string name="live_tv_sports_unpin_score">Unpin score</string>
     <string name="live_tv_sports_pinned_scores">Pinned scoreboards in player</string>

@@ -15,6 +15,7 @@ import com.nuvio.app.features.livetv.LiveTvParentalGate
 import com.nuvio.app.features.livetv.LiveTvPinDialog
 import com.nuvio.app.features.livetv.liveTvGroupIsLocked
 import com.nuvio.app.features.livetv.sports.LiveTvSportsScreen
+import com.nuvio.app.features.livetv.sports.LiveTvSportsHighlight
 import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 
 /**
@@ -27,6 +28,7 @@ import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 @Composable
 internal fun LiveTvSportsDestination(
     onWatchChannel: (LiveTvChannel) -> Unit,
+    onWatchHighlight: (LiveTvSportsHighlight, String) -> Unit,
     onAddToMultiview: (LiveTvChannel) -> Unit,
     onOpenMultiview: () -> Unit,
     onBack: () -> Unit,
@@ -67,6 +69,7 @@ internal fun LiveTvSportsDestination(
     LiveTvSportsScreen(
         onBack = onBack,
         onWatchChannel = { channel -> gated(channel, watch) },
+        onWatchHighlight = onWatchHighlight,
         onAddToMultiview = { channel -> gated(channel, onAddToMultiview) },
         onOpenMultiview = if (multiview.tiles.size >= 2) onOpenMultiview else null,
         guidePrograms = state.epgPrograms,
