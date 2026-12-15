@@ -7,6 +7,7 @@ import com.nuvio.app.features.livetv.addon.AddonChannelStreamResolver
 import com.nuvio.app.features.livetv.addon.LIVE_TV_TYPE
 import com.nuvio.app.features.livetv.addon.addonLiveTvChannelId
 import com.nuvio.app.features.livetv.addon.addonChannelsToLiveTv
+import com.nuvio.app.features.livetv.addon.cachedAddonChannelSources
 import com.nuvio.app.features.livetv.addon.discoverAddonChannelSources
 import com.nuvio.app.features.livetv.addon.isAddonChannel
 import com.nuvio.app.features.livetv.addon.loadAddonChannels
@@ -40,6 +41,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -78,8 +81,9 @@ object LiveTvRepository {
      * here when the list is built rather than parsed back out of the channel id: an
      * upstream id can itself contain the separator, so the id is not reliably invertible.
      */
-    private var restoredAddonCacheForProfile: Int? = null
     private val addonChannelSources = MutableStateFlow<List<AddonChannelSource>>(emptyList())
+    private var cachedAddonRows: List<LiveTvChannel>? = null
+    private val addonCacheWriteMutex = Mutex()
     private var detectedEpgUrls: List<String> = emptyList()
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
@@ -101,7 +105,7 @@ object LiveTvRepository {
         detectedEpgUrls = emptyList()
         epgGuideCache.clear()
         addonChannelSources.value = emptyList()
-        restoredAddonCacheForProfile = null
+        cachedAddonRows = null
         AddonChannelStreamResolver.clearCache()
         hasLoaded = false
         _uiState.value = LiveTvUiState()
@@ -168,21 +172,16 @@ object LiveTvRepository {
     private fun observeAddonSources() {
         if (addonObserverJob != null) return
         addonObserverJob = scope.launch {
-            // Only an actual change to the sources is acted on: the addon state also
-            // ticks for refreshes, errors and renames, and reloading every addon's
-            // catalogue for each of those would be a download per keystroke of noise.
-            var lastSourceIds: List<String>? = null
+            // Include installed add-ons still waiting for manifests so an offline cold
+            // start can restore their channels. Ignore unrelated add-on UI updates.
+            var lastSources: Pair<List<AddonChannelSource>, Set<String>>? = null
             AddonRepository.uiState.collect { addonsState ->
-                val sources = discoverAddonChannelSources(
-                    addonsState.addons.filter { it.isActive }.mapNotNull { it.manifest },
-                )
-                val ids = sources.map { it.id }
-                if (ids == lastSourceIds) return@collect
-                lastSourceIds = ids
-                _uiState.value = _uiState.value.copy(addonChannelSourceCount = sources.size)
-                publishNavigationVisibility()
-                // Channels are loaded the same way a refresh does it, so an addon that
-                // has just appeared does not sit there offering channels that never show.
+                val installed = addonsState.addons.filter { it.enabled }
+                val sources = discoverAddonChannelSources(installed.mapNotNull { it.manifest })
+                val waiting = installed.filter { it.manifest == null }.mapTo(HashSet()) { it.manifestUrl }
+                val identity = sources to waiting
+                if (identity == lastSources) return@collect
+                lastSources = identity
                 refreshAddonChannels()
             }
         }
@@ -448,7 +447,7 @@ object LiveTvRepository {
     private suspend fun prepareAddonChannelForPlayback(channel: LiveTvChannel): LiveTvChannel {
         val profileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
         val source = addonChannelSources.value.firstOrNull { source ->
-            source.enabled && channel.id.startsWith(addonLiveTvChannelId(source.id, ""))
+            source.enabled && channel.playlistId == source.id && channel.id.startsWith(addonLiveTvChannelId(source.id, ""))
         }
         if (source == null) {
             // The addon was disabled or uninstalled since the channel list was built.
@@ -742,11 +741,18 @@ object LiveTvRepository {
         addonRefreshJob?.cancel()
         val owner = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
         addonRefreshJob = scope.launch {
-            val manifests = AddonRepository.uiState.value.addons
-                .filter { it.isActive }
-                .mapNotNull { it.manifest }
+            val installed = AddonRepository.uiState.value.addons.filter { it.enabled }
+            val manifests = installed.mapNotNull { it.manifest }
+            val pending = installed.filter { it.manifest == null }.mapTo(HashSet()) { it.manifestUrl }
+            val diskRows = cachedAddonRows ?: if (installed.isNotEmpty()) {
+                withContext(Dispatchers.Default) { LiveTvCacheStore.loadChannels(owner, addons = true)?.channels.orEmpty() }
+                    .also { cachedAddonRows = it }
+            } else emptyList()
+            if (owner != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId) return@launch
+            val cachedSources = cachedAddonChannelSources(diskRows, pending)
+            val cachedSourceIds = cachedSources.mapTo(HashSet()) { it.id }
             val sources = AddonChannelSettings.applyStoredStates(
-                sources = discoverAddonChannelSources(manifests),
+                sources = discoverAddonChannelSources(manifests) + cachedSources,
                 disabledSourceIds = AddonChannelSettings.parseDisabledSourceIds(
                     LiveTvStorage.loadAddonChannelSourceStatesBlob(),
                 ),
@@ -780,23 +786,20 @@ object LiveTvRepository {
                     vanishedAddonChannels(beforeCache.channels, activeRows)
                         .filter { row -> sources.none { it.id == row.playlistId } }.map { it.name }).distinct(),
             )
-            if (restoredAddonCacheForProfile != owner && permitted.isNotEmpty()) {
-                val saved = withContext(Dispatchers.Default) { LiveTvCacheStore.loadChannels(owner, addons = true) }
-                val current = _uiState.value
-                val ids = current.channels.mapTo(HashSet()) { it.id }
-                val cached = saved?.channels.orEmpty().filter {
-                    it.isAddonChannel() && it.playlistId in permitted && it.id !in ids
-                }
-                if (cached.isNotEmpty()) _uiState.value = current.copy(channels = current.channels + cached)
-                restoredAddonCacheForProfile = owner
-            }
-            val load = loadAddonChannels(sources)
+            val beforeRestore = _uiState.value
+            val ids = beforeRestore.channels.mapTo(HashSet()) { it.id }
+            val cached = diskRows.filter { it.isAddonChannel() && it.playlistId in permitted && it.id !in ids }
+            if (cached.isNotEmpty()) _uiState.value = beforeRestore.copy(channels = beforeRestore.channels + cached)
+            // A cached source can tune, but without a fresh manifest we cannot infer
+            // paging capability or conclude a partial catalogue dropped channels.
+            val load = loadAddonChannels(sources.filterNot { it.id in cachedSourceIds })
+            currentCoroutineContext().ensureActive()
             if (owner != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId) return@launch
             val current = _uiState.value
             val refreshed = mergeAddonChannels(
                 existing = current.channels,
                 addonChannels = addonChannelsToLiveTv(load.channels),
-                failedSourceIds = load.failedSourceIds,
+                failedSourceIds = load.failedSourceIds + cachedSourceIds.intersect(permitted),
             )
             val vanished = vanishedAddonChannels(current.channels, refreshed)
             val activeNames = refreshed.filter { it.isAddonChannel() }.mapTo(HashSet()) { it.name }
@@ -805,14 +808,21 @@ object LiveTvRepository {
                 channels = refreshed,
                 addonChannelErrors = load.errors.map { (id, problem) ->
                     "${sourceLabels[id] ?: "Add-on"}: $problem"
+                } + cachedSourceIds.intersect(permitted).map { id ->
+                    "${sourceLabels[id] ?: "Add-on"}: Showing cached channels while the add-on manifest is unavailable."
                 },
                 vanishedAddonChannelNames = (current.vanishedAddonChannelNames + vanished.map { it.name })
                     .distinct().filterNot { it in activeNames },
             )
-            val addonRows = refreshed.filter { it.isAddonChannel() }
+            val disabledIds = sources.filterNot { it.enabled }.mapTo(HashSet()) { it.id }
+            val addonRows = refreshed.filter { it.isAddonChannel() } + diskRows.filter { it.playlistId in disabledIds }
+            cachedAddonRows = addonRows
             val savedAt = Clock.System.now().toEpochMilliseconds()
             withContext(Dispatchers.Default) {
-                LiveTvCacheStore.saveChannels(owner, "addon", savedAt, emptyList(), addonRows, addons = true)
+                addonCacheWriteMutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    LiveTvCacheStore.saveChannels(owner, "addon", savedAt, emptyList(), addonRows, addons = true)
+                }
             }
             if (refreshed != current.channels) refreshEpg(force = false)
         }
@@ -1047,10 +1057,12 @@ object LiveTvRepository {
         replaceCustomGroups(_uiState.value.customGroups.filterNot { it.id == id })
     }
 
-    fun moveCustomGroup(id: String, direction: Int) {
+    fun moveCustomGroup(id: String, offset: Int) {
         ensureLoaded()
         val groups = _uiState.value.customGroups
-        val reordered = liveTvMoveGroupItem(groups, groups.indexOfFirst { it.id == id }, direction)
+        val from = groups.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val reordered = liveTvMoveGroupItemTo(groups, from, from + offset)
         if (reordered !== groups) replaceCustomGroups(reordered)
     }
 

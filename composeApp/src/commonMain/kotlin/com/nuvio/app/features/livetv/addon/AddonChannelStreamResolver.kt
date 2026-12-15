@@ -5,7 +5,7 @@ import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamParser
-import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -63,7 +63,7 @@ internal object AddonChannelStreamResolver {
 
     private val cache = mutableMapOf<String, CachedStreams>()
 
-    private data class CachedStreams(val atMillis: Long, val streams: List<AddonChannelStream>)
+    private data class CachedStreams(val at: TimeSource.Monotonic.ValueTimeMark, val streams: List<AddonChannelStream>)
 
     /**
      * Resolves [channel] to playable links, using a recent answer when there is one.
@@ -80,11 +80,10 @@ internal object AddonChannelStreamResolver {
         forceRefresh: Boolean = false,
         profileId: Int,
     ): AddonChannelResolution {
-        val now = nowMillis()
         val key = "$profileId|$channelId"
         if (!forceRefresh) {
             cache[key]?.let { cached ->
-                if (now - cached.atMillis < CACHE_TTL_MS) {
+                if (cached.at.elapsedNow().inWholeMilliseconds < CACHE_TTL_MS) {
                     return if (cached.streams.isEmpty()) AddonChannelResolution.Unavailable(NO_STREAM)
                     else AddonChannelResolution.Playable(cached.streams)
                 }
@@ -114,39 +113,18 @@ internal object AddonChannelStreamResolver {
             },
         )
 
-        if (streams.isEmpty()) {
-            // The addon answered with nothing a player can use. Cached as well, so a
-            // channel with no stream is not re-asked on every zap - the answer will not
-            // have changed in ninety seconds.
-            cache[key] = CachedStreams(now, emptyList())
-            return AddonChannelResolution.Unavailable(
-                NO_STREAM,
-            )
-        }
-        cache[key] = CachedStreams(now, streams)
+        // Empty answers expire and count toward the same bound as playable answers.
+        cache[key] = CachedStreams(TimeSource.Monotonic.markNow(), streams)
         if (cache.size > CACHE_LIMIT) {
-            // Drop the oldest rather than clearing: the channel the viewer is on is
-            // probably in here, and a full clear would re-fetch it on the next request.
-            cache.entries
-                .sortedBy { it.value.atMillis }
-                .take(cache.size - CACHE_LIMIT)
-                .forEach { cache.remove(it.key) }
+            cache.entries.sortedBy { it.value.at }.take(cache.size - CACHE_LIMIT).forEach { cache.remove(it.key) }
         }
-        return AddonChannelResolution.Playable(streams)
+        return if (streams.isEmpty()) AddonChannelResolution.Unavailable(NO_STREAM)
+        else AddonChannelResolution.Playable(streams)
     }
 
     internal fun clearCache() {
         cache.clear()
     }
-
-    /**
-     * Wall-clock time, not elapsed time.
-     *
-     * A single monotonic mark measures "since the mark was taken" and never advances
-     * between calls, so a cache keyed on it would never expire - live links would be
-     * reused indefinitely, which is exactly the failure this cache must not cause.
-     */
-    private fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
     /**
      * Keeps only the entries a Live TV player can actually open.
@@ -164,7 +142,7 @@ internal object AddonChannelStreamResolver {
     private fun toPlayableStreams(streams: List<StreamItem>): List<AddonChannelStream> =
         streams.mapNotNull { stream ->
             val url = stream.url
-                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
                 ?: return@mapNotNull null
             val label = stream.name ?: stream.title ?: "Source"
             AddonChannelStream(

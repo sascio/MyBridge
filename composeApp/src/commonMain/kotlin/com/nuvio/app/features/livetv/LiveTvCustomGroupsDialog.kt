@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,9 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -38,8 +42,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
 internal fun LiveTvCustomGroupsDialog(
@@ -74,16 +81,26 @@ internal fun LiveTvCustomGroupsDialog(
             title = { Text(stringResource(Res.string.live_tv_custom_groups)) },
             text = {
                 if (groups.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_empty))
-                else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                    itemsIndexed(groups, key = { _, group -> group.id }) { index, group ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(group.name, Modifier.weight(1f))
-                            LiveTvGroupOrderButtons(group.name, index, groups.size) { onMove(group.id, it) }
-                            IconButton(onClick = { editing = group }) {
-                                Icon(Icons.Rounded.Edit, stringResource(Res.string.live_tv_custom_group_edit))
-                            }
-                            IconButton(onClick = { deleting = group }) {
-                                Icon(Icons.Rounded.Delete, stringResource(Res.string.action_delete))
+                else {
+                    val listState = rememberLazyListState()
+                    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                        (from.key as? String)?.let { onMove(it, to.index - from.index) }
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp), state = listState) {
+                        itemsIndexed(groups, key = { _, group -> group.id }) { index, group ->
+                            ReorderableItem(reorder, key = group.id) { dragging ->
+                                Row(Modifier.fillMaxWidth().background(if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    LiveTvReorderHandle(group.name, Modifier.draggableHandle())
+                                    Text(group.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    LiveTvGroupOrderButtons(group.name, index, groups.size) { onMove(group.id, it) }
+                                    IconButton(onClick = { editing = group }, modifier = Modifier.size(40.dp)) {
+                                        Icon(Icons.Rounded.Edit, stringResource(Res.string.live_tv_custom_group_edit))
+                                    }
+                                    IconButton(onClick = { deleting = group }, modifier = Modifier.size(40.dp)) {
+                                        Icon(Icons.Rounded.Delete, stringResource(Res.string.action_delete))
+                                    }
+                                }
                             }
                         }
                     }
@@ -132,16 +149,24 @@ private fun LiveTvCustomGroupEditor(
                 }
                 if (ordering) {
                     if (selected.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_no_members))
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
+                    val listState = rememberLazyListState()
+                    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                        selected = liveTvMoveGroupItemTo(selected, from.index, to.index)
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp), state = listState) {
                         itemsIndexed(selected, key = { _, id -> id }) { index, id ->
                             val label = channelsById[id]?.name ?: stringResource(Res.string.live_tv_custom_group_unavailable_channel)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(label, Modifier.weight(1f))
-                                LiveTvGroupOrderButtons(label, index, selected.size) { direction ->
-                                    selected = liveTvMoveGroupItem(selected, index, direction)
-                                }
-                                IconButton(onClick = { selected = selected - id }) {
-                                    Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_custom_group_remove_channel, label))
+                            ReorderableItem(reorder, key = id) { dragging ->
+                                Row(Modifier.fillMaxWidth().background(if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    LiveTvReorderHandle(label, Modifier.draggableHandle())
+                                    Text(label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    LiveTvGroupOrderButtons(label, index, selected.size) { direction ->
+                                        selected = liveTvMoveGroupItem(selected, index, direction)
+                                    }
+                                    IconButton(onClick = { selected = selected - id }, modifier = Modifier.size(40.dp)) {
+                                        Icon(Icons.Rounded.Delete, stringResource(Res.string.live_tv_custom_group_remove_channel, label))
+                                    }
                                 }
                             }
                         }
@@ -151,10 +176,19 @@ private fun LiveTvCustomGroupEditor(
                         search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) },
                         singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = done,
                     )
+                    val displayedIds = remember(filtered) { filtered.map { it.id } }
+                    val selectedIds = remember(selected) { selected.toSet() }
                     if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
+                    else TextButton(onClick = {
+                        focusManager.clearFocus()
+                        selected = liveTvToggleGroupSelection(selected, displayedIds)
+                    }) {
+                        Text(stringResource(if (displayedIds.all { it in selectedIds }) Res.string.live_tv_custom_group_clear_shown
+                            else Res.string.live_tv_custom_group_select_shown))
+                    }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
                         items(filtered, key = { it.id }) { channel ->
-                            val checked = channel.id in selected
+                            val checked = channel.id in selectedIds
                             Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
                                 selected = if (it) selected + channel.id else selected - channel.id
                             }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -180,11 +214,17 @@ private fun LiveTvCustomGroupEditor(
 }
 
 @Composable
+private fun LiveTvReorderHandle(label: String, modifier: Modifier) {
+    Icon(Icons.Rounded.Menu, stringResource(Res.string.live_tv_custom_group_drag, label),
+        modifier = modifier.size(40.dp).padding(8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
 private fun LiveTvGroupOrderButtons(label: String, index: Int, count: Int, onMove: (Int) -> Unit) {
-    IconButton(onClick = { onMove(-1) }, enabled = index > 0) {
+    IconButton(onClick = { onMove(-1) }, enabled = index > 0, modifier = Modifier.size(40.dp)) {
         Icon(Icons.Rounded.ArrowUpward, stringResource(Res.string.live_tv_custom_group_move_up, label))
     }
-    IconButton(onClick = { onMove(1) }, enabled = index + 1 < count) {
+    IconButton(onClick = { onMove(1) }, enabled = index + 1 < count, modifier = Modifier.size(40.dp)) {
         Icon(Icons.Rounded.ArrowDownward, stringResource(Res.string.live_tv_custom_group_move_down, label))
     }
 }

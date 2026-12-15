@@ -50,6 +50,18 @@ internal fun addonChannelsToLiveTv(addonChannels: List<AddonChannel>): List<Live
         )
     }
 
+/** Restore catalogue identities only for installed, enabled add-ons whose manifest is unavailable. */
+internal fun cachedAddonChannelSources(rows: List<LiveTvChannel>, pendingManifestUrls: Set<String>): List<AddonChannelSource> {
+    if (pendingManifestUrls.isEmpty()) return emptyList()
+    val manifests = pendingManifestUrls.sortedByDescending { it.length }
+    return rows.asSequence().filter { it.isAddonChannel() }.mapNotNull { row ->
+        val sourceId = row.playlistId ?: return@mapNotNull null
+        val manifestUrl = manifests.firstOrNull { sourceId.startsWith("$it#") } ?: return@mapNotNull null
+        val catalogId = sourceId.removePrefix("$manifestUrl#").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        AddonChannelSource(sourceId, manifestUrl, row.playlistName.orEmpty(), catalogId, catalogId)
+    }.distinctBy { it.id }.toList()
+}
+
 /**
  * Folds freshly loaded addon channels into an existing grid.
  *

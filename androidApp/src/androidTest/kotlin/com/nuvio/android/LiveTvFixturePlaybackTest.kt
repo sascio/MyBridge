@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -193,6 +196,26 @@ class LiveTvFixturePlaybackTest {
                 server.failAddonCatalog.set(true)
                 compose.runOnUiThread { LiveTvRepository.refresh() }
                 compose.waitUntil(30_000) { LiveTvRepository.uiState.value.addonChannelErrors.isNotEmpty() }
+                val owner = ProfileRepository.activeProfileId
+                val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+                    .resolve("nuvio_file_cache/live_tv/profile_$owner/addon-channels.json")
+                compose.waitUntil(15_000) { runCatching { cache.readText().contains("Addon Fixture Two") }.getOrDefault(false) }
+                server.failAddonManifest.set(true)
+                compose.runOnUiThread {
+                    AddonRepository.clearLocalState()
+                    AddonRepository.initialize()
+                    LiveTvRepository.onProfileChanged()
+                }
+                compose.waitUntil(40_000) {
+                    val state = LiveTvRepository.uiState.value
+                    state.channels.any { it.name == "Addon Fixture Two" } &&
+                        state.addonChannelErrors.any { it.contains("manifest is unavailable") }
+                }
+                val sourceId = requireNotNull(LiveTvRepository.uiState.value.channels.first { it.name == "Addon Fixture Two" }.playlistId)
+                compose.runOnUiThread { LiveTvRepository.setAddonChannelSourceEnabled(sourceId, false) }
+                compose.waitUntil(20_000) { LiveTvRepository.uiState.value.channels.none { it.playlistId == sourceId } }
+                compose.runOnUiThread { LiveTvRepository.setAddonChannelSourceEnabled(sourceId, true) }
+                compose.waitUntil(20_000) { LiveTvRepository.uiState.value.channels.any { it.name == "Addon Fixture Two" } }
                 compose.onNodeWithText("Addon Fixture Two").performScrollTo().assertIsDisplayed()
                 // An empty stream response is stable, including on the cached second tune.
                 repeat(2) {
@@ -203,6 +226,8 @@ class LiveTvFixturePlaybackTest {
                 compose.waitUntil(40_000) { compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500L } }
                 assertEquals("addon-fixture", server.requestHeaders["/addon-video.mp4"]?.get("x-fixture-token"))
                 screenshot("addon-channel-player.png")
+                compose.runOnUiThread { AddonRepository.removeAddon(url) }
+                compose.waitUntil(20_000) { LiveTvRepository.uiState.value.channels.none { it.playlistId == sourceId } }
             } finally {
                 compose.runOnUiThread { AddonRepository.removeAddon(url) }
             }
@@ -285,7 +310,10 @@ class LiveTvFixturePlaybackTest {
                 val nameField = compose.onNode(hasSetTextAction() and hasText("Group name"))
                 nameField.performTextInput("My sports")
                 nameField.performImeAction()
-                compose.onNodeWithText("Fixture Sport").performClick()
+                val sportSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))
+                sportSearch.performTextInput("Fixture Sport")
+                sportSearch.performImeAction()
+                compose.onNodeWithText("Fixture Sport").performScrollTo().performClick()
                 compose.onNodeWithText("Save").performClick()
                 compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
                 compose.onNodeWithText("Fixture News").assertDoesNotExist()
@@ -296,9 +324,15 @@ class LiveTvFixturePlaybackTest {
                 }
                 compose.onNodeWithText("Custom groups").performScrollTo().performClick()
                 compose.onNodeWithContentDescription("Edit group").performClick()
-                compose.onNodeWithText("Fixture News").performClick()
+                val newsSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))
+                newsSearch.performTextInput("Fixture News")
+                newsSearch.performImeAction()
+                compose.onNodeWithText("Select shown channels").performClick()
+                compose.onNodeWithText("Clear shown selection").assertIsDisplayed()
                 compose.onNodeWithText("Channel order").performClick()
-                compose.onNodeWithContentDescription("Move Fixture News up").performClick()
+                compose.onNodeWithContentDescription("Drag to reorder Fixture News").performTouchInput {
+                    swipe(start = center, end = center - Offset(0f, height * 1.6f), durationMillis = 650)
+                }
                 compose.onNodeWithText("Save").performClick()
                 val expectedOrder = compose.runOnIdle {
                     val byName = LiveTvRepository.uiState.value.channels.associateBy { it.name }
@@ -788,6 +822,7 @@ class LiveTvFixturePlaybackTest {
         val methods: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val rangeAttempts = java.util.concurrent.atomic.AtomicInteger()
         val failAddonCatalog = AtomicBoolean(false)
+        val failAddonManifest = AtomicBoolean(false)
         private val guideAnchor = (System.currentTimeMillis() / 1_800_000L) * 1_800_000L - 1_800_000L
 
         private fun guideXml(): ByteArray {
@@ -828,7 +863,7 @@ class LiveTvFixturePlaybackTest {
                 return@use
             }
             val body = when (path) {
-                "/fixture-addon/manifest.json" -> """{"id":"org.streambridge.fixture.livetv","version":"1.0.0","name":"Live fixture addon","types":["tv"],"resources":["catalog","stream"],"catalogs":[{"type":"tv","id":"news","name":"Channels","extra":[{"name":"skip"}]}]}""".encodeToByteArray()
+                "/fixture-addon/manifest.json" -> if (failAddonManifest.get()) ByteArray(0) else """{"id":"org.streambridge.fixture.livetv","version":"1.0.0","name":"Live fixture addon","types":["tv"],"resources":["catalog","stream"],"catalogs":[{"type":"tv","id":"news","name":"Channels","extra":[{"name":"skip"}]}]}""".encodeToByteArray()
                 "/fixture-addon/catalog/tv/news.json" -> if (failAddonCatalog.get()) ByteArray(0) else
                     """{"metas":[{"id":"fixture-one","name":"Addon Fixture One","type":"tv"}]}""".encodeToByteArray()
                 "/fixture-addon/catalog/tv/news/skip=1.json" ->

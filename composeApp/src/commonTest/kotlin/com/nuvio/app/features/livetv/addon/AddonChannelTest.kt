@@ -127,6 +127,23 @@ class AddonChannelTest {
         assertEquals("IPTV — UK", sources.single().displayName)
     }
 
+    @Test
+    fun offlineSourcesAreRecoveredOnlyForStillInstalledManifestUrls() {
+        val installed = "https://addon.test/manifest.json"
+        val removed = "https://addon.test/manifest.json?different=1"
+        val activeSource = AddonChannelSource.idFor(installed, "live#news")
+        val removedSource = AddonChannelSource.idFor(removed, "live")
+        val rows = addonChannelsToLiveTv(listOf(
+            addonChannel("one", sourceId = activeSource), addonChannel("two", sourceId = activeSource),
+            addonChannel("removed", sourceId = removedSource),
+        )) + LiveTvChannel("playlist", "Playlist", "https://example.test/live", playlistId = activeSource)
+        val cached = cachedAddonChannelSources(rows, setOf(installed)).single()
+        assertEquals(activeSource, cached.id)
+        assertEquals("live#news", cached.catalogId)
+        assertEquals(installed, cached.manifestUrl)
+        assertTrue(cachedAddonChannelSources(rows, emptySet()).isEmpty())
+    }
+
     // --- channel identity ---------------------------------------------------
 
     private fun addonChannel(id: String, name: String = id, addon: String = "IPTV", sourceId: String = "s1") =
