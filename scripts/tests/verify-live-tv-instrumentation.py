@@ -8,6 +8,7 @@ EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "sportsSettingsUpdateTheRealSportsRepository",
     "customGroupCanShowAChannelFromAHiddenProviderGroup",
+    "guideNavigatesToFutureListingsAndOpensProgrammeDetails",
     "hlsRecordingSavesSegmentsAndPlaysTheLocalRecording",
     "scheduledRecordingStartsForItsOwnerAfterProfileSwitch",
     "stoppingLiveHlsSealsAPlayablePlaylist",

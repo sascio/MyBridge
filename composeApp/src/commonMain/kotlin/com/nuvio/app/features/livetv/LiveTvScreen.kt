@@ -5,6 +5,13 @@ import com.nuvio.app.features.livetv.recording.liveTvRecordingId
 import com.nuvio.app.features.livetv.recording.liveTvSeriesTitle
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
 import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import nuvio.composeapp.generated.resources.live_tv_guide_range
+import nuvio.composeapp.generated.resources.live_tv_guide_load_failed
 import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
@@ -208,7 +215,9 @@ fun LiveTvScreen(
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val guideScrollState = rememberScrollState()
     val guideDensity = LocalDensity.current
-    val guideWindowStart = remember(epgNowMillis / LIVE_TV_GUIDE_SLOT_MILLIS) { liveTvGuideWindowStart(epgNowMillis) }
+    var guideAnchor by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<Long?>(null) }
+    var guideJump by remember { mutableStateOf(0) }
+    val guideWindowStart = guideAnchor ?: liveTvGuideWindowStart(epgNowMillis)
     var sportsFilter by rememberSaveable { mutableStateOf(LIVE_TV_SPORTS_FILTER_ALL) }
     var vodKind by rememberSaveable { mutableStateOf(LiveTvVodKind.Movies) }
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -383,17 +392,36 @@ fun LiveTvScreen(
     }
 
     // Guide ------------------------------------------------------------------------------------
-    val guideChannels = remember(visibleChannels, uiState.epgPrograms, guideWindowStart, uiState.favoriteChannelIds) {
-        visibleChannels
-            .filter { liveTvGuideHasPrograms(uiState.epgPrograms[it.id], guideWindowStart) }
-            .sortedByDescending { it.id in uiState.favoriteChannelIds }
+    val guideChannels = remember(visibleChannels, uiState.favoriteChannelIds, activeCustomGroup, filterMode) {
+        if (activeCustomGroup != null || filterMode == LiveTvChannelFilterMode.Recents) visibleChannels
+        else visibleChannels.sortedByDescending { it.id in uiState.favoriteChannelIds }
     }
-    LaunchedEffect(section, guideWindowStart, guideChannels.isNotEmpty()) {
-        if (section != LiveTvSection.Guide || guideChannels.isEmpty()) return@LaunchedEffect
+    val guideListingBounds = remember(guideChannels, uiState.epgPrograms) {
+        var first = Long.MAX_VALUE
+        var last = Long.MIN_VALUE
+        guideChannels.forEach { channel ->
+            uiState.epgPrograms[channel.id].orEmpty().forEach { listing ->
+                first = minOf(first, listing.startMillis)
+                last = maxOf(last, listing.endMillis)
+            }
+        }
+        first to last
+    }
+    val earliestArchiveTime = remember(guideChannels, epgNowMillis) {
+        guideChannels.minOfOrNull { liveTvGuideEarliestArchive(it, epgNowMillis) ?: Long.MAX_VALUE } ?: Long.MAX_VALUE
+    }
+    val earliestGuideTime = minOf(guideListingBounds.first, earliestArchiveTime)
+    LaunchedEffect(section, epgNowMillis) {
+        if (section == LiveTvSection.Guide && guideAnchor == null) guideAnchor = liveTvGuideWindowStart(epgNowMillis)
+    }
+    LaunchedEffect(section, guideAnchor, guideJump, guideChannels.isNotEmpty()) {
+        if (section != LiveTvSection.Guide || guideChannels.isEmpty() || guideAnchor == null) return@LaunchedEffect
         withTimeoutOrNull(3_000L) {
             snapshotFlow { guideScrollState.maxValue }.first { it in 1 until Int.MAX_VALUE }
         }
-        val minutesBeforeNow = ((epgNowMillis - guideWindowStart) / 60_000L - 15L).coerceAtLeast(0L)
+        val minutesBeforeNow = if (epgNowMillis in guideWindowStart until guideWindowStart + 2 * LIVE_TV_GUIDE_SLOT_MILLIS) {
+            ((epgNowMillis - guideWindowStart) / 60_000L - 15L).coerceAtLeast(0L)
+        } else 0L
         val target = with(guideDensity) { (LiveTvGuideDpPerMinute * minutesBeforeNow.toFloat()).roundToPx() }
         guideScrollState.scrollTo(target)
     }
@@ -668,6 +696,21 @@ fun LiveTvScreen(
                         )
                     }
                     if (section == LiveTvSection.Guide && guideChannels.isNotEmpty()) {
+                        val zone = TimeZone.currentSystemDefault()
+                        val start = Instant.fromEpochMilliseconds(guideWindowStart).toLocalDateTime(zone)
+                        val endMillis = guideWindowStart + LIVE_TV_GUIDE_WINDOW_MILLIS
+                        val end = Instant.fromEpochMilliseconds(endMillis).toLocalDateTime(zone)
+                        val endLabel = if (start.date == end.date) formatLiveTvEpgTime(endMillis)
+                            else "${end.date} ${formatLiveTvEpgTime(endMillis)}"
+                        LiveTvGuideNavigation(
+                            range = stringResource(Res.string.live_tv_guide_range, start.date.toString(), formatLiveTvEpgTime(guideWindowStart), endLabel),
+                            canGoEarlier = guideWindowStart > earliestGuideTime,
+                            canGoLater = endMillis < maxOf(epgNowMillis, guideListingBounds.second),
+                            onEarlier = { guideAnchor = guideWindowStart - LIVE_TV_GUIDE_WINDOW_MILLIS },
+                            onLater = { guideAnchor = endMillis },
+                            onNow = { guideAnchor = liveTvGuideWindowStart(epgNowMillis); guideJump++ },
+                        )
+                        if (uiState.isEpgLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         LiveTvGuideTimeRuler(
                             scrollState = guideScrollState,
                             windowStart = guideWindowStart,
@@ -715,6 +758,14 @@ fun LiveTvScreen(
             }
 
             if (uiState.hasPlaylist && section == LiveTvSection.Guide && uiState.channels.isNotEmpty()) {
+                uiState.epgErrorMessage?.let { error ->
+                    item(key = "guide:load-error") {
+                        Column {
+                            HomeEmptyStateCard(title = stringResource(Res.string.live_tv_guide_load_failed), message = error)
+                            TextButton(onClick = LiveTvRepository::reloadEpg) { Text(stringResource(Res.string.action_retry)) }
+                        }
+                    }
+                }
                 when {
                     guideChannels.isNotEmpty() -> liveTvGuideRows(
                         channels = guideChannels,
@@ -723,6 +774,13 @@ fun LiveTvScreen(
                         windowStart = guideWindowStart,
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
+                        onChannelDetails = { guideChannelId = it.id },
+                        onArchiveClick = { channel, programme ->
+                            val now = Clock.System.now().toEpochMilliseconds()
+                            buildLiveTvCatchupUrl(channel, programme, now)?.let { archiveUrl ->
+                                gatedChannel(channel) { approved -> onCatchupClick(approved, programme, archiveUrl) }
+                            }
+                        },
                         recordingIds = recordedKeys,
                         onProgramDetails = { channel, program -> programmeDetails = channel.id to program },
                         onProgramClick = { channel, program ->

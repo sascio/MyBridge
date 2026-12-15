@@ -1313,7 +1313,7 @@ private fun readStoredLineSet(blob: String?): Set<String> =
 private const val LIVE_TV_EPG_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
 private fun liveTvEpgSignature(state: LiveTvUiState, requests: List<LiveTvEpgRequest>): String =
-    liveTvChannelSourceSignature(state) + "#" + requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" }
+    liveTvChannelSourceSignature(state) + "#${LIVE_TV_EPG_PAST_WINDOW_MILLIS}#" + requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" }
 
 internal data class LiveTvCachedEpgGuide(
     val guide: LiveTvEpgGuide,

@@ -164,6 +164,34 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun guideNavigatesToFutureListingsAndOpensProgrammeDetails() {
+        FixtureServer(ByteArray(0)).use { server ->
+            val url = "http://127.0.0.1:${server.port}/guide-list.m3u"
+            try {
+                compose.runOnUiThread {
+                    LiveTvRepository.addPlaylistUrl("Guide navigation fixture", url)
+                    compose.activity.setContent { NuvioTheme { LiveTvScreen(onChannelClick = {}) } }
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRepository.uiState.value.epgPrograms.values.any { entries -> entries.any { it.title == "Future programme" } }
+                }
+                compose.onNodeWithText("Guide", ignoreCase = true).performClick()
+                compose.onNodeWithText("Later").performClick()
+                compose.onNodeWithText("Future programme", substring = true).assertIsDisplayed().performClick()
+                compose.onNodeWithText("Future episode details").assertIsDisplayed()
+                screenshot("guide-programme-details.png")
+                compose.onNodeWithText("Close").performClick()
+                compose.onNodeWithText("Earlier").performClick()
+                compose.onNodeWithText("Future programme", substring = true).assertDoesNotExist()
+            } finally {
+                compose.runOnUiThread {
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
     fun hlsRecordingSavesSegmentsAndPlaysTheLocalRecording() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
@@ -523,6 +551,18 @@ class LiveTvFixturePlaybackTest {
         val requestHeaders = ConcurrentHashMap<String, Map<String, String>>()
         val methods: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val rangeAttempts = java.util.concurrent.atomic.AtomicInteger()
+        private val guideAnchor = (System.currentTimeMillis() / 1_800_000L) * 1_800_000L - 1_800_000L
+
+        private fun guideXml(): ByteArray {
+            val format = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss '+0000'", java.util.Locale.ROOT)
+                .withZone(java.time.ZoneOffset.UTC)
+            fun at(ms: Long) = format.format(java.time.Instant.ofEpochMilli(ms))
+            val future = guideAnchor + 12 * 3_600_000L + 5 * 60_000L
+            return ("<tv><channel id='fixture.guide'><display-name>Fixture Guide</display-name></channel>" +
+                "<programme channel='fixture.guide' start='${at(guideAnchor)}' stop='${at(guideAnchor + 2 * 3_600_000L)}'><title>Current programme</title></programme>" +
+                "<programme channel='fixture.guide' start='${at(future)}' stop='${at(future + 3_600_000L)}'>" +
+                "<title>Future programme</title><desc>Future episode details</desc></programme></tv>").encodeToByteArray()
+        }
         private val listener = thread(name = "live-tv-fixture-server") {
             while (running.get()) {
                 val connection = try { socket.accept() } catch (_: Exception) { break }
@@ -559,6 +599,9 @@ class LiveTvFixturePlaybackTest {
                 "/list.m3u" -> ("#EXTM3U\n" +
                     "#EXTINF:-1 group-title=\"News\",Fixture News\n/news.mp4\n" +
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()
+                "/guide-list.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
+                    "#EXTINF:-1 tvg-id=\"fixture.guide\",Fixture Guide\n/news.mp4\n").encodeToByteArray()
+                "/fixture-guide.xml" -> guideXml()
                 "/news.mp4", "/sport.mp4" -> video
                 "/recording", "/recording.m3u8", "/mislabelled" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +

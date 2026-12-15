@@ -1,6 +1,6 @@
 package com.nuvio.app.features.livetv
 
-internal const val LIVE_TV_EPG_PAST_WINDOW_MILLIS = 3L * 60L * 60L * 1000L
+internal const val LIVE_TV_EPG_PAST_WINDOW_MILLIS = 24L * 60L * 60L * 1000L
 internal const val LIVE_TV_EPG_FUTURE_WINDOW_MILLIS = 48L * 60L * 60L * 1000L
 private const val LIVE_TV_EPG_DEFAULT_DURATION_MILLIS = 60L * 60L * 1000L
 
