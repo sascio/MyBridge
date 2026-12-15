@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -104,6 +108,53 @@ class LiveTvFixturePlaybackTest {
                     selected = null
                     LiveTvRepository.uiState.value.playlists
                         .firstOrNull { it.source == playlistUrl }
+                        ?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun customGroupCanShowAChannelFromAHiddenProviderGroup() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val video = assets.open("subtitles/video.mp4").use { it.readBytes() }
+        FixtureServer(video).use { server ->
+            val url = "http://127.0.0.1:${server.port}/list.m3u?groups=1"
+            var hiddenGroup = ""
+            try {
+                compose.runOnUiThread {
+                    LiveTvRepository.addPlaylistUrl("Group fixture", url)
+                    compose.activity.setContent { NuvioTheme { LiveTvScreen(onChannelClick = {}) } }
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRepository.uiState.value.channels.count { it.playlistName == "Group fixture" } == 2
+                }
+                compose.runOnUiThread {
+                    val playlist = LiveTvRepository.uiState.value.playlists.first { it.source == url }
+                    hiddenGroup = "${playlist.id}::Sport"
+                    LiveTvRepository.setGroupHidden(hiddenGroup, true)
+                }
+                compose.onNodeWithText("Fixture Sport").assertDoesNotExist()
+                compose.onNodeWithText("Custom groups").performScrollTo().performClick()
+                compose.onNodeWithText("New group").performClick()
+                compose.onNode(hasSetTextAction() and hasText("Group name")).performTextInput("My sports")
+                compose.onNodeWithText("Fixture Sport").performClick()
+                compose.onNodeWithText("Save").performClick()
+                compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
+                compose.onNodeWithText("Fixture News").assertDoesNotExist()
+                compose.runOnIdle {
+                    val state = LiveTvRepository.uiState.value
+                    org.junit.Assert.assertEquals(listOf(state.channels.first { it.name == "Fixture Sport" }.id),
+                        state.customGroups.first { it.name == "My sports" }.channelIds)
+                }
+                compose.runOnUiThread { LiveTvRepository.onProfileChanged() }
+                compose.runOnIdle { org.junit.Assert.assertTrue(LiveTvRepository.uiState.value.customGroups.any { it.name == "My sports" }) }
+            } finally {
+                compose.runOnUiThread {
+                    LiveTvRepository.uiState.value.customGroups.filter { it.name == "My sports" }
+                        .forEach { LiveTvRepository.removeCustomGroup(it.id) }
+                    if (hiddenGroup.isNotBlank()) LiveTvRepository.setGroupHidden(hiddenGroup, false)
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }
                         ?.let { LiveTvRepository.removePlaylist(it.id) }
                 }
             }

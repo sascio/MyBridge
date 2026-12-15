@@ -7,6 +7,8 @@ import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
 import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
+import com.nuvio.app.features.livetv.filter.liveTvCustomGroupChannels
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.livetv.filter.sortLiveTvChannels
 
 import com.nuvio.app.core.ui.nuvioScreenSideBleed
@@ -101,6 +103,7 @@ import nuvio.composeapp.generated.resources.live_tv_category_channel_count
 import nuvio.composeapp.generated.resources.live_tv_empty_message
 import nuvio.composeapp.generated.resources.live_tv_empty_title
 import nuvio.composeapp.generated.resources.live_tv_filter_choose_category
+import nuvio.composeapp.generated.resources.live_tv_custom_groups
 import nuvio.composeapp.generated.resources.live_tv_filter_favorites
 import nuvio.composeapp.generated.resources.live_tv_group_all_channels
 import nuvio.composeapp.generated.resources.live_tv_group_uncategorized
@@ -191,6 +194,13 @@ fun LiveTvScreen(
     var section by rememberSaveable { mutableStateOf(LiveTvSection.Channels) }
     var filterMode by rememberSaveable { mutableStateOf(LiveTvChannelFilterMode.All) }
     var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    var customGroupId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var customGroupsOpen by remember(profileState.activeProfile?.profileIndex) { mutableStateOf(false) }
+    val activeCustomGroup = uiState.customGroups.firstOrNull { it.id == customGroupId }
+    val visibility = remember(uiState.hiddenGroupIds, uiState.hiddenChannelIds, uiState.hiddenPlaylistIds,
+        uiState.hiddenGroupTags, uiState.keptChannelIds, uiState.favoriteChannelIds, uiState.customGroups,
+        uiState.channelSort, uiState.displayOverrides, uiState.nameCleaning) { uiState.visibilityRules() }
     var guideChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val guideScrollState = rememberScrollState()
@@ -211,8 +221,8 @@ fun LiveTvScreen(
     // Derive categories from the same visibility and display-name rules as the
     // channel list. Otherwise hidden groups remain selectable and renamed groups
     // cannot be opened from the category chips.
-    val categoryChannels = remember(uiState.channels, uiState.visibilityRules()) {
-        val shown = liveTvChannelVisibility(uiState.channels, uiState.visibilityRules()).visible
+    val categoryChannels = remember(uiState.channels, visibility) {
+        val shown = liveTvChannelVisibility(uiState.channels, visibility).visible
         applyChannelDisplayOverrides(shown, uiState.displayOverrides, uiState.nameCleaning)
     }
     val categoryOptions = remember(categoryChannels, allChannelsLabel, favoritesLabel, uncategorizedLabel) {
@@ -224,32 +234,18 @@ fun LiveTvScreen(
         )
     }
 
-    val visibleChannels = remember(
-        uiState.channels,
-        uiState.favoriteChannelIds,
-        uiState.recentChannelIds,
-        filterMode,
-        selectedCategoryName,
-        searchQuery,
-        uncategorizedLabel,
-        uiState.hiddenGroupIds,
-        uiState.hiddenChannelIds,
-        uiState.hiddenPlaylistIds,
-        uiState.hiddenGroupTags,
-        uiState.keptChannelIds,
-        uiState.displayOverrides,
-        uiState.nameCleaning,
-        uiState.channelSort,
-    ) {
+    val visibleChannels = remember(uiState.channels, uiState.favoriteChannelIds, uiState.recentChannelIds,
+        filterMode, selectedCategoryName, searchQuery, uncategorizedLabel, visibility, activeCustomGroup) {
+        val groupChannels = activeCustomGroup?.let { group -> liveTvCustomGroupChannels(group, uiState.channels, visibility) }
         filterLiveTvChannels(
-            channels = uiState.channels,
+            channels = groupChannels ?: uiState.channels,
             favoriteChannelIds = uiState.favoriteChannelIds,
             recentChannelIds = uiState.recentChannelIds,
-            filterMode = filterMode,
+            filterMode = if (groupChannels != null) LiveTvChannelFilterMode.All else filterMode,
             selectedCategoryName = selectedCategoryName,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
-            rules = uiState.visibilityRules(),
+            rules = if (groupChannels != null) visibility.copy(hiddenGroups = emptySet()) else visibility,
         )
     }
 
@@ -290,7 +286,7 @@ fun LiveTvScreen(
         uiState.recentChannelIds,
         searchQuery,
         uncategorizedLabel,
-        uiState.visibilityRules(),
+        visibility,
     ) {
         val searched = filterLiveTvChannels(
             channels = uiState.channels,
@@ -300,7 +296,7 @@ fun LiveTvScreen(
             selectedCategoryName = null,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
-            rules = uiState.visibilityRules(),
+            rules = visibility,
         )
         val recentIds = uiState.recentChannelIds.toSet()
         LiveTvChannelChipCounts(
@@ -313,9 +309,9 @@ fun LiveTvScreen(
         )
     }
 
-    val matchingCategories = remember(categoryChips, searchQuery, channelChipCounts) {
+    val matchingCategories = remember(categoryChips, searchQuery, channelChipCounts, activeCustomGroup) {
         val normalizedQuery = searchQuery.trim().lowercase()
-        if (normalizedQuery.isBlank()) {
+        if (normalizedQuery.isBlank() || activeCustomGroup != null) {
             emptyList()
         } else {
             categoryChips
@@ -367,7 +363,11 @@ fun LiveTvScreen(
                 pendingLockedAction = null
                 pendingLockedProfile = null
                 val state = LiveTvRepository.uiState.value
-                val current = liveTvChannelVisibility(state.channels, state.visibilityRules()).visible.firstOrNull { it.id == locked.id }
+                val rules = state.visibilityRules()
+                val group = state.customGroups.firstOrNull { it.id == customGroupId }
+                val allowed = if (group == null) liveTvChannelVisibility(state.channels, rules).visible
+                    else liveTvCustomGroupChannels(group, state.channels, rules)
+                val current = allowed.firstOrNull { it.id == locked.id }
                 val settings = LiveTvParentalAndRemindersRepository.parentalSettings.value
                 val unlocked = LiveTvParentalGate.unlockedGroups.value
                 if (owner == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId && current != null &&
@@ -465,7 +465,7 @@ fun LiveTvScreen(
         }
     }
 
-    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, section, vodKind, vodCategoryId, sportsFilter) {
+    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, customGroupId, section, vodKind, vodCategoryId, sportsFilter) {
         listState.scrollToItem(0)
     }
 
@@ -631,20 +631,32 @@ fun LiveTvScreen(
                             showFavorites = hasFavorites,
                             categories = categoryChips,
                             counts = channelChipCounts,
+                            customGroups = uiState.customGroups,
+                            selectedCustomGroup = activeCustomGroup?.id,
+                            onManageCustomGroups = { customGroupsOpen = true },
+                            onCustomGroupSelected = { group ->
+                                customGroupId = group
+                                filterMode = LiveTvChannelFilterMode.All
+                                selectedCategoryName = null
+                            },
                             onAllSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.All
                                 selectedCategoryName = null
                             },
                             onRecentsSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Recents
                                 selectedCategoryName = null
                             },
                             onClearRecents = LiveTvRepository::clearRecentChannels,
                             onFavoritesSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Favorites
                                 selectedCategoryName = null
                             },
                             onGroupSelected = { category ->
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Category
                                 selectedCategoryName = category
                             },
@@ -918,6 +930,36 @@ fun LiveTvScreen(
             }
         }
 
+        if (customGroupsOpen) {
+            val owner = ProfileRepository.activeProfileId
+            val eligible = remember(uiState.channels, visibility, parentalSettings, unlockedGroups) {
+                // A copy may bring back a hidden group/tag, but never a hidden playlist or channel.
+                val source = liveTvChannelVisibility(uiState.channels, visibility.copy(groupTagFilters = emptySet())).notHidden
+                    .filterNot { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+                applyChannelDisplayOverrides(source, visibility.overrides, visibility.cleaning)
+            }
+            LiveTvCustomGroupsDialog(uiState.customGroups, eligible,
+                onSave = { id, name, members ->
+                    if (ProfileRepository.activeProfileId == owner) {
+                        LiveTvRepository.saveCustomGroup(id, name, members)?.let {
+                            customGroupId = it
+                            filterMode = LiveTvChannelFilterMode.All
+                            selectedCategoryName = null
+                            searchQuery = ""
+                            customGroupsOpen = false
+                        }
+                    }
+                },
+                onRemove = { id ->
+                    if (ProfileRepository.activeProfileId == owner) {
+                        LiveTvRepository.removeCustomGroup(id)
+                        if (customGroupId == id) customGroupId = null
+                    }
+                },
+                onDismiss = { customGroupsOpen = false },
+            )
+        }
+
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
@@ -1168,6 +1210,10 @@ private fun LiveTvChannelControls(
     showFavorites: Boolean,
     categories: List<String>,
     counts: LiveTvChannelChipCounts,
+    customGroups: List<LiveTvCustomGroup>,
+    selectedCustomGroup: String?,
+    onCustomGroupSelected: (String) -> Unit,
+    onManageCustomGroups: () -> Unit,
     onAllSelected: () -> Unit,
     onRecentsSelected: () -> Unit,
     onClearRecents: () -> Unit,
@@ -1200,7 +1246,7 @@ private fun LiveTvChannelControls(
             ) {
                 LiveTvPanelFilterChip(
                     label = allLabel,
-                    selected = filterMode == LiveTvChannelFilterMode.All,
+                    selected = filterMode == LiveTvChannelFilterMode.All && selectedCustomGroup == null,
                     onClick = onAllSelected,
                     count = counts.all,
                 )
@@ -1227,6 +1273,12 @@ private fun LiveTvChannelControls(
                         count = counts.favorites,
                     )
                 }
+                customGroups.forEach { group ->
+                    LiveTvPanelFilterChip(label = group.name, selected = selectedCustomGroup == group.id,
+                        onClick = { onCustomGroupSelected(group.id) })
+                }
+                LiveTvPanelFilterChip(label = stringResource(Res.string.live_tv_custom_groups), selected = false,
+                    onClick = onManageCustomGroups)
                 categories.forEach { category ->
                     LiveTvPanelFilterChip(
                         label = category,
@@ -1847,7 +1899,7 @@ internal fun LiveTvUiState.visibilityRules(): LiveTvVisibilityRules = LiveTvVisi
     hiddenChannels = hiddenChannelIds,
     hiddenGroups = hiddenGroupIds,
     groupTagFilters = hiddenGroupTags,
-    keptChannelIds = keptChannelIds + favoriteChannelIds,
+    keptChannelIds = keptChannelIds + favoriteChannelIds + customGroups.flatMap { it.channelIds },
     channelSort = channelSort,
     overrides = displayOverrides,
     cleaning = nameCleaning,

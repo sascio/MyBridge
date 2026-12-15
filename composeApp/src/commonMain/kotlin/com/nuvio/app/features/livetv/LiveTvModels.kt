@@ -4,6 +4,9 @@ import com.nuvio.app.features.livetv.filter.ChannelDisplayOverrides
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 
+@kotlinx.serialization.Serializable
+data class LiveTvCustomGroup(val id: String, val name: String, val channelIds: List<String> = emptyList())
+
 data class LiveTvChannel(
     val id: String,
     val name: String,
@@ -163,6 +166,7 @@ data class LiveTvUiState(
     val hiddenGroupTags: Set<String> = emptySet(),
     /** Channels kept despite matching a hidden tag. */
     val keptChannelIds: Set<String> = emptySet(),
+    val customGroups: List<LiveTvCustomGroup> = emptyList(),
     /** The viewer's own names, numbers, group names and logos. */
     val displayOverrides: ChannelDisplayOverrides = ChannelDisplayOverrides(),
     /** Provider decoration to strip from names the viewer did not choose. */

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.filter
 
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvCustomGroup
 
 /** How the all-channels list is ordered. */
 enum class LiveTvChannelSort {
@@ -119,3 +120,16 @@ internal fun allowedLiveTvChannels(
     rules: LiveTvVisibilityRules,
 ): List<LiveTvChannel> =
     sortLiveTvChannels(liveTvChannelVisibility(channels, rules).visible, rules.channelSort)
+
+/** Copies keep provider identity and source, even when the original group is hidden. */
+internal fun liveTvCustomGroupChannels(
+    group: LiveTvCustomGroup,
+    channels: List<LiveTvChannel>,
+    rules: LiveTvVisibilityRules,
+): List<LiveTvChannel> {
+    val members = group.channelIds.toSet()
+    val available = liveTvChannelVisibility(
+        channels, rules.copy(hiddenGroups = emptySet(), keptChannelIds = rules.keptChannelIds + members),
+    ).visible.associateBy { it.id }
+    return sortLiveTvChannels(group.channelIds.distinct().mapNotNull(available::get), rules.channelSort)
+}

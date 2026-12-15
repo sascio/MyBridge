@@ -41,12 +41,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 object LiveTvRepository {
     private val log = Logger.withTag("LiveTvRepository")
@@ -121,6 +124,9 @@ object LiveTvRepository {
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
             // A group or channel the viewer hid stays hidden across launches.
             hiddenGroupIds = readStoredLineSet(LiveTvStorage.loadHiddenGroupIdsBlob()),
+            customGroups = runCatching {
+                Json.decodeFromString<List<LiveTvCustomGroup>>(LiveTvStorage.loadCustomGroupsBlob().orEmpty())
+            }.getOrDefault(emptyList()),
             hiddenPlaylistIds = readStoredLineSet(LiveTvStorage.loadHiddenPlaylistIdsBlob()),
             hiddenChannelIds = readStoredLineSet(LiveTvStorage.loadHiddenChannelIdsBlob()),
             // The viewer's own names and numbers, read back with the playlists so the
@@ -638,6 +644,12 @@ object LiveTvRepository {
                     recovered = recovered,
                     available = fetchedChannels,
                 )
+                val groups = _uiState.value.customGroups
+                val replacements = recovered.associate { it.lostId to it.channel.id }
+                val updatedGroups = groups.map { group ->
+                    group.copy(channelIds = group.channelIds.map { replacements[it] ?: it }.distinct())
+                }
+                if (updatedGroups != groups) replaceCustomGroups(updatedGroups)
                 persistFavoriteChannelIds(restored.favoriteChannelIds)
                 LiveTvStorage.saveRecentChannelIdsBlob(
                     restored.recentChannelIds.joinToString("\n"),
@@ -993,6 +1005,28 @@ object LiveTvRepository {
      * by channel id, so the same channel stays hidden after the playlist is reloaded,
      * and removing it from the grid is not the same as deleting it from the playlist.
      */
+    @OptIn(ExperimentalUuidApi::class)
+    fun saveCustomGroup(id: String?, name: String, channelIds: List<String>): String? {
+        ensureLoaded()
+        val label = name.trim().take(80)
+        if (label.isEmpty()) return null
+        val groups = _uiState.value.customGroups
+        if (id != null && groups.none { it.id == id }) return null
+        val group = LiveTvCustomGroup(id ?: "custom-${Uuid.random()}", label, channelIds.distinct())
+        replaceCustomGroups(if (id == null) groups + group else groups.map { if (it.id == id) group else it })
+        return group.id
+    }
+
+    fun removeCustomGroup(id: String) {
+        ensureLoaded()
+        replaceCustomGroups(_uiState.value.customGroups.filterNot { it.id == id })
+    }
+
+    private fun replaceCustomGroups(groups: List<LiveTvCustomGroup>) {
+        LiveTvStorage.saveCustomGroupsBlob(Json.encodeToString(groups))
+        _uiState.value = _uiState.value.copy(customGroups = groups)
+    }
+
     fun setChannelHidden(channelId: String, hidden: Boolean) {
         ensureLoaded()
         if (channelId.isBlank()) return

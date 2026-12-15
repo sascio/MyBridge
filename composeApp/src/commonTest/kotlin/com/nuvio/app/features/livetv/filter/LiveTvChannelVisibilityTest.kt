@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.filter
 
 import com.nuvio.app.features.livetv.LiveTvChannel
+import com.nuvio.app.features.livetv.LiveTvCustomGroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -31,6 +32,19 @@ class LiveTvChannelVisibilityTest {
     )
 
     private fun ids(result: LiveTvChannelVisibility) = result.visible.map { it.id }
+
+    @Test
+    fun customGroupRetainsItsOrderWithoutRestoringHiddenSourcesOrLockedChannels() {
+        val custom = LiveTvCustomGroup("custom", "Mine", listOf("4", "2", "3", "1", "absent", "4"))
+        val rules = LiveTvVisibilityRules(
+            hiddenGroups = setOf("US | Sports"), groupTagFilters = setOf("AR"),
+            hiddenPlaylists = setOf("p2"), hiddenChannels = setOf("1"),
+        )
+        assertEquals(emptyList<String>(), ids(liveTvChannelVisibility(channels, rules)))
+        assertEquals(listOf("4", "2"), liveTvCustomGroupChannels(custom, channels, rules).map { it.id })
+        assertEquals(listOf("4"), liveTvCustomGroupChannels(custom, channels,
+            rules.copy(lockedGroups = setOf("p1::US | Sports"))).map { it.id })
+    }
 
     @Test
     fun withNoRulesEverythingIsVisible() {

@@ -1,0 +1,138 @@
+package com.nuvio.app.features.livetv
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun LiveTvCustomGroupsDialog(
+    groups: List<LiveTvCustomGroup>,
+    channels: List<LiveTvChannel>,
+    onSave: (String?, String, List<String>) -> Unit,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var editing by remember { mutableStateOf<LiveTvCustomGroup?>(null) }
+    var deleting by remember { mutableStateOf<LiveTvCustomGroup?>(null) }
+    val edit = editing
+    val delete = deleting
+    when {
+        edit != null -> LiveTvCustomGroupEditor(
+            initial = edit, channels = channels, onDismiss = { editing = null },
+            onSave = { label, ids ->
+                onSave(edit.id.ifBlank { null }, label, ids)
+                editing = null
+            },
+        )
+        delete != null -> AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(Res.string.live_tv_custom_group_remove, delete.name)) },
+            text = { Text(stringResource(Res.string.live_tv_custom_group_remove_message)) },
+            confirmButton = { TextButton(onClick = { onRemove(delete.id); deleting = null }) { Text(stringResource(Res.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(Res.string.live_tv_custom_groups)) },
+            text = {
+                if (groups.isEmpty()) Text(stringResource(Res.string.live_tv_custom_group_empty))
+                else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                    items(groups, key = { it.id }) { group ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(group.name, Modifier.weight(1f))
+                            IconButton(onClick = { editing = group }) {
+                                Icon(Icons.Rounded.Edit, stringResource(Res.string.live_tv_custom_group_edit))
+                            }
+                            IconButton(onClick = { deleting = group }) {
+                                Icon(Icons.Rounded.Delete, stringResource(Res.string.action_delete))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editing = LiveTvCustomGroup("", "") }) {
+                    Text(stringResource(Res.string.live_tv_custom_group_new))
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_close)) } },
+        )
+    }
+}
+
+@Composable
+private fun LiveTvCustomGroupEditor(
+    initial: LiveTvCustomGroup,
+    channels: List<LiveTvChannel>,
+    onSave: (String, List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var selected by remember(initial.id) { mutableStateOf(initial.channelIds.toSet()) }
+    var search by remember(initial.id) { mutableStateOf("") }
+    val filtered = remember(channels, search) {
+        val query = search.trim()
+        channels.filter { it.name.contains(query, true) || it.group.orEmpty().contains(query, true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (initial.id.isBlank()) Res.string.live_tv_custom_group_new else Res.string.live_tv_custom_group_edit)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(Res.string.live_tv_custom_group_name)) }, singleLine = true)
+                Text(stringResource(Res.string.live_tv_custom_group_select_channels), style = MaterialTheme.typography.labelMedium)
+                OutlinedTextField(search, { search = it }, label = { Text(stringResource(Res.string.live_tv_search_placeholder)) }, singleLine = true)
+                if (filtered.isEmpty()) Text(stringResource(Res.string.live_tv_no_matching_channels_title))
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp)) {
+                    items(filtered, key = { it.id }) { channel ->
+                        val checked = channel.id in selected
+                        Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = {
+                            selected = if (it) selected + channel.id else selected - channel.id
+                        }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Column {
+                                Text(channel.name)
+                                channel.group?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, selected.toList()) }, enabled = name.isNotBlank()) {
+                Text(stringResource(Res.string.action_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    )
+}
