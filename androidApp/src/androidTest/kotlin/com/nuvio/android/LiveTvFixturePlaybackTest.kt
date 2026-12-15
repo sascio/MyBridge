@@ -239,7 +239,8 @@ class LiveTvFixturePlaybackTest {
             val rangeStart = headers["range"]?.substringAfter("bytes=", "")?.substringBefore('-')?.toIntOrNull()
                 ?.takeIf { it in body.indices }
             val start = rangeStart ?: 0
-            val status = if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
+            val status = if (path == "/recording" && request.startsWith("HEAD ")) "405 Method Not Allowed"
+                else if (body.isEmpty()) "404 Not Found" else if (rangeStart != null) "206 Partial Content" else "200 OK"
             val output = client.getOutputStream()
             val range = if (rangeStart != null) "Content-Range: bytes $start-${body.lastIndex}/${body.size}\r\n" else ""
             val contentType = if (path.endsWith(".m3u") || path.endsWith(".m3u8") || path == "/recording") "audio/x-mpegurl" else "video/mp4"

@@ -5,6 +5,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.head
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
@@ -232,13 +235,42 @@ internal suspend fun probeLiveTvHls(url: String, headers: Map<String, String>): 
     val sourceHeaders = headers
     return try {
         withTimeout(8_000) {
-            val response = client.head(url) {
+            fun isPlaylist(type: String, finalUrl: String): Boolean =
+                type.substringBefore(';').trim().lowercase() in setOf(
+                    "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
+                ) || finalUrl.substringBefore('?').endsWith(".m3u8", true)
+            val head = client.head(url) {
                 sourceHeaders.forEach { (key, value) -> header(key, value) }
             }
-            if (response.status.value !in 200..299) false else {
-                val type = response.headers[HttpHeaders.ContentType].orEmpty().substringBefore(';').trim().lowercase()
-                type in setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl") ||
-                    response.call.request.url.toString().substringBefore('?').endsWith(".m3u8", true)
+            val type = head.headers[HttpHeaders.ContentType].orEmpty()
+            if (head.status.value in 200..299 && isPlaylist(type, head.call.request.url.toString())) {
+                true
+            } else if (head.status.value in 200..299 && type.isNotBlank() &&
+                !type.substringBefore(';').trim().equals("application/octet-stream", true)) {
+                false
+            } else {
+                // A number of IPTV servers reject HEAD or label playlists as octet-stream.
+                // Inspect only the beginning and close the response even if it is a live TS stream.
+                client.prepareGet(url) {
+                    sourceHeaders.forEach { (key, value) ->
+                        if (!key.equals("Range", true) && !key.equals("Accept-Encoding", true)) header(key, value)
+                    }
+                    header(HttpHeaders.Range, "bytes=0-511")
+                    header(HttpHeaders.AcceptEncoding, "identity")
+                }.execute { response ->
+                    if (response.status.value !in 200..299) false else {
+                        val bytes = ByteArray(16)
+                        val channel = response.bodyAsChannel()
+                        var count = 0
+                        while (count < bytes.size) {
+                            val n = channel.readAvailable(bytes, count, bytes.size - count)
+                            if (n < 0) break
+                            if (n > 0) count += n
+                            if (count >= 10) break
+                        }
+                        bytes.decodeToString(0, count).trimStart('\uFEFF', ' ', '\r', '\n', '\t').startsWith("#EXTM3U")
+                    }
+                }
             }
         }
     } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
