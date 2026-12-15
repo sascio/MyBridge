@@ -81,8 +81,8 @@ internal fun rememberPlayerLiveSportsEvent(
 }
 
 @Composable
-private fun rememberDelayedPlayerScores(profileId: Int, rawEvents: List<SportsEvent>, seconds: Int): List<SportsEvent> {
-    val scoreDelay = remember(profileId) { LiveTvSportsScoreDelay() }
+private fun rememberDelayedPlayerScores(profileId: Int, rawEvents: List<SportsEvent>, seconds: Int): List<SportsEvent> = key(profileId) {
+    val scoreDelay = remember { LiveTvSportsScoreDelay() }
     val displayed by produceState(emptyList<SportsEvent>(), rawEvents, seconds, scoreDelay) {
         do {
             val now = Clock.System.now().toEpochMilliseconds()
@@ -91,7 +91,7 @@ private fun rememberDelayedPlayerScores(profileId: Int, rawEvents: List<SportsEv
             delay((due - now).coerceAtLeast(1L))
         } while (true)
     }
-    return displayed
+    displayed
 }
 
 @Composable

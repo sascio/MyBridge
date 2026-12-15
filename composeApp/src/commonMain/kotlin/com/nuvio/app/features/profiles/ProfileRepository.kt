@@ -207,6 +207,7 @@ object ProfileRepository {
         AddonRepository.onProfileChanged(profileIndex)
         if (profileChanged) {
             com.nuvio.app.features.livetv.LiveTvRepository.onProfileChanged()
+            com.nuvio.app.features.livetv.LiveTvSportsRepository.ensureLoaded()
         }
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.onProfileChanged(profileIndex)
