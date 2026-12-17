@@ -482,7 +482,7 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   full application build and on-device verification; the lightweight Kotlin
   harness does not compile Compose.
 
-## External rating provider order (ported from upstream 1.1.0-beta.9)
+## External rating provider order
 
 - Let the user reorder the external rating providers (IMDb, TMDB, Rotten Tomatoes,
   Metacritic, Trakt, Letterboxd, Audience Score, MAL) in Settings → MDBList
