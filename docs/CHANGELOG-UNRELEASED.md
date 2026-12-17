@@ -491,3 +491,23 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   render their ratings in the chosen order, with the previous fixed order as the
   default.
 - Add `MdbListRatingOrderTest` covering the pure order helpers.
+
+## Player, subtitles and continue-watching fixes (not released)
+
+- Derive imported subtitle font ids from the file's SHA-256 so a synced font choice
+  resolves on every device; migrate legacy random ids to the content id and resolve a
+  saved id to the font's current id.
+- Load external ASS subtitles into libass as an external track instead of reloading the
+  video, keeping the playback buffer; Automatic Subtitle Sync retimes the external track
+  when one is present.
+- Match the skip button to the TV client: swipe to dismiss, stable alpha (no blink) and
+  fixed motion duration so the auto-hide progress keeps moving with system animations
+  off.
+- A completion only makes an in-progress resume stale when the completed episode is at
+  or after the resume's position and was recorded more recently, so a rewatch of an
+  earlier episode no longer hides the resume.
+- Show a single loading circle in the play button while buffering; restore the
+  transparent status bar after the Android splash exits; use the theme's label font
+  family in the jelly navigation tab labels.
+- Declare the certificate-rejection playlist test with a block body so JUnit4 runs it
+  instead of reporting an initialization error.
