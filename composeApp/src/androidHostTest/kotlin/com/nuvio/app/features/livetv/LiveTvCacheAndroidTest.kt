@@ -36,8 +36,14 @@ class LiveTvCacheAndroidTest {
             channelNumber = 101,
             catchup = LiveTvCatchup(type = "append", source = "?utc={utc}", days = 7, correctionHours = 1.0),
         )
-        LiveTvCacheStore.saveChannels("test-signature", 123L, listOf("https://example.test/guide.xml"), listOf(channel))
-        val cached = requireNotNull(LiveTvCacheStore.loadChannels())
+        LiveTvCacheStore.saveChannels(
+            profileId = 1,
+            signature = "test-signature",
+            savedAtMillis = 123L,
+            epgUrls = listOf("https://example.test/guide.xml"),
+            channels = listOf(channel),
+        )
+        val cached = requireNotNull(LiveTvCacheStore.loadChannels(profileId = 1))
         assertEquals("test-signature", cached.signature)
         assertEquals(123L, cached.savedAtMillis)
         assertEquals(listOf("https://example.test/guide.xml"), cached.epgUrls)
