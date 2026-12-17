@@ -233,6 +233,7 @@ internal fun HomeHeroSection(
     trailerStartUnmuted: Boolean = false,
     showImdbRating: Boolean = true,
     showMdbListRatings: Boolean = false,
+    ratingOrder: List<String> = emptyList(),
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
 ) {
@@ -678,6 +679,7 @@ internal fun HomeHeroSection(
                                                 layout = layout,
                                                 showImdbRating = showImdbRating,
                                                 showMdbListRatings = showMdbListRatings,
+                                                ratingOrder = ratingOrder,
                                                 onItemClick = onItemClick,
                                             )
                                         }
@@ -933,6 +935,7 @@ private fun HeroContentBlock(
     layout: HomeHeroLayout,
     showImdbRating: Boolean,
     showMdbListRatings: Boolean,
+    ratingOrder: List<String> = emptyList(),
     onItemClick: ((MetaPreview) -> Unit)?,
 ) {
     var logoLoadError by remember(item.type, item.id, item.logo) {
@@ -1021,6 +1024,7 @@ private fun HeroContentBlock(
             isTablet = layout.isTablet,
             showImdbRating = showImdbRating,
             showMdbListRatings = showMdbListRatings,
+            ratingOrder = ratingOrder,
         )
 
         if (synopsis != null) {

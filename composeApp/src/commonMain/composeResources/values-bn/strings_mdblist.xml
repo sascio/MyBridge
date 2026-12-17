@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="settings_mdb_rating_order_description">সক্রিয় ও উপলব্ধ প্রথম ৩টি রেটিং হোম হিরোতে দেখানো হয়। ক্রম পরিবর্তন করতে একজন প্রোভাইডার সরান।</string>
+    <string name="settings_mdb_rating_reorder">রেটিং প্রোভাইডার সরান</string>
     <string name="settings_mdb_ratings_credentials_required">ট্র্যাকিং-এ MDBList সংযুক্ত করুন বা রেটিং আনতে একটি API কী লিখুন।</string>
     <string name="settings_mdb_ratings_key_override_description">একটি API কী রেটিং এর জন্য আপনার সংযুক্ত অ্যাকাউন্ট ওভাররাইড করে। এটি সাফ করুন এবং আবার সংযুক্ত অ্যাকাউন্ট ব্যবহার করতে সেভ করুন।</string>
     <string name="settings_mdb_ratings_connected_account">সংযুক্ত অ্যাকাউন্ট ব্যবহৃত হচ্ছে</string>

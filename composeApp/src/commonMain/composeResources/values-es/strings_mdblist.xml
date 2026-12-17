@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_mdb_rating_order_description">Las 3 primeras valoraciones activas y disponibles se muestran en la portada. Mueve un proveedor para cambiar su orden.</string>
+    <string name="settings_mdb_rating_reorder">Mover proveedor de valoraciones</string>
     <string name="settings_mdb_ratings_credentials_required">Conecta MDBList en Seguimiento o introduce una clave API para obtener calificaciones.</string>
     <string name="settings_mdb_ratings_key_override_description">La clave API sustituye a tu cuenta conectada para obtener calificaciones. Bórrala y guarda para volver a usar la cuenta conectada.</string>
     <string name="settings_mdb_ratings_connected_account">Usando la cuenta conectada</string>

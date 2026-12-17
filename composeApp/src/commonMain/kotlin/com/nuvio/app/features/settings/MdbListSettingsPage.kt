@@ -5,7 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.mdblist.normalizeMdbListRatingOrder
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_credentials_required
@@ -42,6 +51,9 @@ import nuvio.composeapp.generated.resources.source_metacritic
 import nuvio.composeapp.generated.resources.source_rotten_tomatoes
 import nuvio.composeapp.generated.resources.source_tmdb
 import nuvio.composeapp.generated.resources.source_trakt
+import androidx.compose.ui.Alignment
+import nuvio.composeapp.generated.resources.settings_mdb_rating_order_description
+import nuvio.composeapp.generated.resources.settings_mdb_rating_reorder
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -105,6 +117,10 @@ internal fun LazyListScope.mdbListSettingsContent(
             title = stringResource(Res.string.settings_mdb_section_rating_providers),
             isTablet = isTablet,
         ) {
+            MdbListInfoRow(
+                isTablet = isTablet,
+                text = stringResource(Res.string.settings_mdb_rating_order_description),
+            )
             SettingsGroup(isTablet = isTablet) {
                 ProviderRows(
                     isTablet = isTablet,
@@ -122,30 +138,95 @@ private fun ProviderRows(
     settings: MdbListSettings,
     controlsEnabled: Boolean,
 ) {
-    val providers = listOf(
-        MdbListMetadataService.PROVIDER_IMDB to Res.string.source_imdb,
-        MdbListMetadataService.PROVIDER_TMDB to Res.string.source_tmdb,
-        MdbListMetadataService.PROVIDER_TOMATOES to Res.string.source_rotten_tomatoes,
-        MdbListMetadataService.PROVIDER_METACRITIC to Res.string.source_metacritic,
-        MdbListMetadataService.PROVIDER_TRAKT to Res.string.source_trakt,
-        MdbListMetadataService.PROVIDER_LETTERBOXD to Res.string.source_letterboxd,
-        MdbListMetadataService.PROVIDER_AUDIENCE to Res.string.source_audience_score,
-        MdbListMetadataService.PROVIDER_MAL to Res.string.source_mal,
-    )
+    val labelFor: (String) -> StringResource = { providerId ->
+        when (providerId) {
+            MdbListMetadataService.PROVIDER_IMDB -> Res.string.source_imdb
+            MdbListMetadataService.PROVIDER_TMDB -> Res.string.source_tmdb
+            MdbListMetadataService.PROVIDER_TOMATOES -> Res.string.source_rotten_tomatoes
+            MdbListMetadataService.PROVIDER_METACRITIC -> Res.string.source_metacritic
+            MdbListMetadataService.PROVIDER_TRAKT -> Res.string.source_trakt
+            MdbListMetadataService.PROVIDER_LETTERBOXD -> Res.string.source_letterboxd
+            MdbListMetadataService.PROVIDER_AUDIENCE -> Res.string.source_audience_score
+            MdbListMetadataService.PROVIDER_MAL -> Res.string.source_mal
+            else -> Res.string.source_imdb
+        }
+    }
+    val providers = normalizeMdbListRatingOrder(settings.ratingOrder)
 
-    providers.forEachIndexed { index, (providerId, providerLabelRes) ->
-        SettingsSwitchRow(
-            title = stringResource(providerLabelRes),
+    providers.forEachIndexed { index, providerId ->
+        MdbListRatingProviderRow(
+            title = stringResource(labelFor(providerId)),
             checked = settings.isProviderEnabled(providerId),
             enabled = controlsEnabled,
             isTablet = isTablet,
+            isFirst = index == 0,
+            isLast = index == providers.lastIndex,
             onCheckedChange = { checked ->
                 MdbListSettingsRepository.setProviderEnabled(providerId, checked)
             },
+            onMoveUp = { MdbListSettingsRepository.moveRatingProvider(providerId, providers[index - 1]) },
+            onMoveDown = { MdbListSettingsRepository.moveRatingProvider(providerId, providers[index + 1]) },
         )
         if (index < providers.lastIndex) {
             SettingsGroupDivider(isTablet = isTablet)
         }
+    }
+}
+
+@Composable
+private fun MdbListRatingProviderRow(
+    title: String,
+    checked: Boolean,
+    enabled: Boolean,
+    isTablet: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 10.dp else 8.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconButton(
+            onClick = onMoveUp,
+            enabled = enabled && !isFirst,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                Icons.Rounded.ArrowUpward,
+                contentDescription = stringResource(Res.string.settings_mdb_rating_reorder),
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = enabled && !isLast,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                Icons.Rounded.ArrowDownward,
+                contentDescription = stringResource(Res.string.settings_mdb_rating_reorder),
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f).padding(start = 6.dp),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
     }
 }
 

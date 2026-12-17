@@ -1,4 +1,6 @@
 <resources>
+    <string name="settings_mdb_rating_order_description">Οι πρώτες 3 ενεργές και διαθέσιμες αξιολογήσεις εμφανίζονται στην κορυφή της αρχικής οθόνης. Μετακινήστε έναν πάροχο για να αλλάξετε τη σειρά τους.</string>
+    <string name="settings_mdb_rating_reorder">Μετακίνηση παρόχου αξιολογήσεων</string>
     <string name="settings_mdb_ratings_credentials_required">Συνδέστε το MDBList στην Παρακολούθηση ή εισαγάγετε ένα κλειδί API για λήψη αξιολογήσεων.</string>
     <string name="settings_mdb_ratings_key_override_description">Ένα κλειδί API υπερισχύει του συνδεδεμένου λογαριασμού σας για τις αξιολογήσεις. Καθαρίστε το και αποθηκεύστε για να χρησιμοποιηθεί ξανά ο συνδεδεμένος λογαριασμός.</string>
     <string name="settings_mdb_ratings_connected_account">Χρήση συνδεδεμένου λογαριασμού</string>

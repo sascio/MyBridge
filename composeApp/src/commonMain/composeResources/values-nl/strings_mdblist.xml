@@ -1,4 +1,6 @@
 <resources>
+    <string name="settings_mdb_rating_order_description">De eerste 3 ingeschakelde en beschikbare beoordelingen staan op de starthero. Verplaats een provider om hun volgorde te wijzigen.</string>
+    <string name="settings_mdb_rating_reorder">Beoordelingsprovider verplaatsen</string>
     <string name="settings_mdb_ratings_credentials_required">Koppel MDBList onder Tracking of voer een API-sleutel in om beoordelingen op te halen.</string>
     <string name="settings_mdb_ratings_key_override_description">Voor beoordelingen krijgt de API-sleutel voorrang op je gekoppelde account. Wis de sleutel en sla op om je gekoppelde account weer te gebruiken.</string>
     <string name="settings_mdb_ratings_connected_account">Gekoppeld account in gebruik</string>
