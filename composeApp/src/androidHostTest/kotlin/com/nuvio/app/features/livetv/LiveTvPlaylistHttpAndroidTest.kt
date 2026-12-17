@@ -18,18 +18,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvPlaylistHttpAndroidTest {
-    // JUnit4 reports a non-void @Test as an initializationError instead of running it.
-    // assertFailsWith returns the caught exception, and runBlocking returns its block's value,
-    // so the declared Unit return type is what keeps this test a test.
+    // A block body keeps the method Unit: assertFailsWith returns the caught exception and
+    // runBlocking returns its block's value, so an expression body would make this a non-void
+    // @Test, which JUnit4 reports as an initializationError instead of running it.
     @Test
-    fun selfSignedPlaylistCertificatesAreRejected(): Unit = runBlocking {
-        val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
-        val certificates = HandshakeCertificates.Builder().heldCertificate(serverIdentity).build()
-        MockWebServer().use { server ->
-            server.useHttps(certificates.sslSocketFactory(), false)
-            server.enqueue(MockResponse().setBody("#EXTM3U\n"))
-            server.start()
-            assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.url("/list").toString()) }
+    fun selfSignedPlaylistCertificatesAreRejected() {
+        runBlocking {
+            val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+            val certificates = HandshakeCertificates.Builder().heldCertificate(serverIdentity).build()
+            MockWebServer().use { server ->
+                server.useHttps(certificates.sslSocketFactory(), false)
+                server.enqueue(MockResponse().setBody("#EXTM3U\n"))
+                server.start()
+                assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.url("/list").toString()) }
+            }
         }
     }
 
