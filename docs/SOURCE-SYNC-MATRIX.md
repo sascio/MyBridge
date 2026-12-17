@@ -103,3 +103,26 @@ order I would take them:
 
 Each needs its own verification pass; batching them blindly is how regressions
 enter a player.
+
+## 1.1.0-beta.9 pass (2026-12-17)
+
+Upstream `1.1.0-beta.9` is `0fd2c2881f4bcd0fbe666003ec098cbf54ed5a68`
+(Enhanced) / `d800aa160f2fce67f4b9bfabc5b86ff1900b9387` (Official `cmp-rewrite`,
+issue #528). The pin in `docs/UPSTREAM.md` is still `1.1.0-beta.4` because this
+pass ports individual commits, not the range.
+
+| Ported | Commits |
+|---|---|
+| External rating provider ordering (settings + per-profile storage + sync key) | `95050f5e7` (`#3007`) |
+| Skip button TV parity (swipe, stable alpha, fixed duration) | `075076af6`, `c82aaaaa6`, `b33a8ff16` |
+| Subtitle font stable content id, libass external ASS track | `e442dcdd3`, `b116919ff`, `92fb0793c` |
+| Position-aware continue-watching resume | `aaceeca8f` |
+| Buffering ring, post-splash status bar, jelly tab font | `1f3b54353`, `fbba9a3ad`, `f60d4fe29` |
+| `nuvio-engine` 0.1.7 → 0.1.9 (Android AAR + iOS pin) | engine release |
+
+Not ported (recorded, engine API is now ready): torrent-download stream mode
+(`e7256b12c`, needs `NuvioStreamMode`/peer stats from engine 0.1.8 — available
+now), seek-bar filmstrip/picture-maker tuning (`010a009f6`, `1be28a78c`,
+`458ec3fcd`, `5d187a47d`), library status sync/tabs (`0e9dbfda1`, `b5b23919f`,
+`496af0918`), Trakt snapshot sync (`1c9c45073`), Simkl rewatches (`fb6966aea`),
+a short clip completion latch (`5a7142c5a`, its helper is absent in this base).
