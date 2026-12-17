@@ -852,7 +852,6 @@ private fun MobileSettingsScreen(
                 SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
                 SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
                 SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
-                SettingsPage.Addons -> addonsSettingsContent(addonListRows)
                 SettingsPage.MediaServers -> mediaServersSettingsContent(
                     isTablet = false,
                     onServerClick = { onPageChange(SettingsPage.MediaServer) },

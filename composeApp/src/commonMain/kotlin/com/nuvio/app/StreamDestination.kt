@@ -67,6 +67,7 @@ import com.nuvio.app.features.streams.LocalStreamHighlight
 import com.nuvio.app.features.streams.LocalLastUsedStream
 import com.nuvio.app.features.streams.matches
 import com.nuvio.app.features.streams.SharedStream
+import com.nuvio.app.features.streams.isLocalDownload
 
 private data class PendingP2pStreamOpen(
     val stream: StreamItem,

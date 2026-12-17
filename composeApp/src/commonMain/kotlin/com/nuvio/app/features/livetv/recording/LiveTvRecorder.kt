@@ -676,6 +676,7 @@ object LiveTvRecorder {
                         finishLiveTvRecording(current.copy(fileId = partial ?: current.fileId), Clock.System.now().toEpochMilliseconds(), current.sizeBytes)
                     }
                 } },
+                onQueued = { },
             )
         } catch (error: Exception) {
             update(profileId, recording.id) { current ->

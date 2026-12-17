@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import com.nuvio.app.features.downloads.displayTitle
+import com.nuvio.app.features.profiles.ProfileRepository
 
 object StreamsRepository {
     private val log = Logger.withTag("StreamsRepo")

@@ -521,26 +521,6 @@ actual object PlayerSettingsStorage {
 
     actual fun loadShowSkipButtons(): Boolean? =
         preferences?.let { prefs ->
-            val key = ProfileScopedKey.of(avoidDisplayCutoutKey)
-            if (prefs.contains(key)) prefs.getBoolean(key, false) else null
-        }
-
-    actual fun saveAvoidDisplayCutout(enabled: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(avoidDisplayCutoutKey), enabled)?.apply()
-    }
-
-    actual fun loadLiftSubtitlesWithControls(): Boolean? =
-        preferences?.let { prefs ->
-            val key = ProfileScopedKey.of(liftSubtitlesWithControlsKey)
-            if (prefs.contains(key)) prefs.getBoolean(key, false) else null
-        }
-
-    actual fun saveLiftSubtitlesWithControls(enabled: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(liftSubtitlesWithControlsKey), enabled)?.apply()
-    }
-
-    actual fun loadShowSkipButtons(): Boolean? =
-        preferences?.let { prefs ->
             val key = ProfileScopedKey.of(showSkipButtonsKey)
             if (prefs.contains(key)) prefs.getBoolean(key, true) else null
         }

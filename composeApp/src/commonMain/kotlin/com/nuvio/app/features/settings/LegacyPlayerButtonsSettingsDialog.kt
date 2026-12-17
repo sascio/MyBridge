@@ -87,16 +87,7 @@ internal fun <B : Enum<B>> LegacyPlayerButtonsSettingsDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LegacyButtonGroup(
-                title = stringResource(Res.string.settings_playback_legacy_buttons_shown),
-                visible = true,
-                layout = layout,
-                label = label,
-                onLayoutChange = onLayoutChange,
-            )
-            LegacyButtonGroup(
-                title = stringResource(Res.string.settings_playback_legacy_buttons_hidden),
-                visible = false,
+            LegacyPlayerButtonsEditorContent(
                 layout = layout,
                 label = label,
                 onLayoutChange = onLayoutChange,
@@ -114,6 +105,28 @@ internal fun <B : Enum<B>> LegacyPlayerButtonsSettingsDialog(
             )
         }
     }
+}
+
+@Composable
+internal fun <B : Enum<B>> LegacyPlayerButtonsEditorContent(
+    layout: PlayerButtonLayout<B>,
+    label: (B) -> StringResource,
+    onLayoutChange: (PlayerButtonLayout<B>) -> Unit,
+) {
+    LegacyButtonGroup(
+        title = stringResource(Res.string.settings_playback_legacy_buttons_shown),
+        visible = true,
+        layout = layout,
+        label = label,
+        onLayoutChange = onLayoutChange,
+    )
+    LegacyButtonGroup(
+        title = stringResource(Res.string.settings_playback_legacy_buttons_hidden),
+        visible = false,
+        layout = layout,
+        label = label,
+        onLayoutChange = onLayoutChange,
+    )
 }
 
 @Composable

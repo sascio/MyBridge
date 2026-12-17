@@ -34,6 +34,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.features.player.PlayerSettingsUiState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun PlaybackUpNextSettings(

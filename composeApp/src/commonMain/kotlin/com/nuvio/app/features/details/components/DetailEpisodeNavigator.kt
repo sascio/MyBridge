@@ -82,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.features.downloads.DownloadItem
 
 internal enum class EpisodeSortOrder {
     FirstToLast,
@@ -552,6 +553,7 @@ internal fun LazyListScope.detailEpisodeListItems(
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
+    episodeDownloadFor: (MetaVideo) -> DownloadItem?,
 ): Int {
     val grouped = navigator.grouped(meta.videos) { meta.groupedEpisodesForDisplay() }
     if (grouped.isEmpty()) return 0
@@ -618,6 +620,7 @@ internal fun LazyListScope.detailEpisodeListItems(
                     progressByVideoId = progressByVideoId,
                     watchedKeys = watchedKeys,
                     episodeRatings = emptyMap(),
+                    episodeDownloadFor = episodeDownloadFor,
                     episodeRatingsVisibility = episodeRatingsVisibility,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
                     onEpisodeClick = onEpisodeClick,

@@ -164,7 +164,7 @@ fun ProfileEditScreen(
         isSaving = true
         createError = null
         scope.launch {
-            val result = try {
+            try {
                 val avatarColorHex = visibleAvatarItem?.bgColor ?: fallbackColorHex
                 if (isNew) {
                     val result = ProfileRepository.createProfile(
@@ -192,16 +192,10 @@ fun ProfileEditScreen(
                         profileBackgroundUrl = selectedBackgroundUrl,
                         usesPrimaryAddons = usesPrimaryAddons,
                     )
-                    ProfileCreationResult.Created
                 }
+                onSaved()
             } finally {
                 isSaving = false
-            }
-            when (result) {
-                ProfileCreationResult.Created -> onSaved()
-                ProfileCreationResult.Failed -> createError = Res.string.profile_create_failed
-                ProfileCreationResult.LimitReached -> createError = Res.string.profile_create_limit_reached
-                ProfileCreationResult.SignInRequired -> createError = Res.string.profile_create_sign_in_required
             }
         }
     }

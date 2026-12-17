@@ -105,6 +105,8 @@ import nuvio.composeapp.generated.resources.settings_backup_import_failed
 import nuvio.composeapp.generated.resources.settings_backup_import_partial
 import org.jetbrains.compose.resources.getString
 import kotlin.time.Clock
+import com.nuvio.app.features.downloads.DownloadConcurrencyLimit
+import com.nuvio.app.features.downloads.DownloadPreferredResolution
 
 internal object SettingsConfigTransfer {
     private const val PREFERRED_DOWNLOAD_RESOLUTION_KEY = "preferred_download_resolution"

@@ -51,6 +51,8 @@ import nuvio.composeapp.generated.resources.downloads_count
 import nuvio.composeapp.generated.resources.downloads_episodes_count
 import nuvio.composeapp.generated.resources.downloads_shows_count
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.features.downloads.DownloadConcurrencyLimit
+import com.nuvio.app.features.downloads.DownloadPreferredResolution
 
 internal fun LazyListScope.downloadsSettingsContent(
     isTablet: Boolean,

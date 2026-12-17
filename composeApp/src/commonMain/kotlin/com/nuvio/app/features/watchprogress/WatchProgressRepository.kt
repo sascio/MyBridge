@@ -3,7 +3,6 @@ package com.nuvio.app.features.watchprogress
 import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.watching.sync.isNuvioSyncEligible
 import co.touchlab.kermit.Logger
-import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered

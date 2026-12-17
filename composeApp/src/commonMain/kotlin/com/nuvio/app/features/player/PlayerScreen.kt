@@ -7,8 +7,6 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import com.nuvio.app.core.memory.PlaybackActivity
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.party.PartyMedia
 

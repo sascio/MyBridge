@@ -30,9 +30,6 @@ import org.jetbrains.compose.resources.getString
 import nuvio.composeapp.generated.resources.player_error_stream_ended_early
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
-import nuvio.composeapp.generated.resources.player_error_stream_ended_early
-import com.nuvio.app.core.logging.InAppLogger
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_engine_switching_automatic_message
 import nuvio.composeapp.generated.resources.player_engine_switching_manual_message

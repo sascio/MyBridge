@@ -25,8 +25,6 @@ import nuvio.composeapp.generated.resources.settings_integrations_mdblist_descri
 import nuvio.composeapp.generated.resources.settings_integrations_omdb_description
 import nuvio.composeapp.generated.resources.settings_integrations_section_title
 import nuvio.composeapp.generated.resources.settings_integrations_tmdb_description
-import nuvio.composeapp.generated.resources.compose_settings_page_usenet
-import nuvio.composeapp.generated.resources.settings_integrations_usenet_description
 import nuvio.composeapp.generated.resources.compose_settings_page_webdav
 import nuvio.composeapp.generated.resources.settings_integrations_webdav_description
 import com.nuvio.app.features.usenet.UsenetRepository

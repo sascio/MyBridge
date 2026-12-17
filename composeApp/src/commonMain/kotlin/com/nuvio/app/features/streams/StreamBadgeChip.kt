@@ -25,8 +25,6 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.NuvioAsyncImage
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.usenet.usenetBadgeText

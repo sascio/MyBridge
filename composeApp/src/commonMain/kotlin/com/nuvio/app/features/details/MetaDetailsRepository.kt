@@ -890,37 +890,40 @@ object MetaDetailsRepository {
     }
 
    
-    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
-        val meta = _uiState.value.meta ?: return emptyList()
-        val videosWithStreams = meta.videos.filter { it.streams.isNotEmpty() }
-        if (videosWithStreams.isEmpty()) return emptyList()
+    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> =
+        _uiState.value.meta?.findEmbeddedStreams(videoId).orEmpty()
+}
 
-        val directMatch = videosWithStreams.firstOrNull { it.id == videoId }
-        if (directMatch != null) return directMatch.streams
+/** Streams the addon embedded in this title's metadata for [videoId], if any. */
+internal fun MetaDetails.findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
+    val videosWithStreams = videos.filter { it.streams.isNotEmpty() }
+    if (videosWithStreams.isEmpty()) return emptyList()
 
-        val parts = videoId.split(":")
-        if (parts.size >= 3) {
-            val season = parts[parts.size - 2].toIntOrNull()
-            val episode = parts[parts.size - 1].toIntOrNull()
-            if (season != null && episode != null) {
-                val episodeMatch = videosWithStreams.firstOrNull { it.season == season && it.episode == episode }
-                if (episodeMatch != null) return episodeMatch.streams
-            }
+    val directMatch = videosWithStreams.firstOrNull { it.id == videoId }
+    if (directMatch != null) return directMatch.streams
+
+    val parts = videoId.split(":")
+    if (parts.size >= 3) {
+        val season = parts[parts.size - 2].toIntOrNull()
+        val episode = parts[parts.size - 1].toIntOrNull()
+        if (season != null && episode != null) {
+            val episodeMatch = videosWithStreams.firstOrNull { it.season == season && it.episode == episode }
+            if (episodeMatch != null) return episodeMatch.streams
         }
-
-        val prefixMatch = videosWithStreams.firstOrNull { it.id.startsWith("$videoId:") }
-        if (prefixMatch != null) return prefixMatch.streams
-
-        if (videoId == meta.id && videosWithStreams.size == 1) {
-            return videosWithStreams.first().streams
-        }
-
-        if (videoId == meta.id && videosWithStreams.isNotEmpty()) {
-            return videosWithStreams.flatMap { it.streams }
-        }
-
-        return emptyList()
     }
+
+    val prefixMatch = videosWithStreams.firstOrNull { it.id.startsWith("$videoId:") }
+    if (prefixMatch != null) return prefixMatch.streams
+
+    if (videoId == id && videosWithStreams.size == 1) {
+        return videosWithStreams.first().streams
+    }
+
+    if (videoId == id && videosWithStreams.isNotEmpty()) {
+        return videosWithStreams.flatMap { it.streams }
+    }
+
+    return emptyList()
 }
 
 /**

@@ -80,6 +80,7 @@ import nuvio.composeapp.generated.resources.settings_homescreen_reorder
 import nuvio.composeapp.generated.resources.settings_homescreen_visible
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableCollectionItemScope
+import com.nuvio.app.features.home.HomeCatalogRowPlacement
 
 @Composable
 private fun SettingsCard(
