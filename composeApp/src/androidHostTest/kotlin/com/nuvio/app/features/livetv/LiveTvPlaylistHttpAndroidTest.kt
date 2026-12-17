@@ -18,8 +18,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvPlaylistHttpAndroidTest {
+    // JUnit4 reports a non-void @Test as an initializationError instead of running it.
+    // assertFailsWith returns the caught exception, and runBlocking returns its block's value,
+    // so the declared Unit return type is what keeps this test a test.
     @Test
-    fun selfSignedPlaylistCertificatesAreRejected() = runBlocking {
+    fun selfSignedPlaylistCertificatesAreRejected(): Unit = runBlocking {
         val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
         val certificates = HandshakeCertificates.Builder().heldCertificate(serverIdentity).build()
         MockWebServer().use { server ->
