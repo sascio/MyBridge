@@ -31,6 +31,25 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 - Test hiding as a **set** and ordering separately; asserting an exact list made an
   ordering change look like a broken filter for several cycles.
 
+## Latest verified CI (branch `arena/944f306e-mybridge`)
+
+- `93ad9c8a3` build run `50046022804` (attempt 2): **success** - Android unit tests
+  (including the certificate/playlist fixtures), APK assemble, lint, and all
+  verification steps. Attempt 1 failed only `Script tests` on
+  `test_bootstrap_fast_forwards_pinned_ancestor_verifies_and_never_sends`
+  (an ERROR, passed 5/5 locally, passed on rerun -> CI flake).
+- iOS simulator run `50045955713` (`99dbde185`) still in progress; the previous
+  failure `Unresolved reference 'setActive'` in
+  `LiveTvMultiviewAudio.ios.kt` is fixed by importing `platform.AVFAudio.setActive`
+  (Objective-C category -> Kotlin/Native package-level extension).
+- The certificate test in `LiveTvPlaylistHttpAndroidTest` binds its HTTPS fixtures to
+  `127.0.0.1` and addresses the loopback literal so it reaches TLS instead of failing
+  to connect on `::1`.
+- nuvio-engine bumped to `0.1.9` (Android AAR
+  `lib-nuvio-engine-android-0.1.9.aar`, iOS `engine_version=0.1.9`). Upstream's
+  torrent-download stream feature (`e7256b12c`, engine 0.1.8+ `NuvioStreamMode` /
+  peer stats) is **not yet ported** - the engine API is ready for it.
+
 ## Release state - 0.1.23 (123)
 
 Done and passing locally:
