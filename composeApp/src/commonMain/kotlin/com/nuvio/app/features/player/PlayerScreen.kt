@@ -1,6 +1,8 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import com.nuvio.app.core.memory.PlaybackActivity
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.party.PartyMedia
 
@@ -53,6 +55,10 @@ fun PlayerScreen(
     fallbackSourceUrls: List<String> = emptyList(),
     playbackDrm: PlaybackDrm? = null,
 ) {
+    DisposableEffect(Unit) {
+        PlaybackActivity.enter()
+        onDispose { PlaybackActivity.exit() }
+    }
     PlayerScreenContent(
         PlayerScreenArgs(
             profileId = profileId,
