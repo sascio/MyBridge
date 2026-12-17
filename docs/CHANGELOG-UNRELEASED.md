@@ -511,3 +511,13 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   family in the jelly navigation tab labels.
 - Declare the certificate-rejection playlist test with a block body so JUnit4 runs it
   instead of reporting an initialization error.
+
+## Torrent engine, iOS multiview audio and test fixtures (not released)
+
+- Update the native torrent engine to 0.1.9 on Android and iOS. The new engine adds a
+  download stream mode and per-stream peer statistics for the offline download work;
+  existing playback calls are unchanged.
+- Declare the Android/iOS multiview audio seam so the iOS build imports the audio
+  session activation helper explicitly instead of failing to resolve it.
+- Run the self-signed-certificate playlist test against an IPv4 loopback fixture bound
+  to 127.0.0.1, so it reaches the TLS handshake instead of failing to connect on ::1.
