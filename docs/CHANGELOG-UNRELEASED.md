@@ -481,3 +481,13 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 - These changes have model-level tests. The new Compose destination requires a
   full application build and on-device verification; the lightweight Kotlin
   harness does not compile Compose.
+
+## External rating provider order (ported from upstream 1.1.0-beta.9)
+
+- Let the user reorder the external rating providers (IMDb, TMDB, Rotten Tomatoes,
+  Metacritic, Trakt, Letterboxd, Audience Score, MAL) in Settings → MDBList
+  ratings. The order is stored per profile (Android + iOS) and included in the
+  settings sync payload. The details meta row, tablet hero and home hero now
+  render their ratings in the chosen order, with the previous fixed order as the
+  default.
+- Add `MdbListRatingOrderTest` covering the pure order helpers.
