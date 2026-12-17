@@ -4,7 +4,9 @@ import kotlinx.coroutines.runBlocking
 import com.nuvio.app.features.livetv.m3u.M3uParser
 import okio.Buffer
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
 import java.util.zip.GZIPOutputStream
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -18,26 +20,40 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvPlaylistHttpAndroidTest {
+    // Bind the HTTPS fixtures to IPv4 loopback and connect by address: `localhost` can resolve
+    // to ::1 while the mock server is listening on 127.0.0.1, which fails as ConnectException
+    // before TLS is ever attempted.
+    private companion object {
+        const val LOOPBACK_ADDRESS = "127.0.0.1"
+        val loopbackAddress: InetAddress = InetAddress.getByName(LOOPBACK_ADDRESS)
+
+        // Address the loopback literal directly: server.url() takes its host from a reverse
+        // lookup of the bound address, which can hand back "localhost" and put the test back
+        // on whichever address family DNS happens to prefer.
+        fun MockWebServer.loopbackUrl(path: String): HttpUrl =
+            url(path).newBuilder().host(LOOPBACK_ADDRESS).build()
+    }
+
     // A block body keeps the method Unit: assertFailsWith returns the caught exception and
     // runBlocking returns its block's value, so an expression body would make this a non-void
     // @Test, which JUnit4 reports as an initializationError instead of running it.
     @Test
     fun selfSignedPlaylistCertificatesAreRejected() {
         runBlocking {
-            val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+            val serverIdentity = HeldCertificate.Builder().addSubjectAlternativeName(LOOPBACK_ADDRESS).build()
             val certificates = HandshakeCertificates.Builder().heldCertificate(serverIdentity).build()
             MockWebServer().use { server ->
                 server.useHttps(certificates.sslSocketFactory(), false)
                 server.enqueue(MockResponse().setBody("#EXTM3U\n"))
-                server.start()
-                assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.url("/list").toString()) }
+                server.start(loopbackAddress, 0)
+                assertFailsWith<SSLException> { LiveTvPlaylistHttp.fetch(server.loopbackUrl("/list").toString()) }
             }
         }
     }
 
     @Test
     fun trustedHttpsLandingCanAdvertiseAnExtensionlessCatalogueUsingSessionCookie() = runBlocking {
-        val identity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val identity = HeldCertificate.Builder().addSubjectAlternativeName(LOOPBACK_ADDRESS).build()
         val serverCertificates = HandshakeCertificates.Builder().heldCertificate(identity).build()
         val trusted = HandshakeCertificates.Builder().addTrustedCertificate(identity.certificate).build()
         val client = OkHttpClient.Builder().sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager).build()
@@ -46,16 +62,16 @@ class LiveTvPlaylistHttpAndroidTest {
             server.enqueue(MockResponse().setHeader("Set-Cookie", "session=fixture; Secure; Path=/")
                 .setBody("<html><link rel='alternate' type='application/vnd.apple.mpegurl' href='/feed?part=one&amp;kind=m3u'></html>"))
             server.enqueue(MockResponse().setBody("#EXTM3U\n#EXTINF:-1,Fixture News\n/v/live.m3u8"))
-            server.start()
-            val result = LiveTvPlaylistHttp.fetch(server.url("/").toString(), followLandingLink = true, httpClient = client)
+            server.start(loopbackAddress, 0)
+            val result = LiveTvPlaylistHttp.fetch(server.loopbackUrl("/").toString(), followLandingLink = true, httpClient = client)
             assertEquals("/", server.takeRequest().path)
             val feed = server.takeRequest()
             assertEquals("/feed?part=one&kind=m3u", feed.path)
             assertEquals("session=fixture", feed.getHeader("Cookie"))
-            assertEquals(server.url("/").toString(), feed.getHeader("Referer"))
+            assertEquals(server.loopbackUrl("/").toString(), feed.getHeader("Referer"))
             val channel = M3uParser.parse(result.body, baseUrl = result.finalUrl).channels.single()
             assertEquals("Fixture News", channel.name)
-            assertEquals(server.url("/v/live.m3u8").toString(), channel.streamUrl)
+            assertEquals(server.loopbackUrl("/v/live.m3u8").toString(), channel.streamUrl)
         }
     }
 
