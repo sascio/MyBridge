@@ -190,7 +190,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     if (it == null) Log.w(TAG, "Download location unavailable, keeping $fileName in app storage")
                 }
             }
-            val partialDocument = if (exportFolder != null && !destination.isFile) {
+            val torrentSource = transfer.item.torrentSource
+            val partialDocument = if (exportFolder != null && !destination.isFile && torrentSource == null) {
                 directPartial(transfer, exportFolder)
             } else null
             if (!isActive(transfer)) return@withLock false
@@ -226,7 +227,16 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
 
             val partialFile = File(directory, "$fileName.part")
-            if (!destination.isFile) {
+            if (!destination.isFile && torrentSource != null) {
+                transferTorrentDownload(
+                    context = context,
+                    item = transfer.item,
+                    source = torrentSource,
+                    directory = directory,
+                    onHeaders = onHeaders,
+                    onProgress = reportProgress,
+                )
+            } else if (!destination.isFile) {
                 transferAndroidDownload(
                     item = transfer.item,
                     sink = FileDownloadSink(partialFile),

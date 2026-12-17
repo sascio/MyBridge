@@ -44,6 +44,7 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
 
     func applicationWillEnterForeground(_ application: UIApplication) {
         IosLiveTvRecordingWakeups.shared.willEnterForeground()
+        DownloadsPlatformDownloader_iosKt.resumeDownloadsForAppForeground()
     }
 
     func userNotificationCenter(
