@@ -39,25 +39,33 @@ internal object DownloadTorrentStatsStore {
 }
 
 internal expect object DownloadsPlatformDownloader {
+    /** Whether cancelling and restarting a running transfer keeps its downloaded bytes. */
+    val restartKeepsProgress: Boolean
+
     fun start(
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
         onFailure: (message: String) -> Unit,
         onPaused: () -> Unit,
+        onQueued: () -> Unit,
     ): DownloadsTaskHandle
 
     fun restoreItem(item: DownloadItem): DownloadItem
 
+    fun pauseRestoredItem(item: DownloadItem)
+
+    fun clearUnfinishedTransfers()
+
     fun removeFile(localFileUri: String?): Boolean
+
+    fun removePartialFile(destinationFileName: String): Boolean
 
     /** Stop a restored platform transfer before settling an interrupted recording. */
     fun pausePartialFile(destinationFileName: String)
 
     /** A locally readable partial transfer, if this platform exposes one. */
     fun resolvePartialFileUri(destinationFileName: String): String?
-
-    fun removePartialFile(destinationFileName: String): Boolean
 
     fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String?
 

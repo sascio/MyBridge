@@ -5,6 +5,8 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_android_libmpv_output_gpu_desc
 import nuvio.composeapp.generated.resources.player_android_libmpv_output_gpu_next_desc
 import nuvio.composeapp.generated.resources.player_ios_hardware_decoder_off
+import nuvio.composeapp.generated.resources.player_android_libmpv_output_gpu_desc
+import nuvio.composeapp.generated.resources.player_android_libmpv_output_gpu_next_desc
 import nuvio.composeapp.generated.resources.player_ios_preset_compatibility_desc
 import nuvio.composeapp.generated.resources.player_ios_preset_compatibility_label
 import nuvio.composeapp.generated.resources.player_ios_preset_custom_desc
@@ -210,6 +212,13 @@ enum class IosVideoOutputPreset(
         label = "Custom",
         description = "Use your advanced values below.",
     ),
+}
+
+enum class AnimeUpscalerPreset {
+    Off,
+    Fast,
+    SoftClear,
+    SharpDetailed,
 }
 
 enum class IosToneMappingMode(

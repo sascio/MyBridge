@@ -23,6 +23,7 @@ import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.watched.WatchedUiState
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import kotlinx.coroutines.CoroutineScope
 import com.nuvio.app.features.usenet.UsenetFallbackSession
@@ -183,8 +184,18 @@ internal class PlayerScreenRuntime(
     var activePauseDescription by mutableStateOf(pauseDescription)
     var activeVideoId by mutableStateOf(videoId)
     var activeSubtitleExtras by mutableStateOf(args.subtitleExtras)
-    var activeInitialPositionMs by mutableStateOf(initialPositionMs)
-    var activeInitialProgressFraction by mutableStateOf(initialProgressFraction)
+    // A launch position made from a provider's runtime is replaced by the percentage it stands for,
+    // which the first seek places on the stream's own duration.
+    private val percentOnlyResumeFraction = WatchProgressRepository.progressForVideo(
+        videoId = videoId ?: parentMetaId,
+        parentMetaId = parentMetaId,
+        seasonNumber = seasonNumber,
+        episodeNumber = episodeNumber,
+    ).percentOnlyResumeFraction(initialPositionMs)
+    var activeInitialPositionMs by mutableStateOf(
+        if (percentOnlyResumeFraction != null) 0L else initialPositionMs,
+    )
+    var activeInitialProgressFraction by mutableStateOf(percentOnlyResumeFraction ?: initialProgressFraction)
     var shouldPlay by mutableStateOf(true)
     var resizeMode by mutableStateOf(playerSettingsUiState.resizeMode)
     var videoZoom by mutableStateOf(1f)
@@ -218,9 +229,15 @@ internal class PlayerScreenRuntime(
     var lastProgressPersistEpochMs by mutableStateOf(0L)
     var previousIsPlaying by mutableStateOf(false)
     var hasRequestedScrobbleStartForCurrentItem by mutableStateOf(false)
+    /** A start was sent for this item while the playback was already past the completion bar. */
+    var hasSentStartAboveCompletionBarForCurrentItem by mutableStateOf(false)
     var scrobbleStartRequestGeneration by mutableStateOf(0L)
     var pendingSeekScrobbleRestart by mutableStateOf(false)
     var hasSentCompletionScrobbleForCurrentItem by mutableStateOf(false)
+    /** A playback session was opened for this item, even if a pause has since closed it. */
+    var hasOpenedScrobbleSessionForCurrentItem by mutableStateOf(false)
+    var scrobblePlaybackId by mutableStateOf(0L)
+    var scrobbleStartProgressPercent by mutableStateOf<Double?>(null)
     var currentTrackingMedia by mutableStateOf<TrackingMediaReference?>(null)
     var activeAddonPlayerEventTarget: AddonPlayerEventTarget? = null
     var lastAddonPlayerAction: AddonPlayerAction? = null
@@ -252,6 +269,14 @@ internal class PlayerScreenRuntime(
             return isAnimeContent(activeVideoId, genres, country) || isAnimeContent(parentMetaId, genres, country)
         }
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    /**
+     * The credits marker of the current item, resolved even when the skip buttons are turned off.
+     *
+     * It answers a second question, where a playback really ends, so that the tracker does not have to
+     * rely on a percentage alone. The repository caches what it finds, so with skipping on this is the
+     * same answer the skip button asked for, not another request.
+     */
+    var contentEndIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     var chapterSkipIntervals: List<SkipInterval> = emptyList()
     var apiSkipIntervals: List<SkipInterval> = emptyList()
     var skipDetectionChapters: List<PlayerChapter> = emptyList()
@@ -278,6 +303,10 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
     var nextEpisodePreloadJob by mutableStateOf<Job?>(null)
     var nextEpisodePreloadTriggered by mutableStateOf(false)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)

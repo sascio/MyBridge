@@ -381,6 +381,75 @@ private final class AudioSyncResampler {
     }
 }
 
+final class AudioSyncSherpaRecognizer: NSObject, AudioSyncNativeRecognizer {
+    private let lock = NSLock()
+    private var recognizer: OpaquePointer?
+
+    init?(encoder: String, decoder: String, joiner: String, tokens: String, threads: Int32, provider: String) {
+        let strings = [encoder, decoder, joiner, tokens, provider, "transducer", "greedy_search"].map { $0.withCString { strdup($0) } }
+        defer { strings.forEach { free($0) } }
+        var config = SherpaOnnxOfflineRecognizerConfig()
+        config.feat_config.sample_rate = audioSyncSampleRate
+        config.feat_config.feature_dim = 80
+        config.model_config.transducer.encoder = UnsafePointer(strings[0])
+        config.model_config.transducer.decoder = UnsafePointer(strings[1])
+        config.model_config.transducer.joiner = UnsafePointer(strings[2])
+        config.model_config.tokens = UnsafePointer(strings[3])
+        config.model_config.num_threads = threads
+        config.model_config.provider = UnsafePointer(strings[4])
+        config.model_config.model_type = UnsafePointer(strings[5])
+        config.decoding_method = UnsafePointer(strings[6])
+        config.max_active_paths = 4
+        guard let created = SherpaOnnxCreateOfflineRecognizer(&config) else { return nil }
+        recognizer = created
+        super.init()
+    }
+
+    func transcribe(samples: Data, frames: Int32) -> AudioSyncNativeTranscript {
+        lock.lock()
+        defer { lock.unlock() }
+        let empty = AudioSyncNativeTranscript(tokens: [], timestamps: [])
+        guard let recognizer, frames > 0, let stream = SherpaOnnxCreateOfflineStream(recognizer) else { return empty }
+        defer { SherpaOnnxDestroyOfflineStream(stream) }
+        samples.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: Float.self) else { return }
+            SherpaOnnxAcceptWaveformOffline(stream, audioSyncSampleRate, base, frames)
+        }
+        SherpaOnnxDecodeOfflineStream(recognizer, stream)
+        guard let result = SherpaOnnxGetOfflineStreamResult(stream) else { return empty }
+        defer { SherpaOnnxDestroyOfflineRecognizerResult(result) }
+        let count = Int(result.pointee.count)
+        var tokens: [String] = []
+        var timestamps: [KotlinDouble] = []
+        if let array = result.pointee.tokens_arr {
+            for index in 0..<count {
+                tokens.append(array[index].map { String(cString: $0) } ?? "")
+            }
+        }
+        if let times = result.pointee.timestamps {
+            for index in 0..<count {
+                timestamps.append(KotlinDouble(value: Double(times[index])))
+            }
+        }
+        return AudioSyncNativeTranscript(tokens: tokens, timestamps: timestamps)
+    }
+
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let recognizer {
+            SherpaOnnxDestroyOfflineRecognizer(recognizer)
+        }
+        recognizer = nil
+    }
+
+    deinit {
+        if let recognizer {
+            SherpaOnnxDestroyOfflineRecognizer(recognizer)
+        }
+    }
+}
+
 private final class AudioSyncModelDownload: NSObject, URLSessionDownloadDelegate {
     private let url: String
     private let destinationPath: String

@@ -128,30 +128,138 @@ class MetalLayer: CAMetalLayer {
 
     var onPreferredDrawableSizeRestored: ((CGSize, CGSize) -> Void)?
 
+    private func applyOnMain(_ change: @escaping () -> Void) {
+        if Thread.isMainThread {
+            change()
+        } else {
+            DispatchQueue.main.async(execute: change)
+        }
+    }
+
     override var drawableSize: CGSize {
         get { return super.drawableSize }
         set {
             guard Int(newValue.width) > 1 && Int(newValue.height) > 1 else { return }
+            var target = newValue
             if let preferred = preferredDrawableSize,
                newValue.width < preferred.width || newValue.height < preferred.height {
-                super.drawableSize = preferred
+                target = preferred
                 onPreferredDrawableSizeRestored?(newValue, preferred)
-                return
             }
-            super.drawableSize = newValue
+            if !Thread.isMainThread && super.drawableSize == target { return }
+            applyOnMain { super.drawableSize = target }
+        }
+    }
+
+    override var pixelFormat: MTLPixelFormat {
+        get { return super.pixelFormat }
+        set {
+            if !Thread.isMainThread && super.pixelFormat == newValue { return }
+            applyOnMain { super.pixelFormat = newValue }
+        }
+    }
+
+    override var colorspace: CGColorSpace? {
+        get { return super.colorspace }
+        set {
+            if !Thread.isMainThread && super.colorspace == newValue { return }
+            applyOnMain { super.colorspace = newValue }
+        }
+    }
+
+    override var framebufferOnly: Bool {
+        get { return super.framebufferOnly }
+        set {
+            if !Thread.isMainThread && super.framebufferOnly == newValue { return }
+            applyOnMain { super.framebufferOnly = newValue }
+        }
+    }
+
+    override var maximumDrawableCount: Int {
+        get { return super.maximumDrawableCount }
+        set {
+            if !Thread.isMainThread && super.maximumDrawableCount == newValue { return }
+            applyOnMain { super.maximumDrawableCount = newValue }
+        }
+    }
+
+    override var device: MTLDevice? {
+        get { return super.device }
+        set {
+            if !Thread.isMainThread && super.device === newValue { return }
+            applyOnMain { super.device = newValue }
+        }
+    }
+
+    override var presentsWithTransaction: Bool {
+        get { return super.presentsWithTransaction }
+        set {
+            if !Thread.isMainThread && super.presentsWithTransaction == newValue { return }
+            applyOnMain { super.presentsWithTransaction = newValue }
+        }
+    }
+
+    override var allowsNextDrawableTimeout: Bool {
+        get { return super.allowsNextDrawableTimeout }
+        set {
+            if !Thread.isMainThread && super.allowsNextDrawableTimeout == newValue { return }
+            applyOnMain { super.allowsNextDrawableTimeout = newValue }
+        }
+    }
+
+    override var isOpaque: Bool {
+        get { return super.isOpaque }
+        set {
+            if !Thread.isMainThread && super.isOpaque == newValue { return }
+            applyOnMain { super.isOpaque = newValue }
+        }
+    }
+
+    override var contentsScale: CGFloat {
+        get { return super.contentsScale }
+        set {
+            if !Thread.isMainThread && super.contentsScale == newValue { return }
+            applyOnMain { super.contentsScale = newValue }
+        }
+    }
+
+    override var contentsGravity: CALayerContentsGravity {
+        get { return super.contentsGravity }
+        set {
+            if !Thread.isMainThread && super.contentsGravity == newValue { return }
+            applyOnMain { super.contentsGravity = newValue }
+        }
+    }
+
+    override var magnificationFilter: CALayerContentsFilter {
+        get { return super.magnificationFilter }
+        set {
+            if !Thread.isMainThread && super.magnificationFilter == newValue { return }
+            applyOnMain { super.magnificationFilter = newValue }
+        }
+    }
+
+    override var minificationFilter: CALayerContentsFilter {
+        get { return super.minificationFilter }
+        set {
+            if !Thread.isMainThread && super.minificationFilter == newValue { return }
+            applyOnMain { super.minificationFilter = newValue }
+        }
+    }
+
+    override var edrMetadata: CAEDRMetadata? {
+        get { return super.edrMetadata }
+        set {
+            if !Thread.isMainThread && super.edrMetadata === newValue { return }
+            applyOnMain { super.edrMetadata = newValue }
         }
     }
 
     override var wantsExtendedDynamicRangeContent: Bool {
         get { return super.wantsExtendedDynamicRangeContent }
         set {
-            if Thread.isMainThread {
-                super.wantsExtendedDynamicRangeContent = newValue
-            } else {
-                DispatchQueue.main.async {
-                    super.wantsExtendedDynamicRangeContent = newValue
-                }
-            }
+            if !Thread.isMainThread && super.wantsExtendedDynamicRangeContent == newValue { return }
+            applyOnMain { super.wantsExtendedDynamicRangeContent = newValue }
         }
     }
 

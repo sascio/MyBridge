@@ -70,7 +70,7 @@ internal fun ActiveDownloadRow(
     val progress by animateFloatAsState(targetValue = item.progressFraction, label = "downloadProgress")
     val torrentStats by DownloadTorrentStatsStore.stats.collectAsState()
     val queuedTorrents by DownloadTorrentStatsStore.queued.collectAsState()
-    DownloadListRow(
+    DownloadRow(
         artwork = {
             DownloadThumbnail(imageUrl = item.landscapeArtwork())
         },
@@ -110,7 +110,7 @@ internal fun DownloadedMovieRow(
     onPlay: () -> Unit,
     onOpenActions: () -> Unit,
 ) {
-    DownloadListRow(
+    DownloadRow(
         artwork = {
             DownloadPoster(item = item)
         },
@@ -139,7 +139,7 @@ internal fun DownloadedShowRow(
     onOpen: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    DownloadListRow(
+    DownloadRow(
         artwork = {
             DownloadPoster(item = cover)
         },
@@ -174,7 +174,7 @@ internal fun DownloadedEpisodeRow(
     onPlay: () -> Unit,
     onOpenActions: () -> Unit,
 ) {
-    DownloadListRow(
+    DownloadRow(
         artwork = {
             DownloadThumbnail(
                 imageUrl = item.landscapeArtwork(),
@@ -195,7 +195,7 @@ internal fun DownloadedEpisodeRow(
 }
 
 @Composable
-private fun DownloadListRow(
+private fun DownloadRow(
     artwork: @Composable () -> Unit,
     title: String,
     subtitle: String?,

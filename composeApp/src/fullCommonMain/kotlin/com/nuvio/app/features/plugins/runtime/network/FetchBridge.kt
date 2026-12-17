@@ -4,8 +4,13 @@ import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
+import com.nuvio.app.features.plugins.runtime.PLUGIN_TIMEOUT_MS
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.time.TimeMark
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +22,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 private const val MAX_FETCH_HEADER_VALUE_CHARS = 8 * 1024
 private const val FETCH_TRUNCATION_SUFFIX = "\n...[truncated]"
 
-internal class FetchBridge : HostModule {
+internal class FetchBridge(
+    private val deadline: TimeMark? = null,
+) : HostModule {
     private val log = Logger.withTag("PluginRuntime")
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -64,7 +71,8 @@ internal class FetchBridge : HostModule {
     ): String {
         val headers = parseHeaders(headersJson).toMutableMap()
         if (!headers.containsKey("User-Agent")) {
-            headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+            headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" +
+                " Nuvio/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}"
         }
 
         InAppLogger.info(
@@ -73,14 +81,22 @@ internal class FetchBridge : HostModule {
                 "bodyKind=$bodyKind bodyChars=${body.length} followRedirects=$followRedirects",
         )
 
-        val response = httpRequestRaw(
-            method = method,
-            url = url,
-            headers = headers,
-            body = if (bodyKind == "text") body else "",
-            followRedirects = followRedirects,
-            bodyBytes = decodeBinaryBody(bodyKind, body),
-        )
+        val remainingMs = deadline?.let { -it.elapsedNow().inWholeMilliseconds }
+        if (remainingMs != null && remainingMs <= 0L) {
+            error("Scraper time limit reached")
+        }
+        val response = runBlocking {
+            withTimeout(remainingMs ?: PLUGIN_TIMEOUT_MS) {
+                httpRequestRaw(
+                    method = method,
+                    url = url,
+                    headers = headers,
+                    body = if (bodyKind == "text") body else "",
+                    followRedirects = followRedirects,
+                    bodyBytes = decodeBinaryBody(bodyKind, body),
+                )
+            }
+        }
 
         val responseLogMessage = "$method ${InAppLogger.redactUrl(url)} -> ${response.status} ${response.statusText} " +
             "responseUrl=${InAppLogger.redactUrl(response.url)} bodyChars=${response.body.length} " +

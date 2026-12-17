@@ -236,8 +236,10 @@ internal fun HomeHeroSection(
     ratingOrder: List<String> = emptyList(),
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
+    onArtworkSettled: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
+    val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
 
     val pagerState = key(items.size) {
         rememberPagerState(
@@ -545,8 +547,14 @@ internal fun HomeHeroSection(
                                         if (layout.isTablet) Alignment.TopCenter else Alignment.Center,
                                     ),
                                     contentScale = ContentScale.Crop,
-                                    onSuccess = { state -> backdropFocus.onImageLoaded(state.result.image) },
-                                    onError = { backdropFocus.onImageFailed() },
+                                    onSuccess = { state ->
+                                        backdropFocus.onImageLoaded(state.result.image)
+                                        if (isCurrentLayer) currentOnArtworkSettled?.invoke()
+                                    },
+                                    onError = {
+                                        backdropFocus.onImageFailed()
+                                        if (isCurrentLayer) currentOnArtworkSettled?.invoke()
+                                    },
                                 )
                             }
                         }

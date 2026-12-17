@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.nuvio.app.features.player.PlaybackDrmRegistry
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -428,10 +429,14 @@ object LiveTvRepository {
         refreshEpg(force = true)
     }
 
-    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel = when {
-        channel.isAddonChannel() -> prepareAddonChannelForPlayback(channel)
-        channel.stalkerCommand.isNullOrBlank() -> channel
-        else -> preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel {
+        val playable = when {
+            channel.isAddonChannel() -> prepareAddonChannelForPlayback(channel)
+            channel.stalkerCommand.isNullOrBlank() -> channel
+            else -> preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+        }
+        PlaybackDrmRegistry.register(playable.streamUrl, playable.drm)
+        return playable
     }
 
     /**

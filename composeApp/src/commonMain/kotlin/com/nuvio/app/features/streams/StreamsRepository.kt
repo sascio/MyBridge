@@ -1,5 +1,8 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.cloud.CloudStreamSource
+import nuvio.composeapp.generated.resources.cloud_stream_source
+import nuvio.composeapp.generated.resources.Res
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.build.AppFeaturePolicy
@@ -7,6 +10,10 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.cloudstream.CloudStreamAggregatorBridge
 import com.nuvio.app.features.cloudstream.CloudStreamExtensionsRepository
+import com.nuvio.app.features.downloads.DownloadSubtitles
+import com.nuvio.app.features.downloads.DownloadsRepository
+import nuvio.composeapp.generated.resources.provider_downloaded
+import org.jetbrains.compose.resources.getString
 import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
@@ -30,6 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 object StreamsRepository {
     private val log = Logger.withTag("StreamsRepo")
@@ -39,6 +47,7 @@ object StreamsRepository {
 
     private var activeJob: Job? = null
     private var activeRequestKey: String? = null
+    private var deferredBadges: DeferredStreamBadges? = null
 
     init {
         // A release that just failed for good, or played, is relabelled and moved in the list on screen.
@@ -112,11 +121,15 @@ object StreamsRepository {
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
             log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
+            // Playback paused the badges of the streams shown; back on the list, they carry on.
+            deferredBadges?.resume()
             return
         }
 
         activeRequestKey = requestKey
         activeJob?.cancel()
+        deferredBadges?.cancel()
+        deferredBadges = null
         _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
@@ -163,6 +176,23 @@ object StreamsRepository {
             )
         }
 
+        val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode)
+        val cloudGroup = CloudStreamSource.group(type, videoId, parentMetaId, season, episode, runBlocking { getString(Res.string.cloud_stream_source) })
+        if (cloudGroup != null && CloudStreamSource.isFocused(videoId, parentMetaId)) {
+            val single = cloudGroup.streams.singleOrNull()
+            _uiState.value = StreamsUiState(
+                requestToken = requestToken,
+                groups = listOf(cloudGroup),
+                activeAddonIds = setOf(cloudGroup.addonId),
+                isAnyLoading = false,
+                autoPlayDecided = true,
+                autoPlayStream = single,
+                isDirectAutoPlayFlow = single != null,
+                showDirectAutoPlayOverlay = single != null,
+            )
+            return
+        }
+
         val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
             log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
@@ -177,6 +207,7 @@ object StreamsRepository {
                 groups = listOf(group),
                 rules = streamBadgeRules,
             ).firstOrNull() ?: group
+            val finalGroups = listOfNotNull(downloadedGroup, cloudGroup, presentedGroup)
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 groups = listOf(presentedGroup),
@@ -188,7 +219,7 @@ object StreamsRepository {
         }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
+        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
@@ -213,18 +244,39 @@ object StreamsRepository {
             ?: MetaDetailsRepository.uiState.value.meta?.takeIf { meta ->
                 meta.id == videoId || meta.id == parentMetaId
             }
+
+        // Built-in sources are searched on play, so a title can play even with no addon installed.
+        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
+
+        fun showOnlyDownloadedOrEmpty(reason: StreamsEmptyStateReason, logMessage: String) {
+            val localGroups = listOfNotNull(downloadedGroup, cloudGroup)
+            _uiState.value = if (localGroups.isNotEmpty()) {
+                StreamsUiState(
+                    requestToken = requestToken,
+                    groups = localGroups,
+                    activeAddonIds = localGroups.map { it.addonId }.toSet(),
+                    isAnyLoading = false,
+                    autoPlayDecided = true,
+                )
+            } else {
+                InAppLogger.warn("Streams/StreamsRepository", logMessage)
+                StreamsUiState(
+                    requestToken = requestToken,
+                    isAnyLoading = false,
+                    emptyStateReason = reason,
+                    autoPlayDecided = true,
+                )
+            }
+        }
         val cloudStreamTitle = cloudStreamMeta?.name
         val cloudStreamYear = cloudStreamMeta?.releaseInfo
             ?.take(4)
             ?.toIntOrNull()
 
-        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && cloudStreamTargets.isEmpty() && serverSources.isEmpty()) {
-            InAppLogger.warn("Streams/StreamsRepository", "No stream addons or plugin scrapers installed for type=$type id=$videoId")
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken,
-                isAnyLoading = false,
-                emptyStateReason = StreamsEmptyStateReason.NoAddonsInstalled,
-                autoPlayDecided = true,
+        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && cloudStreamTargets.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
+            showOnlyDownloadedOrEmpty(
+                StreamsEmptyStateReason.NoAddonsInstalled,
+                "No stream addons or plugin scrapers installed for type=$type id=$videoId",
             )
             return
         }
@@ -249,13 +301,10 @@ object StreamsRepository {
                 "for type=$type id=$videoId",
         )
 
-        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && cloudStreamTargets.isEmpty() && serverSources.isEmpty()) {
-            InAppLogger.warn("Streams/StreamsRepository", "No compatible stream addon/plugin for type=$type id=$videoId")
-            _uiState.value = StreamsUiState(
-                requestToken = requestToken,
-                isAnyLoading = false,
-                emptyStateReason = StreamsEmptyStateReason.NoCompatibleAddons,
-                autoPlayDecided = true,
+        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && cloudStreamTargets.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
+            showOnlyDownloadedOrEmpty(
+                StreamsEmptyStateReason.NoCompatibleAddons,
+                "No compatible stream addon/plugin for type=$type id=$videoId",
             )
             return
         }
@@ -263,12 +312,6 @@ object StreamsRepository {
         // Initialise loading placeholders and publish all work through the shared search session.
         // StreamBridge's CloudStream targets remain part of the same task set and cache identity.
 
-        // Built-in Usenet search beside the add-ons, providers and CloudStream targets.
-        val usenetSource = if (isNativeServerRequest) {
-            null
-        } else {
-            UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
-        }
         val searchTargets = StreamSearchTargets(
             type = type,
             videoId = videoId,
@@ -289,7 +332,7 @@ object StreamsRepository {
             usenetName = usenetSource?.addonName,
             addonsAbove = UsenetRepository.sources().addonsAbove,
         )
-        val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
+        val placeholderGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
                 addonId = addon.addonId,
@@ -312,6 +355,7 @@ object StreamsRepository {
             )
         } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
             installedAddonOrder, preferredGroupIds)
+        val initialGroups = listOfNotNull(downloadedGroup, cloudGroup) + placeholderGroups
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = StreamsUiState(
             requestToken = requestToken,
@@ -323,6 +367,14 @@ object StreamsRepository {
             autoPlayDecided = true,
             showDirectAutoPlayOverlay = isDirectAutoPlayFlow,
         )
+
+        val badges = DeferredStreamBadges(scope, streamBadgeRules) { matched ->
+            _uiState.update { current ->
+                val groups = StreamBadgePresentation.merge(current.groups, matched)
+                if (groups === current.groups) current else current.copy(groups = groups)
+            }
+        }
+        deferredBadges = badges
 
         activeJob = scope.launch {
             val pluginRemainingByAddonId = pluginProviderGroups
@@ -433,10 +485,9 @@ object StreamsRepository {
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
                 // Results held from earlier predate releases tried since: label and arrange them again.
                 val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
-                val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(arrangedGroup),
-                    rules = streamBadgeRules,
-                ).firstOrNull() ?: arrangedGroup
+                val badgeGroup = badges.present(arrangedGroup) { stream ->
+                    DebridStreamPresentation.rendersBadges(stream, debridSettings)
+                }
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,
@@ -644,6 +695,8 @@ object StreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         activeJob?.cancel()
         activeJob = null
+        // This hands over to playback: badges wait so they don't slow its start.
+        deferredBadges?.pause()
         _uiState.update { current ->
             if (!current.isAnyLoading && current.groups.none { it.isLoading }) {
                 current
@@ -673,11 +726,54 @@ object StreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         activeJob?.cancel()
         activeJob = null
+        deferredBadges?.cancel()
+        deferredBadges = null
         activeRequestKey = null
         _uiState.value = StreamsUiState()
     }
 
     fun setOverlayVisible(visible: Boolean, message: String? = null) {
         _uiState.update { it.copy(showDirectAutoPlayOverlay = visible, overlayMessage = message) }
+    }
+
+    private fun findDownloadedStreamGroup(
+        type: String,
+        videoId: String,
+        parentMetaId: String?,
+        season: Int?,
+        episode: Int?,
+    ): AddonStreamGroup? {
+        DownloadsRepository.ensureLoaded()
+        val downloadedItem = DownloadsRepository.findPlayableDownload(
+            parentMetaId = parentMetaId ?: videoId,
+            seasonNumber = season,
+            episodeNumber = episode,
+            videoId = videoId,
+        ) ?: return null
+        val localUri = DownloadsRepository.playableLocalFileUri(downloadedItem) ?: return null
+
+        val streamTitle = downloadedItem.streamTitle.ifBlank { downloadedItem.displayTitle() }
+        val streamSubtitle = downloadedItem.streamSubtitle
+            ?: downloadedItem.providerName.takeIf { it.isNotBlank() }
+        val streamItem = StreamItem(
+            name = streamTitle,
+            title = downloadedItem.episodeTitle ?: downloadedItem.title,
+            description = streamSubtitle,
+            url = localUri,
+            // StreamDestination forwards this name to the player as its provider label.
+            addonName = runBlocking { getString(Res.string.provider_downloaded) },
+            addonId = DOWNLOADED_ADDON_ID,
+            streamType = type,
+            behaviorHints = StreamBehaviorHints(
+                videoSize = downloadedItem.totalBytes?.takeIf { it > 0L } ?: downloadedItem.downloadedBytes,
+            ),
+            externalSubtitles = DownloadSubtitles.localSubtitles(localUri),
+        )
+        return AddonStreamGroup(
+            addonName = DOWNLOADED_ADDON_ID,
+            addonId = DOWNLOADED_ADDON_ID,
+            streams = listOf(streamItem),
+            isLoading = false,
+        )
     }
 }

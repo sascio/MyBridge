@@ -20,8 +20,7 @@ class SubtitleSelectionModelTest {
         val items = buildSubtitleLanguageItems(
             subtitleTracks = tracks,
             addonSubtitles = addons,
-            preferredLanguage = "en",
-            secondaryPreferredLanguage = "fr",
+            preferredLanguages = listOf("en", "fr"),
             showOnlyPreferredLanguages = false,
             selectedLanguageKey = "en",
         )
@@ -41,8 +40,7 @@ class SubtitleSelectionModelTest {
                 subtitleTrack(index = 1, language = "ja"),
             ),
             addonSubtitles = emptyList(),
-            preferredLanguage = "en",
-            secondaryPreferredLanguage = null,
+            preferredLanguages = listOf("en"),
             showOnlyPreferredLanguages = true,
             selectedLanguageKey = "ja",
         )
@@ -51,30 +49,41 @@ class SubtitleSelectionModelTest {
     }
 
     @Test
-    fun preferredOnlyModeIncludesResolvedDeviceLanguages() {
+    fun preferredOnlyModeKeepsSubtitlesWithoutALanguage() {
         val items = buildSubtitleLanguageItems(
-            subtitleTracks = listOf(subtitleTrack(index = 0, language = "en"), subtitleTrack(index = 1, language = "ja")),
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+                subtitleTrack(index = 2, language = "und"),
+            ),
             addonSubtitles = emptyList(),
-            preferredLanguage = SubtitleLanguageOption.DEVICE,
-            secondaryPreferredLanguage = null,
-            preferredLanguages = resolvePreferredSubtitleLanguageTargets(SubtitleLanguageOption.DEVICE, null, listOf("en-US")),
+            preferredLanguages = listOf("en"),
             showOnlyPreferredLanguages = true,
             selectedLanguageKey = SubtitleOffLanguageKey,
         )
-        assertEquals(listOf(SubtitleOffLanguageKey, "en"), items.map { it.key })
+
+        assertEquals(listOf(SubtitleOffLanguageKey, "en", SubtitleUnknownLanguageKey), items.map { it.key })
     }
 
     @Test
-    fun preferredOnlyModeWithoutPreferredLanguagesStillShowsAvailableLanguages() {
+    fun preferredOnlyModeShowsDeviceLanguages() {
         val items = buildSubtitleLanguageItems(
-            subtitleTracks = listOf(subtitleTrack(index = 0, language = "ja")),
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+                subtitleTrack(index = 2, language = "pl"),
+            ),
             addonSubtitles = emptyList(),
-            preferredLanguage = SubtitleLanguageOption.NONE,
-            secondaryPreferredLanguage = null,
+            preferredLanguages = resolvePreferredSubtitleLanguageTargets(
+                preferredSubtitleLanguage = SubtitleLanguageOption.DEVICE,
+                secondaryPreferredSubtitleLanguage = "pl",
+                deviceLanguages = listOf("en-US"),
+            ),
             showOnlyPreferredLanguages = true,
             selectedLanguageKey = SubtitleOffLanguageKey,
         )
-        assertEquals(listOf(SubtitleOffLanguageKey, "ja"), items.map { it.key })
+
+        assertEquals(listOf(SubtitleOffLanguageKey, "en", "pl"), items.map { it.key })
     }
 
     @Test
@@ -85,8 +94,7 @@ class SubtitleSelectionModelTest {
                 subtitleTrack(index = 1, language = "spa", label = "Español Latino"),
             ),
             addonSubtitles = emptyList(),
-            preferredLanguage = SubtitleLanguageOption.NONE,
-            secondaryPreferredLanguage = null,
+            preferredLanguages = emptyList(),
             showOnlyPreferredLanguages = false,
             selectedLanguageKey = SubtitleOffLanguageKey,
         )
@@ -149,9 +157,9 @@ class SubtitleSelectionModelTest {
     }
 
     @Test
-    fun emptySubtitleRailShowsFetchActionWhenNoLanguagesAreAvailable() {
+    fun emptySubtitleRailSaysNoSubtitlesWhenNoLanguagesAreAvailable() {
         assertEquals(
-            SubtitleOptionsRailEmptyContent.FETCH,
+            SubtitleOptionsRailEmptyContent.NO_SUBTITLES,
             subtitleOptionsRailEmptyContent(
                 selectedLanguageKey = SubtitleOffLanguageKey,
                 hasAvailableLanguages = false,

@@ -1,7 +1,11 @@
 package com.nuvio.app.features.library
 
-import androidx.compose.material.icons.rounded.CalendarMonth
+import com.nuvio.app.features.cloud.CloudMetadataRepository
+import com.nuvio.app.features.cloud.CloudLibraryViewSettings
+import com.nuvio.app.features.cloud.CloudTitleMeta
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import com.nuvio.app.core.memory.PlaybackActivity
+import androidx.compose.material.icons.rounded.CalendarMonth
 import com.nuvio.app.core.ui.background.isGlassUiActive
 import com.nuvio.app.core.ui.background.appGlassBackdrop
 import com.nuvio.app.core.ui.background.appBackgroundCover
@@ -216,6 +220,8 @@ fun LibraryScreen(
         if (CustomPosterScreen.LIBRARY in libraryPosterScreens) libraryPosterPattern else ""
     }
     val cloudUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
+    val cloudTitleMetas by CloudMetadataRepository.metas.collectAsStateWithLifecycle()
+    val cloudPosterMode by CloudLibraryViewSettings.posterMode.collectAsStateWithLifecycle()
     val cloudSettings by remember {
         DebridSettingsRepository.ensureLoaded()
         DebridSettingsRepository.uiState
@@ -603,6 +609,11 @@ fun LibraryScreen(
             if (sourceMode == LibraryViewMode.Cloud) {
                 cloudLibraryContent(
                     uiState = cloudUiState,
+                    posterMode = cloudPosterMode,
+                    titleMetas = cloudTitleMetas,
+                    gridColumns = gridColumns,
+                    onOpenTitle = { preview -> onPreviewClick?.invoke(preview) },
+                    onToggleViewMode = CloudLibraryViewSettings::toggle,
                     selectedProviderId = selectedProviderId,
                     selectedType = selectedType,
                     selectedCloudItemKey = selectedCloudItemKey,
@@ -807,10 +818,19 @@ fun LibraryScreen(
             onConnected = { selectedCloudItemKey = null },
         )
     }
+
+    CloudFixMatch.entry?.let { entry ->
+        CloudFixMatchSheet(entry = entry, onDismiss = { CloudFixMatch.entry = null })
+    }
 }
 
 private fun LazyListScope.cloudLibraryContent(
     uiState: CloudLibraryUiState,
+    posterMode: Boolean,
+    titleMetas: Map<String, CloudTitleMeta>,
+    gridColumns: Int,
+    onOpenTitle: (MetaPreview) -> Unit,
+    onToggleViewMode: () -> Unit,
     selectedProviderId: String?,
     selectedType: CloudLibraryItemType?,
     selectedCloudItemKey: String?,
@@ -907,6 +927,8 @@ private fun LazyListScope.cloudLibraryContent(
                             onProviderSelected = onProviderSelected,
                             onTypeSelected = onTypeSelected,
                             onRefresh = onRefresh,
+                            posterMode = posterMode,
+                            onToggleViewMode = onToggleViewMode,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                         AnimatedVisibility(
@@ -969,6 +991,14 @@ private fun LazyListScope.cloudLibraryContent(
                             onActionClick = if (hasActiveFilter) null else onRefresh,
                         )
                     }
+                } else if (posterMode) {
+                    cloudPosterGrid(
+                        cloudItems = filteredItems,
+                        metas = titleMetas,
+                        columns = gridColumns,
+                        onOpenTitle = onOpenTitle,
+                        onOpenItem = onItemSelected,
+                    )
                 } else {
                     items(
                         items = filteredItems,
@@ -1092,6 +1122,8 @@ private fun CloudLibraryToolbar(
     onProviderSelected: (String?) -> Unit,
     onTypeSelected: (CloudLibraryItemType?) -> Unit,
     onRefresh: () -> Unit,
+    posterMode: Boolean,
+    onToggleViewMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val providerOptions = buildList {
@@ -1161,6 +1193,15 @@ private fun CloudLibraryToolbar(
                             ?.let(CloudLibraryItemType::valueOf)
                         onTypeSelected(type)
                     },
+                )
+            }
+            IconButton(onClick = onToggleViewMode) {
+                Icon(
+                    imageVector = if (posterMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                    contentDescription = stringResource(
+                        if (posterMode) Res.string.cloud_library_view_list else Res.string.cloud_library_view_posters,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = onRefresh) {
@@ -2082,6 +2123,7 @@ private fun LazyListScope.librarySections(
                         item = posterItem,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     ),
+                    isInLibrary = false,
                     onClick = if (entry.exiting) null else onPosterClick?.let { { it(item) } },
                     onLongClick = if (entry.exiting || entrySource == null) {
                         null

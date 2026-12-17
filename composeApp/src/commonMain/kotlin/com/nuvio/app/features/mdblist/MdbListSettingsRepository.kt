@@ -82,7 +82,6 @@ object MdbListSettingsRepository {
         MdbListSettingsStorage.saveRatingOrder(formatMdbListRatingOrder(normalized))
     }
 
-    /** Moves one provider badge to another's place; returns true when the order changed. */
     fun moveRatingProvider(fromProviderId: String, toProviderId: String): Boolean {
         ensureLoaded()
         if (fromProviderId == toProviderId) return false
@@ -90,7 +89,9 @@ object MdbListSettingsRepository {
         val fromIndex = current.indexOf(fromProviderId)
         val toIndex = current.indexOf(toProviderId)
         if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return false
-        val reordered = current.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+        val reordered = current.toMutableList().apply {
+            add(toIndex, removeAt(fromIndex))
+        }
         ratingOrder = reordered
         publish()
         MdbListSettingsStorage.saveRatingOrder(formatMdbListRatingOrder(reordered))

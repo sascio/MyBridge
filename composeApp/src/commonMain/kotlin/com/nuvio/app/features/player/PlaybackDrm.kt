@@ -26,6 +26,30 @@ data class PlaybackDrm(
         get() = scheme == PlaybackDrmScheme.ClearKey && clearKeys.isNotEmpty()
 
     override fun toString(): String = "PlaybackDrm(scheme=$scheme)"
+
+    val logDescription: String
+        get() = when {
+            hasLocalClearKeys -> "clearkey keys=${clearKeys.size}"
+            licenseUrl != null -> "${scheme.name.lowercase()} license"
+            else -> scheme.name.lowercase()
+        }
+}
+
+object PlaybackDrmRegistry {
+    private var byUrl: Map<String, PlaybackDrm> = emptyMap()
+
+    fun register(url: String, drm: PlaybackDrm?) {
+        val key = url.trim()
+        if (key.isEmpty()) return
+        val current = byUrl
+        if (drm == null) {
+            if (key in current) byUrl = current - key
+        } else if (current[key] != drm) {
+            byUrl = current + (key to drm)
+        }
+    }
+
+    fun forUrl(url: String?): PlaybackDrm? = url?.trim()?.let { byUrl[it] }
 }
 
 internal const val MpvBaseDemuxerLavfOptions = "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]"

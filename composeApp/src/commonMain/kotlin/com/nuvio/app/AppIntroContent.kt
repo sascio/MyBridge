@@ -18,12 +18,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.settings.AppBrandWordmark
+import com.nuvio.app.features.settings.AppIconOption
+import com.nuvio.app.features.settings.AppIconRepository
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 internal const val AppIntroMinDurationMs = 1300L
+internal const val AppLaunchIntroMaxDurationMs = 5000L
 
 @Composable
-internal fun AppIntroContent(modifier: Modifier = Modifier) {
+internal fun AppIntroContent(
+    modifier: Modifier = Modifier,
+    playIntro: Boolean = false,
+    onIntroFinished: () -> Unit = {},
+) {
+    if (playIntro) {
+        LaunchIntroContent(modifier = modifier, onIntroFinished = onIntroFinished)
+        return
+    }
     val contentAlpha = remember { Animatable(0f) }
     val contentScale = remember { Animatable(0.92f) }
 
@@ -52,6 +66,25 @@ internal fun AppIntroContent(modifier: Modifier = Modifier) {
             StreamBridgeBrandLockup(showTagline = true)
             Spacer(modifier = Modifier.height(tokens.spacing.sectionGap))
             NuvioLoadingIndicator(color = tokens.colors.accent)
+        }
+    }
+}
+
+@Composable
+private fun LaunchIntroContent(modifier: Modifier, onIntroFinished: () -> Unit) {
+    val iconState by remember {
+        AppIconRepository.ensureLoaded()
+        AppIconRepository.state
+    }.collectAsStateWithLifecycle()
+    val launchIcon = if (isIos) AppIconOption.ORIGINAL else iconState.selected
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.nuvio.colors.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalLaunchIcon provides launchIcon) {
+            LaunchAnimation(onFinished = onIntroFinished)
         }
     }
 }

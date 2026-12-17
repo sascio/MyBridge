@@ -65,7 +65,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else {
                 val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
                     .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileDataAllowed()) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 val operation = WorkManager.getInstance(context).enqueueUniqueWork(
@@ -81,7 +81,15 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 }, ContextCompat.getMainExecutor(context))
             }
         } catch (error: Exception) {
-            fail(transfer, error)
+            if (Build.VERSION.SDK_INT >= 34) {
+                store.update(item.fileName, transfer.generation) {
+                    it.copy(item = it.item.copy(status = DownloadStatus.Queued, errorMessage = null))
+                }
+                cancelScheduled(transfer)
+                Log.w(TAG, "Download is queued until the app returns to foreground", error)
+            } else {
+                fail(transfer, error)
+            }
         }
         return store.get(item.fileName) ?: transfer
     }
@@ -90,7 +98,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            // Matches DownloadNetworkGuard's unmetered rule, so the queue and the OS agree.
+            .setRequiredNetworkType(if (mobileDataAllowed()) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
             .setPersisted(true)
             .setEstimatedNetworkBytes(transfer.item.totalBytes ?: JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), 0L)
             .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
@@ -99,6 +108,11 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 putString(GENERATION, transfer.generation)
             })
             .build()
+
+    private fun mobileDataAllowed(): Boolean {
+        DownloadsSettingsRepository.ensureLoaded()
+        return DownloadsSettingsRepository.allowMobileDataDownloads.value
+    }
 
     @RequiresApi(34)
     private fun jobScheduler(): JobScheduler =
@@ -111,10 +125,24 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else item
         if (transfer.item.status == DownloadStatus.Downloading && Build.VERSION.SDK_INT >= 34 &&
             jobScheduler().getPendingJob(transfer.jobId) == null) {
-            pause(item.fileName)
+            reschedule(item.fileName)
             transfer = store.get(item.fileName) ?: transfer
         }
-        return transfer.item
+        return if (item.status == DownloadStatus.Queued) item else transfer.item
+    }
+
+    fun reschedule(fileName: String) {
+        val transfer = store.get(fileName) ?: return
+        if (transfer.item.status != DownloadStatus.Downloading) return
+        val scheduled = if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                jobScheduler().schedule(buildJob(transfer)) == JobScheduler.RESULT_SUCCESS
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not reschedule download $fileName", error)
+                false
+            }
+        } else false
+        if (!scheduled) pause(fileName)
     }
 
     fun pause(fileName: String) {
@@ -141,6 +169,13 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 }
             }
         }
+    }
+
+    fun clearUnfinishedTransfers() {
+        store.transfers.value.values
+            .filter { it.item.status != DownloadStatus.Completed }
+            .map { it.item.fileName }
+            .forEach(::remove)
     }
 
     private fun cancelScheduled(transfer: AndroidDownloadTransfer) {
@@ -181,7 +216,12 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastProgressAt >= 1_000L || bytes == total) {
                     lastProgressAt = now
-                    updateActive(transfer) { it.withDownloadProgress(bytes, total) }?.let(onProgress)
+                    updateActive(transfer) {
+                        it.copy(
+                            retryCount = if (bytes > it.item.downloadedBytes) 0 else it.retryCount,
+                            item = it.item.copy(downloadedBytes = bytes, totalBytes = total),
+                        )
+                    }?.let(onProgress)
                 }
             }
 
@@ -275,17 +315,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            // Read and update the retry budget under the store lock: this run may
-            // have made progress since its immutable starting snapshot was created.
-            var retry = false
-            updateActive(transfer) { current ->
-                retry = shouldRetryAndroidDownload(error, current.retryCount)
-                if (retry) current.copy(retryCount = current.retryCount + 1)
-                else current.copy(item = current.item.copy(
-                    status = DownloadStatus.Failed,
-                    errorMessage = error.message ?: "Download failed",
-                ))
-            }
+            if (!isActive(transfer)) return@withLock false
+            val retry = shouldRetryAndroidDownload(error, transfer.retryCount)
+            if (retry) updateActive(transfer) { it.copy(retryCount = it.retryCount + 1) }
+            else fail(transfer, error)
             retry
         } finally {
             subtitles.cancel()
@@ -349,14 +382,6 @@ internal class AndroidDownloadScheduler(val context: Context) {
         private const val TAG = "NuvioDownloads"
     }
 }
-
-// Enhanced 1.0.0 resets the consecutive-failure budget once new bytes arrive.
-// A repeated or backward progress report must not reset it.
-internal fun AndroidDownloadTransfer.withDownloadProgress(bytes: Long, total: Long?): AndroidDownloadTransfer =
-    copy(
-        retryCount = if (bytes > item.downloadedBytes) 0 else retryCount,
-        item = item.copy(downloadedBytes = bytes, totalBytes = total),
-    )
 
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {

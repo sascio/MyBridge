@@ -67,6 +67,14 @@
 		<string>open-vidhub</string>
 	</array>
 	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchSymbol</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<false/>
+	</dict>
 	<dict/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

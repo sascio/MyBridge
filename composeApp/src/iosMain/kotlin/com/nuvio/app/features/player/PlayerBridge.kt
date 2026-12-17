@@ -14,6 +14,7 @@ interface NuvioPlayerBridge {
         audioUrl: String?,
         headersJson: String?,
         subtitlesJson: String? = null,
+        // libmpv `demuxer-lavf-o` value (ClearKey keys).
         demuxerOptions: String? = null,
     )
     fun play()
@@ -49,6 +50,8 @@ interface NuvioPlayerBridge {
         gamma: Int,
     )
     fun configureAudioOutput(audioOutput: String)
+    fun setAnimeShaderPaths(paths: List<String>)
+    fun setMotionInterpolation(enabled: Boolean)
     fun setNightMode(enabled: Boolean, filter: String, label: String)
     fun isNightModeSupported(): Boolean
     fun setPlaybackSpeed(speed: Float)
@@ -113,6 +116,7 @@ interface NuvioPlayerBridge {
     fun setKeyboardShortcutHandler(handler: ((String) -> Unit)?)
     fun getProperty(name: String): String
     fun destroy()
+    fun releaseForExit()
 }
 
 fun interface SubtitleTextHandler {

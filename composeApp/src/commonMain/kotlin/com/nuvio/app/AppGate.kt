@@ -1,6 +1,7 @@
 package com.nuvio.app
 
 import com.nuvio.app.features.settings.PreloadAppBrandWordmark
+import com.nuvio.app.features.settings.ThemeSettingsRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -176,8 +177,9 @@ internal fun AppGate(
     // of replaying the cold-start profile gate (see restoredSessionGateAction).
     var mainGateProfileIndex by rememberSaveable { mutableIntStateOf(NO_PROFILE_INDEX) }
     var introHoldElapsed by rememberSaveable { mutableStateOf(false) }
+    val playLaunchIntro = remember { !introHoldElapsed }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(AppIntroMinDurationMs)
+        kotlinx.coroutines.delay(if (playLaunchIntro) AppLaunchIntroMaxDurationMs else AppIntroMinDurationMs)
         introHoldElapsed = true
     }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
@@ -224,6 +226,15 @@ internal fun AppGate(
         profileTransitionOrigin = origin
         profileSelectionLoading = true
         profileSelectionTransitionActive = true
+    }
+
+    fun afterProfilePreload(profile: NuvioProfile, select: () -> Unit) {
+        ThemeSettingsRepository.applyProfileTheme(profile.profileIndex)
+        gateScope.launch {
+            ProfileRepository.preload(profile.profileIndex)
+            if (transitioningProfile?.profileIndex != profile.profileIndex) return@launch
+            select()
+        }
     }
 
     LaunchedEffect(profileSelectionTransitionActive) {
@@ -615,7 +626,11 @@ internal fun AppGate(
         ) { currentGate ->
             when (currentGate) {
                 AppGateScreen.Loading.name -> {
-                    AppIntroContent(modifier = Modifier.fillMaxSize())
+                    AppIntroContent(
+                        modifier = Modifier.fillMaxSize(),
+                        playIntro = playLaunchIntro,
+                        onIntroFinished = { introHoldElapsed = true },
+                    )
                 }
                 AppGateScreen.Auth.name -> {
                     AuthScreen(

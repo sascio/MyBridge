@@ -5,6 +5,8 @@ import com.nuvio.app.features.servers.ServerPlaybackTarget
 import com.nuvio.app.features.usenet.UsenetRepository
 import kotlinx.serialization.Serializable
 
+const val DOWNLOADED_ADDON_ID = "downloaded"
+
 @Serializable
 data class StreamSubtitle(
     val url: String,
@@ -236,6 +238,8 @@ data class StreamBehaviorHints(
     val videoSize: Long? = null,
     val filename: String? = null,
     val proxyHeaders: StreamProxyHeaders? = null,
+    // ClearKey DRM pairs as `kid:key,kid:key` (hex), see [toStreamClearKeys].
+    val clearKeys: String? = null,
 )
 
 data class StreamProxyHeaders(
@@ -330,6 +334,12 @@ data class AddonStreamGroup(
     val isLoading: Boolean = false,
     val error: String? = null,
 )
+
+val StreamItem.isLocalDownload: Boolean
+    get() = addonId == DOWNLOADED_ADDON_ID
+
+val AddonStreamGroup.isLocalDownload: Boolean
+    get() = addonId == DOWNLOADED_ADDON_ID
 
 enum class StreamsEmptyStateReason {
     NoAddonsInstalled,

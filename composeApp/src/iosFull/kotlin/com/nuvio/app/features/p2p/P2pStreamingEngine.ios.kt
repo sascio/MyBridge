@@ -10,6 +10,8 @@ import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_EVENT_TORRENT_ERROR
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_EVENT_TORRENT_METADATA_READY
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_STATUS_NO_EVENT
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_STATUS_OK
+import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_STORAGE_DISK
+import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_STORAGE_MEMORY
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_STREAM_FLAG_VERIFIED_ONLY
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_TORRENT_PROFILE_BALANCED
 import com.nuvio.app.features.p2p.native.NUVIO_ENGINE_TORRENT_PROFILE_FAST

@@ -14,10 +14,6 @@ data class MdbListSettings(
     val useAudience: Boolean = true,
     val useMal: Boolean = true,
     val showOnHero: Boolean = false,
-    /**
-     * The order provider badges are shown in. Defaults to the built-in priority
-     * order so a profile that never reorders keeps its previous appearance.
-     */
     val ratingOrder: List<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER,
     val accountScope: MdbListAuthScope? = null,
 ) {
@@ -65,11 +61,6 @@ data class MdbListSettings(
         normalizeMdbListRatingOrder(ratingOrder).filter(::isProviderEnabled)
 }
 
-/**
- * Makes a stored provider order safe to use: trims and lowercases entries, drops anything
- * that is not a known provider, removes duplicates, and appends any provider the order did
- * not mention so a new provider appears instead of vanishing.
- */
 fun normalizeMdbListRatingOrder(order: List<String>): List<String> {
     val validProviders = MdbListMetadataService.PROVIDER_PRIORITY_ORDER
     val validSet = validProviders.toSet()
@@ -89,17 +80,14 @@ fun normalizeMdbListRatingOrder(order: List<String>): List<String> {
     return normalized
 }
 
-/** Reads a comma-separated stored order; blank falls back to the default priority order. */
 fun parseMdbListRatingOrder(raw: String?): List<String> {
     if (raw.isNullOrBlank()) return MdbListMetadataService.PROVIDER_PRIORITY_ORDER
     return normalizeMdbListRatingOrder(raw.split(","))
 }
 
-/** Serializes an order back to the comma-separated form storage keeps. */
 fun formatMdbListRatingOrder(order: List<String>): String =
     normalizeMdbListRatingOrder(order).joinToString(",")
 
-/** Applies a chosen provider order to the ratings already fetched. */
 fun orderRatingsForDisplay(
     ratings: List<MetaExternalRating>,
     order: List<String> = emptyList(),

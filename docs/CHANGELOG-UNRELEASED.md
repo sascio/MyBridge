@@ -544,3 +544,15 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   consent/runs, tracking completion bar/player run reporting, ClearKey add-on
   DRM, subtitle RTL BiDi, Smart Downloads, server original-file downloads.
   See `docs/SOURCE-SYNC-MATRIX.md` for the per-commit list.
+- Android/iOS app icons: add the supporters' gold app icon option (mipmap and
+  Xcode `AppIconGold` set) with its own splash/launch assets, and match the
+  platform splash logo and JSON animation to the chosen icon
+  (`splash_<icon>.json`, per-icon `ic_splash_logo_*` drawables). The Android
+  splash themes move from `values-v31` into `values` so the per-icon themes
+  apply on every API level.
+- Completed the beta.9 base and locale string resources that the import left
+  out: the download filter strings, the `strings_mdblist.xml` rating-order keys
+  for `fr`/`pt-rBR`, the 18 rating artwork PNGs, and the six download strings in
+  the default locale. Fixed duplicated resource keys and merge-corrupted
+  `values-vi`, `values-zh` and `strings_cloud_posters.xml` resource files, and
+  restored StreamBridge branding in `values-pt`.

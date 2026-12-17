@@ -124,6 +124,8 @@ pass ports individual commits, not the range.
 | Download speed sampling at 500 ms with ms-precision rates | beta.9 `DownloadSpeeds.kt` |
 | `DownloadItem.bingeGroup` from stream behavior hints | `014d5cee4` |
 | AniList title matching without an id mapping, caught-up airing seeds | `7febde4b8`, `ef0569cfa` |
+| Supporters' gold app icon and per-icon splash/launch art | `5321f0659`, `cfe16f13b`, `fb0254c8f` |
+| Beta.9 base/locale strings, rating-icon PNGs and `strings_cloud_posters.xml` | beta.9 resource tree |
 
 Not ported (recorded): seek-bar filmstrip/picture-maker tuning (`010a009f6`,
 `1be28a78c`, `458ec3fcd`, `5d187a47d`), library status sync/tabs
@@ -149,3 +151,12 @@ background note (`5c7bfea1c`, reverted upstream in `284058afd`).
 Also in the beta.9 pass: `DownloadItem.bingeGroup` and the AniList resolver
 below are cherry-picks; `values-pl` only supplied the two new download
 strings (the rest of the locale gaps are tracked separately).
+
+Deliberately not carried: upstream's split Media3 AARs (`lib-common`,
+`lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
+`lib-exoplayer-hls`). StreamBridge pins the Enhanced 1.0.0 Media3 set
+(`composeApp/libs/NOTICE.md`, `scripts/verify-enhanced-media3.py`), which
+rejects those module names; adding `lib-extractor-release.aar` would break that
+gate and overlap the Maven Media3 dependencies. The splash-logo drawables and
+`splash_<icon>.json` files are the beta.9 versions so the launch logo matches
+the selected icon.

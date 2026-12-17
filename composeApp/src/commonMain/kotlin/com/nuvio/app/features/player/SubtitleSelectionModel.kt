@@ -11,7 +11,7 @@ internal data class SubtitleLanguageItem(
 internal enum class SubtitleOptionsRailEmptyContent {
     NONE,
     LOADING,
-    FETCH,
+    NO_SUBTITLES,
 }
 
 internal sealed interface SubtitleSelectionOption {
@@ -64,9 +64,7 @@ internal fun addonSubtitlesStructureKey(subtitles: List<AddonSubtitle>): String 
 internal fun buildSubtitleLanguageItems(
     subtitleTracks: List<SubtitleTrack>,
     addonSubtitles: List<AddonSubtitle>,
-    preferredLanguage: String,
-    secondaryPreferredLanguage: String?,
-    preferredLanguages: List<String> = listOfNotNull(preferredLanguage, secondaryPreferredLanguage),
+    preferredLanguages: List<String>,
     showOnlyPreferredLanguages: Boolean,
     selectedLanguageKey: String,
 ): List<SubtitleLanguageItem> {
@@ -83,7 +81,11 @@ internal fun buildSubtitleLanguageItems(
     val preferredOrder = preferredLanguages.mapNotNull { it.toPreferredSubtitleKey() }.distinct()
     val preferredKeys = preferredOrder.toSet()
     val visibleEntries = counts.entries.filter { entry ->
-        !showOnlyPreferredLanguages || preferredKeys.isEmpty() || entry.key in preferredKeys || entry.key == selectedLanguageKey
+        !showOnlyPreferredLanguages ||
+            preferredKeys.isEmpty() ||
+            entry.key in preferredKeys ||
+            entry.key == selectedLanguageKey ||
+            entry.key == SubtitleUnknownLanguageKey
     }
     val sortedEntries = visibleEntries.sortedWith(
         compareBy<Map.Entry<String, Int>>(
@@ -126,7 +128,7 @@ internal fun subtitleOptionsRailEmptyContent(
     return if (isLoadingAddonSubtitles) {
         SubtitleOptionsRailEmptyContent.LOADING
     } else {
-        SubtitleOptionsRailEmptyContent.FETCH
+        SubtitleOptionsRailEmptyContent.NO_SUBTITLES
     }
 }
 
@@ -162,6 +164,7 @@ internal fun selectedSubtitleOptionId(
 internal fun subtitleLanguageKey(language: String?): String {
     val normalized = normalizeLanguageCode(language) ?: return SubtitleUnknownLanguageKey
     return when (normalized) {
+        "und", "unk", "unknown" -> SubtitleUnknownLanguageKey
         "pt-br", "es-419" -> normalized
         else -> normalized.substringBefore('-').ifBlank { SubtitleUnknownLanguageKey }
     }
