@@ -3532,4 +3532,6 @@
     <string name="live_tv_recording_status_partial">Partly recorded</string>
     <string name="live_tv_recording_status_failed">Failed</string>
     <string name="live_tv_recording_size">%1$s</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Modern libmpv renderer with higher quality processing.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Compatibility renderer for devices that have issues with GPU next.</string>
 </resources>
