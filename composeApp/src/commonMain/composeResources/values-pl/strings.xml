@@ -2560,4 +2560,6 @@
     <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
     <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
+    <string name="downloads_torrent_waiting">Czekam na inne pobieranie z tego torrenta</string>
+    <string name="downloads_enqueue_p2p_disabled">Włącz strumieniowanie P2P w ustawieniach, aby pobierać torrenty</string>
 </resources>

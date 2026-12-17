@@ -119,10 +119,33 @@ pass ports individual commits, not the range.
 | Position-aware continue-watching resume | `aaceeca8f` |
 | Buffering ring, post-splash status bar, jelly tab font | `1f3b54353`, `fbba9a3ad`, `f60d4fe29` |
 | `nuvio-engine` 0.1.7 → 0.1.9 (Android AAR + iOS pin) | engine release |
+| Torrent/P2P offline downloads (`NuvioStreamMode.DOWNLOAD`, download stream stats, queueing) | `e7256b12c` + engine 0.1.9 |
+| Live TV section refresh progress (spinner, tap guard, completion/failure toast) | `802a45810` |
+| Download speed sampling at 500 ms with ms-precision rates | beta.9 `DownloadSpeeds.kt` |
+| `DownloadItem.bingeGroup` from stream behavior hints | `014d5cee4` |
+| AniList title matching without an id mapping, caught-up airing seeds | `7febde4b8`, `ef0569cfa` |
 
-Not ported (recorded, engine API is now ready): torrent-download stream mode
-(`e7256b12c`, needs `NuvioStreamMode`/peer stats from engine 0.1.8 — available
-now), seek-bar filmstrip/picture-maker tuning (`010a009f6`, `1be28a78c`,
-`458ec3fcd`, `5d187a47d`), library status sync/tabs (`0e9dbfda1`, `b5b23919f`,
-`496af0918`), Trakt snapshot sync (`1c9c45073`), Simkl rewatches (`fb6966aea`),
-a short clip completion latch (`5a7142c5a`, its helper is absent in this base).
+Not ported (recorded): seek-bar filmstrip/picture-maker tuning (`010a009f6`,
+`1be28a78c`, `458ec3fcd`, `5d187a47d`), library status sync/tabs
+(`0e9dbfda1`, `b5b23919f`, `496af0918`), **trakt snapshot sync rewrite**
+(`242082bfa` + `Trakt{AddonEpisodeCache,HistoryService,MutationReceipt,}`,
+`RefreshPolicy`, `SnapshotProjection`, `SyncEngine`, `SyncModels`,
+`SyncRemote`, `SyncRepository`, `SyncStorage`, `TraktWatchedEpisodeMappings`,
+`WatchProgressSourceSettingsOutbox` — 12 new files, ~2000 lines, depends on
+the beta.9 `TrackingProgressProvider` completion-bar contract), **Simkl
+rewatch consent/runs** (`SimklRewatchConsentRepository`, `SimklRewatchMode`,
+`SimklRewatchRuns`, `RewatchPromptHost`, `RewatchRunPosition` — 55 commits,
+561 lines of new model code plus prompt UI and snapshot fields),
+**tracking completion bar / player run reporting** (`0896d351a`, `11732f9bd`,
+`6211be6e3` — needs `TRACKING_COMPLETION_BAR_PERCENT` and the rewatch runs),
+ClearKey add-on DRM (`8f42a9527`, `32ed21631` — 24 files incl. iOS mpv
+bridge), subtitles RTL BiDi (`c63cbe057` — 2369 lines, Robolectric),
+Smart Downloads (`88bc7be83` — beta.9 `Queued` status and concurrency,
+832-line manager), server original-file downloads (`34324278e`), Android
+storage stats for the custom download folder (`c984d208c` — no
+`DownloadsStorageStats` expectation in this base), and the iOS torrent
+background note (`5c7bfea1c`, reverted upstream in `284058afd`).
+
+Also in the beta.9 pass: `DownloadItem.bingeGroup` and the AniList resolver
+below are cherry-picks; `values-pl` only supplied the two new download
+strings (the rest of the locale gaps are tracked separately).

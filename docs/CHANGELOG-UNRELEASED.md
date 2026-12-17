@@ -521,3 +521,26 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   session activation helper explicitly instead of failing to resolve it.
 - Run the self-signed-certificate playlist test against an IPv4 loopback fixture bound
   to 127.0.0.1, so it reaches the TLS handshake instead of failing to connect on ::1.
+
+## 1.1.0-beta.9 integration (not released)
+
+- Offline torrent downloads: a magnet/torrent stream can be enqueued as a P2P
+  download. The engine opens a download stream in the background, the UI shows
+  the queued/waiting state and live peer/rate statistics, and finished files are
+  merged into the downloads library with the usual subtitle/skip-index options.
+  On Android the scheduler marks the transfer foreground; on iOS it runs through
+  the in-app delegate with range resume (206/416-aware).
+- Live TV: refreshing channels, EPG or Sports spins the section icon, ignores
+  repeat taps and toasts the outcome; strings localized for `id`/`in`/`pl`.
+- Download speed sampling now uses 500 ms samples with millisecond-precision
+  byte deltas and resets the baseline when the byte count moves backwards.
+- Remember the stream's `bingeGroup` on each download item (from
+  `behaviorHints.bingeGroup`).
+- AniList tracking: when a reference has no Anime ID mapping, the resolver
+  searches by title (romaji/english/native/userPreferred + synonyms, ±1 year)
+  and accepts non-anime Simkl cross-ids; caught-up airing anime with progress
+  stay in Continue Watching as next-up seeds.
+- Recorded but not ported: Trakt snapshot sync rewrite, Simkl rewatch
+  consent/runs, tracking completion bar/player run reporting, ClearKey add-on
+  DRM, subtitle RTL BiDi, Smart Downloads, server original-file downloads.
+  See `docs/SOURCE-SYNC-MATRIX.md` for the per-commit list.
