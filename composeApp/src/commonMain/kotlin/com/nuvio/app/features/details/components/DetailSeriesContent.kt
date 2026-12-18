@@ -359,7 +359,7 @@ fun DetailSeriesContent(
                                     userRating = rememberUserRating(userRatingTarget),
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
-                                    tmdbRating = episode.tmdbRating.takeIf {
+                                    tmdbRating = (episode.tmdbRating ?: episode.rating).takeIf {
                                         episode.seasonEpisodeKey()?.let { episodeRatings[it] } == null
                                     },
                                     imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
@@ -945,7 +945,7 @@ private fun EpisodeHorizontalRow(
                 userRating = rememberUserRating(userRatingTarget),
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
-                tmdbRating = episode.tmdbRating.takeIf {
+                tmdbRating = (episode.tmdbRating ?: episode.rating).takeIf {
                     episode.seasonEpisodeKey()?.let { episodeRatings[it] } == null
                 },
                 imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,

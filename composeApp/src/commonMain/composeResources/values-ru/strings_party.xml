@@ -4,13 +4,13 @@
     <string name="party_start_title">Смотреть вместе</string>
     <string name="party_start_description">Пригласите друзей. Каждый включает видео из своих источников, а просмотр остаётся синхронным.</string>
     <string name="party_start_action">Начать совместный просмотр</string>
-    <string name="party_sign_in_required">Войдите в аккаунт Nuvio, чтобы пользоваться совместным просмотром.</string>
+    <string name="party_sign_in_required">Войдите в аккаунт StreamBridge, чтобы пользоваться совместным просмотром.</string>
     <string name="party_unavailable">Совместный просмотр сейчас недоступен.</string>
     <string name="party_experimental">Совместный просмотр находится в экспериментальном режиме и может работать нестабильно.</string>
     <string name="party_code_label">Код комнаты</string>
     <string name="party_copy_invite">Копировать приглашение</string>
     <string name="party_invite_copied">Приглашение скопировано</string>
-    <string name="party_invite_message">Присоединяйтесь к совместному просмотру в Nuvio по коду %1$s\n%2$s</string>
+    <string name="party_invite_message">Присоединяйтесь к совместному просмотру в StreamBridge по коду %1$s\n%2$s\n\nВпервые в StreamBridge? %3$s</string>
     <string name="party_seats">%1$d из %2$d мест</string>
     <string name="party_host">Организатор</string>
     <string name="party_you">Вы</string>

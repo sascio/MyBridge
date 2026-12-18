@@ -125,7 +125,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else item
         if (transfer.item.status == DownloadStatus.Downloading && Build.VERSION.SDK_INT >= 34 &&
             jobScheduler().getPendingJob(transfer.jobId) == null) {
-            reschedule(item.fileName)
+            pause(item.fileName)
             transfer = store.get(item.fileName) ?: transfer
         }
         return if (item.status == DownloadStatus.Queued) item else transfer.item
@@ -198,7 +198,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 .connectionPool(ConnectionPool())
                 .build()
         } else downloadHttpClient
-        val subtitles = CoroutineScope(currentCoroutineContext()).launch {
+        try {
             try {
                 DownloadSubtitles.prepare(transfer.item, destination.toURI().toString())
             } catch (cancelled: CancellationException) {
@@ -206,8 +206,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } catch (error: Exception) {
                 Log.w(TAG, "Subtitle preparation failed for $fileName", error)
             }
-        }
-        try {
+            currentCoroutineContext().ensureActive()
+            if (!isActive(transfer)) return@withLock false
             var lastProgressAt = 0L
             val onHeaders: (Long?, String?) -> Unit = { total, validator ->
                 updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
@@ -246,7 +246,6 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     onProgress = reportProgress,
                 )
                 currentCoroutineContext().ensureActive()
-                subtitles.join()
                 updateActive(transfer) { current ->
                     val finalUri = AndroidDownloadExport.finalizePartial(partialDocument, fileName).toString()
                     runCatching { AndroidDownloadExport.moveSubtitles(destination, finalUri) }
@@ -288,7 +287,6 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
-            subtitles.join()
             if (!destination.isFile && !partialFile.renameTo(destination)) {
                 throw IOException("Could not finalize the downloaded file")
             }
@@ -321,7 +319,6 @@ internal class AndroidDownloadScheduler(val context: Context) {
             else fail(transfer, error)
             retry
         } finally {
-            subtitles.cancel()
             if (network != null) withContext(NonCancellable + Dispatchers.IO) { client.connectionPool.evictAll() }
         }
     }
