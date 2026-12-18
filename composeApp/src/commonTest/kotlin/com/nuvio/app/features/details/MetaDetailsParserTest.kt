@@ -47,34 +47,30 @@ class MetaDetailsParserTest {
 
 
     @Test
-    fun `parse preserves addon cast IDs through duplicate entries`() {
+    fun `an episode's IMDb id and numbering are read in any form without failing the meta`() {
         val result = MetaDetailsParser.parse(
             """
             {
               "meta": {
-                "id": "tt36586020",
-                "type": "movie",
-                "name": "Other Mommy",
-                "cast": ["Jessica Chastain", "Glenn Close"],
-                "app_extras": {
-                  "cast": [
-                    {"name":"Jessica Chastain","character":"Mom"},
-                    {"name":"jessica chastain","tmdbId":83002},
-                    {"name":"Glenn Close","tmdbId":"515"},
-                    {"name":"No ID","tmdbId":{"unexpected":7}},
-                    {"name":"Invalid ID","tmdbId":0}
-                  ]
-                }
+                "id": "kitsu:1",
+                "type": "series",
+                "name": "Show",
+                "videos": [
+                  { "id": "kitsu:1:1", "title": "1", "season": 1, "episode": 1, "imdb_id": "tt123", "imdbSeason": 2, "imdbEpisode": 1 },
+                  { "id": "kitsu:1:2", "title": "2", "season": 1, "episode": 2, "imdb_id": " tt123 ", "imdbSeason": "2", "imdbEpisode": "2" },
+                  { "id": "kitsu:1:3", "title": "3", "season": 1, "episode": 3, "imdb_id": 123, "imdbSeason": {"n": 2}, "imdbEpisode": 2.5 },
+                  { "id": "kitsu:1:4", "title": "4", "season": 1, "episode": 4, "imdb_id": "nm123", "imdbSeason": "S2", "imdbEpisode": -1 },
+                  { "id": "kitsu:1:5", "title": "5", "season": 1, "episode": 5 }
+                ]
               }
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
 
-        assertEquals(listOf(83002, 515, null, null), result.cast.map { it.tmdbId })
-        assertEquals("Jessica Chastain", result.cast.first().name)
-        assertEquals("Mom", result.cast.first().role)
+        assertEquals(listOf("tt123", "tt123", null, null, null), result.videos.map { it.imdbId })
+        assertEquals(listOf(2, 2, null, null, null), result.videos.map { it.imdbSeason })
+        assertEquals(listOf(1, 2, null, null, null), result.videos.map { it.imdbEpisode })
     }
-
 
     @Test
     fun `parse rejects null meta object without json object cast crash`() {
