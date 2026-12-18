@@ -46,9 +46,11 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
   `127.0.0.1` and addresses the loopback literal so it reaches TLS instead of failing
   to connect on `::1`.
 - nuvio-engine bumped to `0.1.9` (Android AAR
-  `lib-nuvio-engine-android-0.1.9.aar`, iOS `engine_version=0.1.9`). Upstream's
-  torrent-download stream feature (`e7256b12c`, engine 0.1.8+ `NuvioStreamMode` /
-  peer stats) is **not yet ported** - the engine API is ready for it.
+  `lib-nuvio-engine-android-0.1.9.aar`, iOS `engine_version=0.1.9`). The torrent
+  download stream feature (`e7256b12c`, engine 0.1.8+ `NuvioStreamMode` / peer
+  stats) IS ported in `ef43385f` and live (`DownloadRows.kt` shows
+  `connectedPeers`/`connectedSeeds`; `AndroidTorrentDownload.kt` and
+  `P2pStreaming*.kt` wire the engine).
 
 ## Release state - 0.1.23 (123)
 
