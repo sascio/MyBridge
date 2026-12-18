@@ -454,18 +454,6 @@ actual object PlayerSettingsStorage {
 
     actual fun loadShowSkipButtons(): Boolean? = loadBoolean(showSkipButtonsKey)
 
-    actual fun saveAvoidDisplayCutout(enabled: Boolean) {
-        saveBoolean(avoidDisplayCutoutKey, enabled)
-    }
-
-    actual fun loadLiftSubtitlesWithControls(): Boolean? = loadBoolean(liftSubtitlesWithControlsKey)
-
-    actual fun saveLiftSubtitlesWithControls(enabled: Boolean) {
-        saveBoolean(liftSubtitlesWithControlsKey, enabled)
-    }
-
-    actual fun loadShowSkipButtons(): Boolean? = loadBoolean(showSkipButtonsKey)
-
     actual fun saveShowSkipButtons(enabled: Boolean) {
         saveBoolean(showSkipButtonsKey, enabled)
     }
