@@ -18,7 +18,14 @@ agree, which is what makes a release labelled 0.1.23 unambiguously 0.1.23.
 
 ## Android
 
-- `Run unit tests`: **success**, 3649 tests, on `e1c6dcc` (run `49050609230`).
+- `Run unit tests`: **success** on `31ccc565` (run `50243700348`, rerun of the failed
+  job; the first attempt hit a timing flake in `TraktHistoryServiceTest`, code that
+  is byte-identical to upstream `1.1.0-beta.9` and passed on every other run).
+- The `1.1.0-beta.9` integration pass also repaired the failures from run
+  `50229968349`: the episode rating fallback in `DetailSeriesContent`, the `pt`/`ru`
+  party strings, the `openPreview` preload that touched `Dispatchers.Main`, the
+  download scheduler's `restore()`/subtitle ordering, and the duplicated iOS
+  `PlayerSettingsStorage` accessors.
 - APK identity from the built artifact, not the config:
 
   ```
@@ -30,8 +37,12 @@ agree, which is what makes a release labelled 0.1.23 unambiguously 0.1.23.
 
 ## iOS
 
-- `iOS simulator Kotlin tests`: **success** on `757b8d6`, which compiles and runs the
-  shared `commonTest` suite for Kotlin/Native.
+- `iOS simulator Kotlin tests`: **success** on `31ccc565` (run `50243716475`), which
+  compiles and runs the shared `commonTest` suite for Kotlin/Native.
+- That job caught three iOS-only defects during this pass, all fixed: `putIfAbsent`
+  (JVM-only), duplicated `PlayerSettingsStorage.ios.kt` accessors, and backticked
+  `commonTest` names containing commas/parentheses that Kotlin/Native rejects as
+  symbol names. The source preflight now reports all three.
 - That job is also what found the first real iOS-only defect in this pass: `putIfAbsent`
   is a JVM-only `Map` extension, so `commonMain` compiled for Android and failed for
   Kotlin/Native with `Unresolved reference 'putIfAbsent'`. Replaced with a membership
@@ -48,12 +59,11 @@ the pinned version in the APK identity fixtures).
 
 ## Not yet done
 
-- Production-signed APKs attached to a draft: the draft job downloads
-  `StreamBridge-production-full-release-apk`, which only exists when the production
-  keystore secrets are configured. Debug-signed APKs are never substituted.
-- Unsigned IPA attached to a draft.
-- The draft release itself, which also requires a `v0.1.23` tag pointing at the release
-  commit; the workflow verifies the tag ref before it creates anything.
+- The draft release itself: `release-draft.yml` triggers on the `v0.1.23` tag push
+  (or a manual dispatch with `tag: v0.1.23`). The v0.1.22 run (`47204888012`) shows
+  the production keystore secrets are configured, so both the production-signed APKs
+  and the unsigned IPA can be attached once the tag exists.
+- Nothing is published automatically: the release is created with `--draft` only.
 
 ## The assemble step, and a mistake worth recording
 

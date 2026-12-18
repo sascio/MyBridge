@@ -33,15 +33,18 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- `93ad9c8a3` build run `50046022804` (attempt 2): **success** - Android unit tests
-  (including the certificate/playlist fixtures), APK assemble, lint, and all
-  verification steps. Attempt 1 failed only `Script tests` on
-  `test_bootstrap_fast_forwards_pinned_ancestor_verifies_and_never_sends`
-  (an ERROR, passed 5/5 locally, passed on rerun -> CI flake).
-- iOS simulator run `50045955713` (`99dbde185`) still in progress; the previous
-  failure `Unresolved reference 'setActive'` in
-  `LiveTvMultiviewAudio.ios.kt` is fixed by importing `platform.AVFAudio.setActive`
-  (Objective-C category -> Kotlin/Native package-level extension).
+- **`31ccc565`**: `Build Stream Bridge` run `50243700348` **success** (first attempt
+  hit a timing flake in `TraktHistoryServiceTest`, code byte-identical to upstream
+  `1.1.0-beta.9`; rerun green) and `iOS simulator Kotlin tests` run `50243716475`
+  **success**.
+- Run `50229968349` (`d46a7665`) had 12 unit-test failures, all fixed in `61678d0f`:
+  `DetailSeriesContent` episode-rating fallback, `pt`/`ru` party strings,
+  `openPreview` `MetaDetailsRepository.load` preload (`Dispatchers.Main`),
+  `AndroidDownloadScheduler.restore()` pause + subtitle-before-video ordering.
+- `b83f74ec` removed duplicated `PlayerSettingsStorage.ios.kt` accessors;
+  `31ccc565` renamed backticked `commonTest` names containing `,`/`()` for
+  Kotlin/Native and taught `scripts/kotlin-source-preflight.py` to reject them.
+- `93ad9c8a3` build run `50046022804` (attempt 2): **success** (earlier baseline).
 - The certificate test in `LiveTvPlaylistHttpAndroidTest` binds its HTTPS fixtures to
   `127.0.0.1` and addresses the loopback literal so it reaches TLS instead of failing
   to connect on `::1`.
@@ -63,12 +66,11 @@ Done and passing locally:
 - `docs/RELEASE-VERIFICATION-0.1.23.md` records all of the above
 
 Remaining, and why:
-- A Draft Release needs `release-draft.yml`, which needs `v0.1.23` to exist as a tag
-  (`--verify-tag-ref`). Creating the tag by hand does not build anything.
-- Its `android` job **fails closed** without four secrets:
-  `NUVIO_RELEASE_STORE_BASE64`, `NUVIO_RELEASE_STORE_PASSWORD`,
-  `NUVIO_RELEASE_KEY_ALIAS`, `NUVIO_RELEASE_KEY_PASSWORD`. Debug-signed APKs must never
-  substitute. The `ios` job needs no signing secrets.
+- `release-draft.yml` triggers on the `v0.1.23` tag push (or manual dispatch), and its
+  `android` job **fails closed** without four secrets: `NUVIO_RELEASE_STORE_BASE64`,
+  `NUVIO_RELEASE_STORE_PASSWORD`, `NUVIO_RELEASE_KEY_ALIAS`,
+  `NUVIO_RELEASE_KEY_PASSWORD`. The v0.1.22 draft run (`47204888012`) succeeded end to
+  end, so those secrets are configured.
 - `store.json` stays at 0.1.22: it lists published releases only.
 
 Safety confirmed: nothing auto-publishes. `gh release create` is hardcoded `--draft`;
