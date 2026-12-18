@@ -33,10 +33,15 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- **`31ccc565`**: `Build Stream Bridge` run `50243700348` **success** (first attempt
-  hit a timing flake in `TraktHistoryServiceTest`, code byte-identical to upstream
-  `1.1.0-beta.9`; rerun green) and `iOS simulator Kotlin tests` run `50243716475`
-  **success**.
+- **`5d34d8c9`**: `Build Stream Bridge` run `50257455456` **success** and
+  `iOS simulator Kotlin tests` run `50257498388` **success**.
+- `TraktHistoryServiceTest` flaked on `31ccc565` and `99df2d01` (two different
+  tests). Root cause: `TraktSyncRepository.refreshAsync` read `profileGeneration`
+  after suspending, so a refresh queued before a sign-out/profile switch adopted the
+  next generation and overwrote the next snapshot (in tests, the next test's seeded
+  fixture). Fixed in `5d34d8c9`: the target profile/generation is captured when the
+  refresh is requested; `awaitPendingRefreshes()` lets the test fixture settle queued
+  refreshes; regression test in `TraktSyncRepositoryTest`.
 - Run `50229968349` (`d46a7665`) had 12 unit-test failures, all fixed in `61678d0f`:
   `DetailSeriesContent` episode-rating fallback, `pt`/`ru` party strings,
   `openPreview` `MetaDetailsRepository.load` preload (`Dispatchers.Main`),

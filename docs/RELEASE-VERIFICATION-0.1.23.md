@@ -18,9 +18,13 @@ agree, which is what makes a release labelled 0.1.23 unambiguously 0.1.23.
 
 ## Android
 
-- `Run unit tests`: **success** on `31ccc565` (run `50243700348`, rerun of the failed
-  job; the first attempt hit a timing flake in `TraktHistoryServiceTest`, code that
-  is byte-identical to upstream `1.1.0-beta.9` and passed on every other run).
+- `Run unit tests`: **success** on `5d34d8c9` (run `50257455456`).
+- `TraktHistoryServiceTest` failed intermittently on two consecutive commits. The
+  cause was a real race, not a flaky assertion: `refreshAsync` read the profile
+  generation after suspending, so a refresh queued before a sign-out or profile
+  switch could adopt the next generation and overwrite the next snapshot. The target
+  is now captured when the refresh is requested, with a regression test in
+  `TraktSyncRepositoryTest`.
 - The `1.1.0-beta.9` integration pass also repaired the failures from run
   `50229968349`: the episode rating fallback in `DetailSeriesContent`, the `pt`/`ru`
   party strings, the `openPreview` preload that touched `Dispatchers.Main`, the
@@ -37,7 +41,7 @@ agree, which is what makes a release labelled 0.1.23 unambiguously 0.1.23.
 
 ## iOS
 
-- `iOS simulator Kotlin tests`: **success** on `31ccc565` (run `50243716475`), which
+- `iOS simulator Kotlin tests`: **success** on `5d34d8c9` (run `50257498388`), which
   compiles and runs the shared `commonTest` suite for Kotlin/Native.
 - That job caught three iOS-only defects during this pass, all fixed: `putIfAbsent`
   (JVM-only), duplicated `PlayerSettingsStorage.ios.kt` accessors, and backticked
