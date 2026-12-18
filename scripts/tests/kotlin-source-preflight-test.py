@@ -190,6 +190,42 @@ class KotlinSourcePreflightTest(unittest.TestCase):
         )
         self.assertEqual(self.module.check_file(relative, {"known"}), [])
 
+    def test_a_common_test_name_with_a_comma_is_reported(self):
+        # Kotlin/Native rejects the comma in the symbol name, so this passes the
+        # Android unit tests and fails only the iOS simulator compile.
+        relative = self.write(
+            "composeApp/src/commonTest/kotlin/CommaNameTest.kt",
+            "class CommaNameTest {\n    fun `a stop before the credits, whatever the bar`() {}\n}\n",
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertTrue(
+            any("Kotlin/Native" in p for p in problems),
+            f"expected a Kotlin/Native name report, got {problems}",
+        )
+
+    def test_a_common_test_name_with_parentheses_is_reported(self):
+        relative = self.write(
+            "composeApp/src/commonTest/kotlin/ParenNameTest.kt",
+            "class ParenNameTest {\n    fun `keeps resume (default behaviour)`() {}\n}\n",
+        )
+        problems = self.module.check_file(relative, {"known"})
+        self.assertTrue(any("Kotlin/Native" in p for p in problems), problems)
+
+    def test_a_common_test_name_without_illegal_characters_is_accepted(self):
+        relative = self.write(
+            "composeApp/src/commonTest/kotlin/CleanNameTest.kt",
+            "class CleanNameTest {\n    fun `the user's threshold decides`() {}\n}\n",
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
+    def test_an_android_test_name_with_a_comma_is_accepted(self):
+        # Only Kotlin/Native compiles this restriction; the JVM tests accept it.
+        relative = self.write(
+            "composeApp/src/androidHostTest/kotlin/CommaNameTest.kt",
+            "class CommaNameTest {\n    fun `a stop before the credits, whatever the bar`() {}\n}\n",
+        )
+        self.assertEqual(self.module.check_file(relative, {"known"}), [])
+
     def test_a_scope_extension_import_is_reported(self):
         relative = self.write(
             "C.kt", "import androidx.compose.foundation.layout.weight\n\nval y = 1\n"

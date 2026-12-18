@@ -106,7 +106,7 @@ class SimklRewatchPolicyTest {
     }
 
     @Test
-    fun `a stop before the credits is not a finished stop, whatever the user bar`() {
+    fun `a stop before the credits is not a finished stop whatever the user bar`() {
         // The threshold says 80 and the playback stopped at 85, but the credits start at 93, so the
         // playback is not over and no rewatch is written for it. The marker arrives with the tolerance
         // already read off by the player, so it is the number this rule uses.
@@ -132,7 +132,7 @@ class SimklRewatchPolicyTest {
     }
 
     @Test
-    fun `only manual mode asks, and only for a repeat viewing Simkl would keep`() {
+    fun `only manual mode asks and only for a repeat viewing Simkl would keep`() {
         val nowEpochMs = 10_000_000_000L
         val olderThanTheGap = nowEpochMs - SIMKL_REWATCH_MIN_GAP_MS - 1L
         val insideTheGap = nowEpochMs - SIMKL_REWATCH_MIN_GAP_MS + 1L
@@ -204,7 +204,7 @@ class SimklRewatchPolicyTest {
     }
 
     @Test
-    fun `rewatches need a plan that allows them, and a free account keeps the picker on off`() {
+    fun `rewatches need a plan that allows them and a free account keeps the picker on off`() {
         assertTrue(isSimklRewatchPlanEligible("pro"))
         assertTrue(isSimklRewatchPlanEligible(" VIP "))
         assertFalse(isSimklRewatchPlanEligible("free"))

@@ -40,6 +40,9 @@ BAD_IMPORTS = {
 }
 
 DECLARATION = re.compile(r"\b(fun|class|constructor\()")
+BACKTICKED_FUNCTION = re.compile(r"\bfun\s+`([^`]+)`\s*\(")
+# Kotlin/Native's symbol mangling rejects these inside a backticked declaration.
+NATIVE_ILLEGAL_NAME_CHARS = {",", "(", ")"}
 DEFAULTED_PROPERTY = re.compile(r"^    (val|var) \w+: .*=(?!=).*[^,\s]$")
 
 # JDK-only members that compile for the Android target and fail Kotlin/Native. Each one
@@ -362,6 +365,22 @@ def check_file(
                     continue
                 if member in line:
                     problems.append(f"{relative}:{number}: {message}")
+
+    # Kotlin/Native turns a backticked name into a symbol, so characters that are
+    # legal identifiers on the JVM (a comma, parentheses) fail the iOS compile.
+    # Common test sources are compiled for both targets, so catch them here.
+    if relative.endswith(".kt") and "/common" in f"/{relative}" and "/commonMain/" not in f"/{relative}":
+        for number, line in enumerate(text.split("\n"), 1):
+            match = BACKTICKED_FUNCTION.search(line)
+            if match is None:
+                continue
+            illegal = sorted(set(match.group(1)) & NATIVE_ILLEGAL_NAME_CHARS)
+            if illegal:
+                rendered = ", ".join(repr(char) for char in illegal)
+                problems.append(
+                    f"{relative}:{number}: backticked name contains {rendered}; "
+                    "Kotlin/Native rejects it in a symbol name"
+                )
 
     lines = text.split("\n")
     for index, line in enumerate(lines):
