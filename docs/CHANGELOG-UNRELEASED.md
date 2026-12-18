@@ -540,10 +540,12 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   searches by title (romaji/english/native/userPreferred + synonyms, ±1 year)
   and accepts non-anime Simkl cross-ids; caught-up airing anime with progress
   stay in Continue Watching as next-up seeds.
-- Recorded but not ported: Trakt snapshot sync rewrite, Simkl rewatch
-  consent/runs, tracking completion bar/player run reporting, ClearKey add-on
-  DRM, subtitle RTL BiDi, Smart Downloads, server original-file downloads.
-  See `docs/SOURCE-SYNC-MATRIX.md` for the per-commit list.
+- Carried in the same import (earlier recorded as not ported, now present and
+  wired in the tree): Trakt snapshot sync rewrite, Simkl rewatch consent/runs,
+  tracking completion bar/player run reporting, ClearKey add-on DRM, subtitle
+  RTL BiDi, Smart Downloads, and live peer statistics on download rows. The
+  only recorded item still absent is server original-file downloads. See
+  `docs/SOURCE-SYNC-MATRIX.md` for the per-commit list.
 - Android/iOS app icons: add the supporters' gold app icon option (mipmap and
   Xcode `AppIconGold` set) with its own splash/launch assets, and match the
   platform splash logo and JSON animation to the chosen icon

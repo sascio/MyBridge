@@ -127,26 +127,24 @@ pass ports individual commits, not the range.
 | Supporters' gold app icon and per-icon splash/launch art | `5321f0659`, `cfe16f13b`, `fb0254c8f` |
 | Beta.9 base/locale strings, rating-icon PNGs and `strings_cloud_posters.xml` | beta.9 resource tree |
 
-Not ported (recorded): seek-bar filmstrip/picture-maker tuning (`010a009f6`,
-`1be28a78c`, `458ec3fcd`, `5d187a47d`), library status sync/tabs
-(`0e9dbfda1`, `b5b23919f`, `496af0918`), **trakt snapshot sync rewrite**
-(`242082bfa` + `Trakt{AddonEpisodeCache,HistoryService,MutationReceipt,}`,
-`RefreshPolicy`, `SnapshotProjection`, `SyncEngine`, `SyncModels`,
-`SyncRemote`, `SyncRepository`, `SyncStorage`, `TraktWatchedEpisodeMappings`,
-`WatchProgressSourceSettingsOutbox` — 12 new files, ~2000 lines, depends on
-the beta.9 `TrackingProgressProvider` completion-bar contract), **Simkl
-rewatch consent/runs** (`SimklRewatchConsentRepository`, `SimklRewatchMode`,
-`SimklRewatchRuns`, `RewatchPromptHost`, `RewatchRunPosition` — 55 commits,
-561 lines of new model code plus prompt UI and snapshot fields),
-**tracking completion bar / player run reporting** (`0896d351a`, `11732f9bd`,
-`6211be6e3` — needs `TRACKING_COMPLETION_BAR_PERCENT` and the rewatch runs),
-ClearKey add-on DRM (`8f42a9527`, `32ed21631` — 24 files incl. iOS mpv
-bridge), subtitles RTL BiDi (`c63cbe057` — 2369 lines, Robolectric),
-Smart Downloads (`88bc7be83` — beta.9 `Queued` status and concurrency,
-832-line manager), server original-file downloads (`34324278e`), Android
-storage stats for the custom download folder (`c984d208c` — no
-`DownloadsStorageStats` expectation in this base), and the iOS torrent
-background note (`5c7bfea1c`, reverted upstream in `284058afd`).
+Status after the `ef43385f` integration and its compile fixes — every item the
+earlier pass recorded as "not ported" is now present and wired in the tree
+except the last one:
+
+| Item | Where it lives now |
+|---|---|
+| Seek-bar filmstrip / picture-maker tuning | `SeekPreview*.kt` under `features/player` |
+| Library status sync / tabs | `features/library/LibraryStatus*.kt` + 3 test suites |
+| Trakt snapshot sync rewrite | `features/trakt/Trakt{AddonEpisodeCache,HistoryService,MutationReceipt,RefreshPolicy,SnapshotProjection,SyncEngine,SyncModels,SyncRemote,SyncRepository,SyncStorage,WatchedEpisodeMappings}.kt` + `WatchProgressSourceSettingsOutbox.kt` |
+| Simkl rewatch consent / runs | `SimklRewatch{ConsentRepository,Mode,Runs}.kt`, `RewatchPromptHost`, `RewatchRunPosition` |
+| Tracking completion bar / player run reporting | `TRACKING_COMPLETION_BAR_PERCENT` in `tracking/TrackingWrites.kt`, used by the player runtime |
+| ClearKey add-on DRM | `player/ClearKeyLavfOptions.kt`, `player/ClearKeyDrmSessionManager.kt`, wired in `PlayerEngine.android.kt` / `PlayerEngine.ios.kt` |
+| Subtitle RTL BiDi | `PlayerSubtitleRtlFix.kt` (Android), `PlayerSubtitleSyncRtlFix.*`, `iosApp/iosApp/Player/MPVSubtitleRtlFix.swift` |
+| Smart Downloads | `downloads/SmartDownloadsManager.kt` and the rest of the 14-file set, wired into the player runtime, settings and profile cleanup |
+| Live peer / rate statistics on download rows | `DownloadRows.kt` (`connectedPeers` / `connectedSeeds`) |
+| Server original-file downloads (`34324278e`) | **still absent** — no download path in the tree |
+| Android storage stats for the custom download folder (`c984d208c`) | `DownloadsStorageStats.android.kt` present, no consumer yet |
+| iOS torrent background note (`5c7bfea1c`) | reverted upstream in `284058afd`; not carried, as before |
 
 Also in the beta.9 pass: `DownloadItem.bingeGroup` and the AniList resolver
 below are cherry-picks; `values-pl` only supplied the two new download
