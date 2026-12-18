@@ -185,15 +185,34 @@ jobs:
           properties_file="${gradle_user_home}/gradle.properties"
           touch "${properties_file}"
           marker="# StreamBridge iOS memory profile (scripts/build-ios-ipa.sh)"
-          if ! grep -qF "${marker}" "${properties_file}"; then
-            {
-              echo ""
-              echo "${marker}"
-              echo "org.gradle.jvmargs=${NUVIO_GRADLE_JVMARGS}"
-              echo "kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}"
-              echo "kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}"
-            } >> "${properties_file}"
+          # Rewrite the block on every run so a stale heap value carried in a
+          # runner's GRADLE_USER_HOME cannot survive a change here.
+          if grep -qF "${marker}" "${properties_file}"; then
+            python3 - "${properties_file}" "${marker}" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          marker = sys.argv[2]
+          keys = ("org.gradle.jvmargs=", "kotlin.daemon.jvmargs=", "kotlin.native.jvmArgs=")
+          kept = []
+          skip_profile = False
+          for line in path.read_text(encoding="utf-8").splitlines():
+              if line == marker:
+                  skip_profile = True
+                  continue
+              if skip_profile and line.startswith(keys):
+                  continue
+              skip_profile = False
+              kept.append(line)
+          path.write_text("\n".join(kept).rstrip("\n") + ("\n" if kept else ""), encoding="utf-8")
+          PY
           fi
+          {
+            echo ""
+            echo "${marker}"
+            echo "org.gradle.jvmargs=${NUVIO_GRADLE_JVMARGS}"
+            echo "kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}"
+            echo "kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}"
+          } >> "${properties_file}"
 
       - name: Run iOS simulator Kotlin tests
         env:

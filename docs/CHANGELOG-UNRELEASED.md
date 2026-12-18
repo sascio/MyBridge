@@ -558,3 +558,9 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   the default locale. Fixed duplicated resource keys and merge-corrupted
   `values-vi`, `values-zh` and `strings_cloud_posters.xml` resource files, and
   restored StreamBridge branding in `values-pt`.
+
+- Build/CI: the iOS release compile now forks the Kotlin/Native compiler into its
+  own JVM with a 16384M heap, and the iOS memory profile is rewritten on every run
+  instead of only when its marker is absent. In-process compiles share the Gradle
+  daemon heap, so the release compile died with `Compilation failed: Java heap
+  space` on the larger source tree.

@@ -416,11 +416,14 @@ jobs:
       # Same memory profile as .github/workflows/ios-release.yml, which is the
       # configuration that builds successfully. The earlier small heaps made
       # :composeApp:linkReleaseFrameworkIosArm64 fail with
-      # java.lang.OutOfMemoryError: Java heap space. NUVIO_GRADLE_JVMARGS is
-      # deliberately not set: build-ios-ipa.sh applies upstream NuvioMobile's
+      # java.lang.OutOfMemoryError: Java heap space, and the 12288M compiler heap
+      # then failed the release compile of the 1.1.0-beta.9 port. NUVIO_GRADLE_JVMARGS
+      # is deliberately not set: build-ios-ipa.sh applies upstream NuvioMobile's
       # 12288M Gradle daemon heap through GRADLE_USER_HOME for this build only.
       KOTLIN_DAEMON_JVMARGS: -Xmx8192M
-      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx12288M
+      # Upstream's own Kotlin/Native compiler heap; the 12288M profile ran out of
+      # heap in this port's release compile (Compilation failed: Java heap space).
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx16384M
       NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       # Parity with the Android job: MDBLIST_CLIENT_ID may also be supplied as its
       # own secret, since runtimeConfigValue() accepts the environment. Empty when

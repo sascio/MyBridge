@@ -167,13 +167,22 @@ build_environment=(
 # daemon heap is the one that matters. GRADLE_USER_HOME/gradle.properties takes
 # precedence over the project's gradle.properties, so the iOS build gets
 # upstream NuvioMobile's memory profile (the values its released iOS builds use)
-# while Android keeps the values in the project file.
-kotlin_native_jvmargs="${NUVIO_KOTLIN_NATIVE_JVMARGS:--Xmx12288M}"
+# while Android keeps the values in the project file. Upstream's own
+# gradle.properties (commit 71a12506, "bump build memory") gives the
+# Kotlin/Native compiler its own 16384M; the 0.1.23 port of 1.1.0-beta.9 hit
+# `Compilation failed: Java heap space` during the release compile at the older
+# 12288M, so use upstream's value.
+kotlin_native_jvmargs="${NUVIO_KOTLIN_NATIVE_JVMARGS:--Xmx16384M}"
 kotlin_daemon_jvmargs="${NUVIO_KOTLIN_DAEMON_JVMARGS:--Xmx8192M}"
 gradle_daemon_jvmargs="${NUVIO_GRADLE_JVMARGS:--Xmx12288M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=2048m}"
 build_environment+=(
     "ORG_GRADLE_PROJECT_kotlin.native.jvmArgs=${kotlin_native_jvmargs}"
     "ORG_GRADLE_PROJECT_kotlin.daemon.jvmargs=${kotlin_daemon_jvmargs}"
+    # Fork the Kotlin/Native compile into its own JVM so kotlin.native.jvmArgs
+    # actually applies; in-process it ignored that property and shared the
+    # Gradle daemon's heap, which is what ran out. Upstream's iOS CI does the
+    # same (commit 4ba5cea5, "run kotlin native compiler in its own process").
+    "ORG_GRADLE_PROJECT_kotlin.native.disableCompilerDaemon=true"
 )
 
 gradle_user_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
@@ -181,19 +190,39 @@ mkdir -p "${gradle_user_home}"
 ios_memory_marker="# StreamBridge iOS memory profile (scripts/build-ios-ipa.sh)"
 ios_memory_properties="${gradle_user_home}/gradle.properties"
 touch "${ios_memory_properties}"
-if ! grep -qF "${ios_memory_marker}" "${ios_memory_properties}"; then
-    {
-        echo ""
-        echo "${ios_memory_marker}"
-        echo "org.gradle.jvmargs=${gradle_daemon_jvmargs}"
-        echo "kotlin.daemon.jvmargs=${kotlin_daemon_jvmargs}"
-        echo "kotlin.native.jvmArgs=${kotlin_native_jvmargs}"
-    } >> "${ios_memory_properties}"
-    echo "Applied the iOS memory profile to ${ios_memory_properties}."
-else
-    echo "iOS memory profile already present in ${ios_memory_properties}."
+# Rewrite the marker block on every run. Keeping a stale block left a runner
+# whose GRADLE_USER_HOME already carried an older heap value using it forever,
+# because the presence check only asked whether the marker existed.
+if grep -qF "${ios_memory_marker}" "${ios_memory_properties}"; then
+    python3 - "${ios_memory_properties}" "${ios_memory_marker}" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+marker = sys.argv[2]
+keys = ("org.gradle.jvmargs=", "kotlin.daemon.jvmargs=", "kotlin.native.jvmArgs=", "kotlin.native.disableCompilerDaemon=")
+kept = []
+skip_profile = False
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line == marker:
+        skip_profile = True
+        continue
+    if skip_profile and line.startswith(keys):
+        continue
+    skip_profile = False
+    kept.append(line)
+path.write_text("\n".join(kept).rstrip("\n") + ("\n" if kept else ""), encoding="utf-8")
+PY
 fi
+{
+    echo ""
+    echo "${ios_memory_marker}"
+    echo "org.gradle.jvmargs=${gradle_daemon_jvmargs}"
+    echo "kotlin.daemon.jvmargs=${kotlin_daemon_jvmargs}"
+    echo "kotlin.native.jvmArgs=${kotlin_native_jvmargs}"
+    echo "kotlin.native.disableCompilerDaemon=true"
+} >> "${ios_memory_properties}"
+echo "Applied the iOS memory profile to ${ios_memory_properties}."
 echo "Gradle daemon heap for this build: ${gradle_daemon_jvmargs}"
+echo "Kotlin/Native compiler heap for this build: ${kotlin_native_jvmargs}"
 
 signing_arguments=()
 archive_path=""
