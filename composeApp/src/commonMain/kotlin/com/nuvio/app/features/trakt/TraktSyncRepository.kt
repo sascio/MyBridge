@@ -58,6 +58,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
     private val loadLock = SynchronizedObject()
     private var loadJob: Job? = null
     private var profileGeneration = 0L
+    private val pendingRefreshes = mutableListOf<Job>()
 
     init {
         TrackingProviderRegistry.registerProfileStore(this)
@@ -126,14 +127,36 @@ internal object TraktSyncRepository : TrackingProfileStore {
         }
     }
 
+    private fun currentTarget(): Pair<Int, Long> {
+        val profileId = activeProfileId()
+        val generation = synchronized(loadLock) { profileGeneration }
+        return profileId to generation
+    }
+
     fun refreshAsync(intent: TrackingRefreshIntent) {
-        scope.launch { refresh(intent) }
+        // Resolve the target profile before the coroutine is scheduled. Reading
+        // the generation inside the launch let a queued refresh outlive a
+        // sign-out or profile change and run against the next profile's state.
+        val (profileId, generation) = currentTarget()
+        val job = scope.launch { refreshFor(intent, profileId, generation) }
+        synchronized(loadLock) {
+            pendingRefreshes.removeAll { it.isCompleted }
+            pendingRefreshes += job
+        }
+    }
+
+    internal suspend fun awaitPendingRefreshes() {
+        val jobs = synchronized(loadLock) { pendingRefreshes.toList() }
+        jobs.forEach { it.join() }
     }
 
     suspend fun refresh(intent: TrackingRefreshIntent) {
+        val (profileId, generation) = currentTarget()
+        refreshFor(intent, profileId, generation)
+    }
+
+    private suspend fun refreshFor(intent: TrackingRefreshIntent, profileId: Int, generation: Long) {
         awaitLoaded()
-        val generation = profileGeneration
-        val profileId = activeProfileId()
         refreshGate.runIfNeeded(
             profileGeneration = generation,
             shouldRun = {
@@ -154,7 +177,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
 
     suspend fun clearCurrentProfile() {
         awaitLoaded()
-        profileGeneration += 1L
+        synchronized(loadLock) { profileGeneration += 1L }
         snapshotMutex.withLock {
             storage.save(activeProfileId(), "")
             _projection.value = TraktSnapshotProjection.Empty
@@ -163,9 +186,8 @@ internal object TraktSyncRepository : TrackingProfileStore {
     }
 
     internal suspend fun commit(receipt: TraktMutationReceipt) {
+        val (profileId, generation) = currentTarget()
         awaitLoaded()
-        val generation = profileGeneration
-        val profileId = activeProfileId()
         snapshotMutex.withLock {
             if (!isCurrent(profileId, generation)) return@withLock
             val current = _state.value

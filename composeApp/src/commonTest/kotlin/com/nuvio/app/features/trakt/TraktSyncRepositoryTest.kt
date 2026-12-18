@@ -198,4 +198,18 @@ class TraktSyncRepositoryTest {
         assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)
         assertTrue(TraktSyncRepository.projection.value.watchedShowEpisodes.isEmpty())
     }
+
+    @Test
+    fun `a refresh requested before signing out does not populate the next state`() = runBlocking {
+        val store = resetTraktSyncRepository(remote) { now }
+        store.seed(syncedSnapshot(shows = listOf(truthBeTold)))
+        reloadTraktSyncRepository()
+
+        TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+        TraktSyncRepository.clearCurrentProfile()
+        TraktSyncRepository.awaitPendingRefreshes()
+
+        assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)
+        assertNull(store.payloads[1])
+    }
 }

@@ -137,6 +137,9 @@ internal fun resetTraktSyncRepository(
     authenticated: Boolean = true,
     now: () -> Long = { ms("2026-12-09T10:00:00Z") },
 ): MemoryTraktSyncStore {
+    // A refresh launched with refreshAsync outlives the test that requested it,
+    // so let it finish before the next test installs its own remote and store.
+    runBlocking { TraktSyncRepository.awaitPendingRefreshes() }
     val store = MemoryTraktSyncStore()
     TraktSyncRepository.storage = store
     TraktSyncRepository.activeProfileId = { store.profile }
