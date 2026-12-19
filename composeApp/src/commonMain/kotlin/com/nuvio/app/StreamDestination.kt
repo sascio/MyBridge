@@ -176,11 +176,13 @@ internal fun StreamDestination(
         launch.launchKeyForLogo(),
     ) {
         if (value != null) return@produceState
+        val metaType = launch.parentMetaType ?: launch.type
+        val metaId = launch.parentMetaId ?: effectiveVideoId
+        // A title already in memory whose meta simply has no logo would only re-request
+        // the same payload. Reach out only when nothing is cached for the launch.
+        if (MetaDetailsRepository.peek(metaType, metaId) != null) return@produceState
         val lookup = runCatching {
-            MetaDetailsRepository.fetchLightweight(
-                type = launch.parentMetaType ?: launch.type,
-                id = launch.parentMetaId ?: effectiveVideoId,
-            )
+            MetaDetailsRepository.fetchLightweight(metaType, metaId)
         }.getOrNull()
         value = (lookup as? MetaLookupOutcome.Loaded)?.meta?.logo?.takeIf { it.isNotBlank() }
     }
