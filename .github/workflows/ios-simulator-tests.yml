@@ -317,7 +317,7 @@ jobs:
             local label="$1"
             shift
             local output status=0
-            output="$(xcrun simctl "$@" 2>&1)" || status=$?
+            output="$(xcrun simctl "$label" "$@" 2>&1)" || status=$?
             printf '%s: %s\n' "$label" "${output:-ok}"
             if (( status != 0 )); then
               local message
