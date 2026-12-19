@@ -1049,7 +1049,7 @@ private fun ProgressControls(
             liveTvControls()
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().offset(y = (-19).dp).padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().offset(y = (-19).dp).padding(horizontal = 12.dp).playerEndTimeAnchor(),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Box(modifier = Modifier.weight(1f)) {
