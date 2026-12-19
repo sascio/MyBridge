@@ -150,6 +150,16 @@ Also in the beta.9 pass: `DownloadItem.bingeGroup` and the AniList resolver
 below are cherry-picks; `values-pl` only supplied the two new download
 strings (the rest of the locale gaps are tracked separately).
 
+Post-merge cleanup on `arena/944f306e-mybridge`: the `ef43385f` merge dropped the
+consumers of the in-player toolbar customizer (`PlayerToolbarLayout` /
+`PlayerToolbarSidePanel` / `LegacyPlayerButtonsSidePanel`), the five
+`UsenetPlayback` startup markers plus the first-frame and next-release hooks, and
+left duplicate hero and skip-buttons blocks in `HomeRepository.kt` /
+`PlaybackInterfaceSettings.kt`. All restored (`b5b39d28`, `556f946d`).
+`iosApp/iosApp/Player/MetalLayer.swift` also guards `MTLDrawable.addPresentedHandler`
+with `#if !targetEnvironment(simulator)` (`97bcfc16`) because the iOS 26/27
+Simulator SDK no longer declares it.
+
 Deliberately not carried: upstream's split Media3 AARs (`lib-common`,
 `lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
 `lib-exoplayer-hls`). StreamBridge pins the Enhanced 1.0.0 Media3 set
