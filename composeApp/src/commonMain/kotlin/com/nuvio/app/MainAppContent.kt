@@ -865,6 +865,7 @@ internal fun MainAppContent(
                         }
                     }
                     AppVisibility.Background -> {
+                        UsenetRepository.onAppBackgrounded()
                         SyncManager.stopPeriodicNuvioSyncPull()
                         WatchProgressRepository.flushPendingWrites()
                     }
