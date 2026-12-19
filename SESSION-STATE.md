@@ -50,10 +50,12 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
   the fault — `Simulator bootstatus failed (exit 1) Unrecognized subcommand:
   <UDID>`. `simctl_report` had swallowed the subcommand as its label; it now
   forwards `"$label"` as the subcommand (`32c04b02`, verified with a stub).
-  iOS run `50507582088` @ `32c04b02` (`verify_app_shell=true`) is in progress.
-  Important: the Swift build itself succeeded and `test -d` / `bundle` /
-  `BGTaskSchedulerPermittedIdentifiers` checks all passed in that run, so the
-  only open item is the boot/install/launch tail of the step.
+  **iOS run `50507582088` @ `32c04b02` (`verify_app_shell=true`): SUCCESS** — every
+  step passed, including `Build and launch the Swift app on an iOS simulator`
+  (Swift simulator compile, Info.plist checks, boot, install, launch, screenshot,
+  terminate). `Build Stream Bridge` run `50507607241` @ `29c6b6c0`: **success**.
+  This closes the iOS Simulator failure: the beta.9 port now builds and launches
+  on both Android and the iOS Simulator.
 - `97bcfc16` Android run `50492123429`: **success**. (MetalLayer guard
   `#if !targetEnvironment(simulator)` around the capture-path
   `drawable.addPresentedHandler`, matching upstream PR #457.)

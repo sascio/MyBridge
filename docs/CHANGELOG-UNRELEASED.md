@@ -592,7 +592,9 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 - iOS: the Swift app now builds for the Simulator again. The iOS 26/27 Simulator
   SDK no longer declares `MTLDrawable.addPresentedHandler`, so the capture-path
   call in `MetalLayer` is guarded with `#if !targetEnvironment(simulator)` (device
-  builds compile unchanged; the Simulator cannot start PiP anyway).
+  builds compile unchanged; the Simulator cannot start PiP anyway). The
+  simulator CI step now names the failing `simctl` command instead of only an
+  exit code.
 - The `HomeCatalogSettingsRepositoryTest` row-placement assertion was restored to
   its intended escaped quotes; the malformed literal had failed the host-test
   compile before any test ran.
