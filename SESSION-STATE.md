@@ -33,11 +33,15 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- **FINAL VERIFIED HEAD `98e6a962`** (docs only on top of `32c04b02`): Android
-  `Build Stream Bridge` run `50518662565` **success** (APK, Script tests, Tracking
-  credential pipeline check); iOS simulator run `50507582088` @ `32c04b02`
-  **success** including the Swift app-shell build+launch. No merge, PR, tag or
-  release was created.
+- **FINAL VERIFIED HEAD `597ab21f`** (docs/state only on top of `32c04b02`):
+  Android `Build Stream Bridge` run `50521420975` **success on rerun** (APK and
+  Tracking credential pipeline check passed first try; the Script tests job flaked
+  once with `ERROR: test_clock_reversal_or_slow_final_scan_leaves_ledger_unready`
+  in `scripts/tests/telegram-auto-test.py`, which passes 12/12 locally and on
+  `98e6a962`). Earlier docs head `98e6a962` also green (`50518662565`).
+  iOS simulator run `50507582088` @ `32c04b02` **success** including the Swift
+  app-shell build+launch. No merge, PR, tag or release was created. Any commit
+  after `597ab21f` in this session is docs/state only.
 - Earlier head `a8aee034`. Chain: `97bcfc16` (MetalLayer simulator-SDK
   guard) → `fb7980d5` (docs; its build run `50492399297` failed the
   `unreleased-changelog-test.py` "names no external project" check because the
