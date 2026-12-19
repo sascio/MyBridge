@@ -33,10 +33,26 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- Run `50459391638` on `55ac67d0` was **still in progress** when this note was
-  written (Android unit tests running, no failed steps; `Script tests` and
-  `Tracking credential pipeline check` success). The delta commits after it
-  (`ef7b1cc0` ... docs) are local and unpushed; push only after this run finishes.
+- HEAD `97bcfc16` = remote tip: guards the Simulator-incompatible
+  `addPresentedHandler` call in `iosApp/iosApp/Player/MetalLayer.swift`
+  (`#if !targetEnvironment(simulator)`, upstream PR #457). Android run
+  `50492123429` and iOS run `50492299025` (`verify_app_shell=true`) are in
+  progress on it.
+- `556f946d` Android run `50472161522`: **success**. Restored the merge-dropped
+  `UsenetPlayback` hooks in `PlayerEngine.android.kt` and
+  `PlayerScreenRuntimeUi.kt` and removed the duplicated hero block in
+  `HomeRepository.kt` and skip-buttons row in `PlaybackInterfaceSettings.kt`.
+- `b5b39d28` Android run `50467995427`: **success**. iOS run `50471430957`:
+  Kotlin simulator tests passed, the Swift app build failed at
+  `MetalLayer.swift:364` (`addPresentedHandler` absent from the Simulator SDK) —
+  fixed in `97bcfc16`.
+- All five fork `UsenetPlayback.markStartup` call sites in
+  `PlayerEngine.android.kt` are present again (checked against the fork tip).
+- Git note: a snapshot restore once reset the ref to `35488f2a` while the
+  worktree kept the session's edits; `git reset --mixed origin/<branch>` plus a
+  re-commit fixed it. If a push is rejected as non-fast-forward, check
+  `git merge-base HEAD origin/<branch>` before doing anything else.
+
 - **`5d34d8c9`**: `Build Stream Bridge` run `50257455456` **success** and
   `iOS simulator Kotlin tests` run `50257498388` **success**.
 - `TraktHistoryServiceTest` flaked on `31ccc565` and `99df2d01` (two different

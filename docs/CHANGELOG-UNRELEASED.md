@@ -577,3 +577,23 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
   instead of only when its marker is absent. In-process compiles share the Gradle
   daemon heap, so the release compile died with `Compilation failed: Java heap
   space` on the larger source tree.
+
+## 1.1.0-beta.9 integration — follow-up fixes (not released)
+
+- In-player toolbar customizer: the beta.9 merge kept the fork's 3-state
+  `PlayerToolbarLayout` (bar / overflow / hidden plus alignment) and the
+  toolbar and legacy-button editors but dropped every consumer. The controls,
+  the toolbar/header buttons and the runtime panel state are wired back, and the
+  legacy layout exposes a customize top button again.
+- Restored four wiring sites the merge dropped: the five `UsenetPlayback` prepare /
+  ready / tracks / decoder startup markers and the first-frame and next-release
+  fallback hooks in the player, and the duplicated hero block in `HomeRepository`
+  and duplicated skip-buttons row in `PlaybackInterfaceSettings`.
+- iOS: the Swift app now builds for the Simulator again. The iOS 26/27 Simulator
+  SDK no longer declares `MTLDrawable.addPresentedHandler`, so the capture-path
+  call in `MetalLayer` is guarded with `#if !targetEnvironment(simulator)` (device
+  builds compile unchanged; the Simulator cannot start PiP anyway). Matches
+  Enhanced PR #457.
+- The `HomeCatalogSettingsRepositoryTest` row-placement assertion was restored to
+  its intended escaped quotes; the malformed literal had failed the host-test
+  compile before any test ran.
