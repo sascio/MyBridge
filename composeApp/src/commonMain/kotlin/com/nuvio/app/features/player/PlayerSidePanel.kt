@@ -57,6 +57,7 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.shimmer
 import com.nuvio.app.features.streams.ProviderFilterRow
+import com.nuvio.app.features.streams.displayName
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.rememberRefreshRotation
 import nuvio.composeapp.generated.resources.Res
