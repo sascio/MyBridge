@@ -80,14 +80,6 @@ internal fun PlaybackInterfaceSettings(
                     description = stringResource(Res.string.settings_playback_show_skip_buttons_description),
                     checked = settings.showSkipButtons,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setAvoidDisplayCutout,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_show_skip_buttons),
-                    description = stringResource(Res.string.settings_playback_show_skip_buttons_description),
-                    checked = settings.showSkipButtons,
-                    isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setShowSkipButtons,
                 )
                 SettingsGroupDivider(isTablet = isTablet)

@@ -314,16 +314,6 @@ object HomeRepository {
             return
         }
 
-        if (snapshot.heroEnabled && !heroSourcesResolved) {
-            _uiState.value = HomeUiState(
-                isLoading = isLoading,
-                heroItems = _uiState.value.heroItems,
-                sections = sections,
-                errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
-            )
-            return
-        }
-
         val heroSourceItems = if (snapshot.heroEnabled) {
             currentDefinitions
                 .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
