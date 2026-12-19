@@ -78,7 +78,7 @@
     <string name="plex_servers_none">Ehhez a fiókhoz nem érhető el Plex Media Server.</string>
     <string name="plex_servers_subtitle">Bejelentkezve a Plexbe %1$s néven.</string>
     <string name="plex_servers_title">Válassz szervert</string>
-    <string name="plex_sign_in_subtitle">Jelentkezz be a plex.tv oldalon. A Plex-jelszavadat soha nem kell a Nuvióban megadnod.</string>
+    <string name="plex_sign_in_subtitle">Jelentkezz be a plex.tv oldalon. A Plex-jelszavadat soha nem kell a StreamBridge-ben megadnod.</string>
     <string name="plex_use_browser">Bejelentkezés ezen az eszközön</string>
     <string name="plex_use_code">Bejelentkezés másik eszközön</string>
     <string name="plex_user_admin">Rendszergazda</string>

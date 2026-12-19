@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<string name="compose_settings_page_usenet">Usenet</string>
-	<string name="settings_licenses_attributions_usenet_title">Nuvio Usenet 引擎</string>
+	<string name="settings_licenses_attributions_usenet_title">StreamBridge Usenet 引擎</string>
 	<string name="settings_licenses_attributions_usenet_body">從你的 NNTP 供應商串流 NZB 發佈。在此裝置上作為獨立程式執行；其第三方聲明隨應用程式一併附上。</string>
 	<string name="settings_licenses_attributions_usenet_body_ios">從你的 NNTP 供應商串流 NZB 發佈。內建於應用程式中；其第三方聲明位於其儲存庫中。</string>
 	<string name="settings_licenses_attributions_usenet_license">GNU 通用公共授權條款 v3.0</string>
@@ -12,7 +12,7 @@
 	<string name="usenet_builtin_enabled">搜尋內建索引器</string>
 	<string name="usenet_builtin_description">尋找 NZB 並用你的供應商直接播放。憑證保留在此裝置上、此設定檔中。</string>
 	<string name="usenet_notice_title">內建 Usenet</string>
-	<string name="usenet_notice_body">Nuvio 直接從此裝置以你自己的帳戶連線到你的索引器與 Usenet 供應商。不會經過 Nuvio 或共享伺服器。\n\n• 你的索引器與供應商會看到此裝置的 IP 位址，如同你使用的任何其他應用程式。\n• API 金鑰與登入資訊保留在此裝置上、此設定檔中。\n• 每次搜尋都會對每個啟用的索引器消耗 API 次數。對於限制較低的索引器，請給予較低的優先順序，並開啟「僅在後援時搜尋較低優先順序」。\n• 每個索引器與供應商仍套用其自身的規則與限制。</string>
+	<string name="usenet_notice_body">StreamBridge 直接從此裝置以你自己的帳戶連線到你的索引器與 Usenet 供應商。不會經過 StreamBridge 或共享伺服器。\n\n• 你的索引器與供應商會看到此裝置的 IP 位址，如同你使用的任何其他應用程式。\n• API 金鑰與登入資訊保留在此裝置上、此設定檔中。\n• 每次搜尋都會對每個啟用的索引器消耗 API 次數。對於限制較低的索引器，請給予較低的優先順序，並開啟「僅在後援時搜尋較低優先順序」。\n• 每個索引器與供應商仍套用其自身的規則與限制。</string>
 	<string name="usenet_notice_turn_on">開啟</string>
 	<string name="usenet_sources_needed">新增並啟用至少一個供應商和一個索引器才能搜尋。</string>
 	<string name="usenet_sources_save_error">無法載入或儲存 Usenet 來源。請檢查裝置儲存空間並再試一次。</string>
@@ -167,9 +167,9 @@
 	<string name="usenet_prewarm_description">在你瀏覽時保持引擎就緒。會使用額外記憶體；不會連線至你的供應商。</string>
 	<string name="usenet_user_agent">User-Agent</string>
 	<string name="usenet_search_user_agent">搜尋 User-Agent</string>
-	<string name="usenet_search_user_agent_description">Nuvio 在索引器搜尋、功能檢查與連線測試時如何標示自己。僅在索引器要求不同的 User-Agent 時才變更。</string>
+	<string name="usenet_search_user_agent_description">StreamBridge 在索引器搜尋、功能檢查與連線測試時如何標示自己。僅在索引器要求不同的 User-Agent 時才變更。</string>
 	<string name="usenet_download_user_agent">NZB 下載 User-Agent</string>
-	<string name="usenet_download_user_agent_description">Nuvio 在下載 NZB 時如何標示自己。附加元件自己的 User-Agent 優先。僅在索引器要求不同的 User-Agent 時才變更。</string>
+	<string name="usenet_download_user_agent_description">StreamBridge 在下載 NZB 時如何標示自己。附加元件自己的 User-Agent 優先。僅在索引器要求不同的 User-Agent 時才變更。</string>
 	<string name="usenet_user_agent_default">%1$s（預設）</string>
 	<string name="usenet_user_agent_invalid">請使用單行純文字，最多 256 個字元。</string>
 	<string name="usenet_user_agent_reset">重設為預設值</string>
@@ -233,7 +233,7 @@
 	<string name="usenet_ranking_score">分數</string>
 	<string name="usenet_ranking_score_value">分數：%1$s</string>
 	<string name="usenet_ranking_import_export">匯入／匯出設定檔</string>
-	<string name="usenet_ranking_import_hint">分享原生 Nuvio 設定檔，也就是 NuvioTV 使用的相同檔案，不含供應商密碼或索引器金鑰。複製會將設定檔放到剪貼簿；貼上會將複製的設定檔載入為草稿。檢閱並儲存以套用。</string>
+	<string name="usenet_ranking_import_hint">分享原生 StreamBridge 設定檔，也就是 StreamBridge TV 使用的相同檔案，不含供應商密碼或索引器金鑰。複製會將設定檔放到剪貼簿；貼上會將複製的設定檔載入為草稿。檢閱並儲存以套用。</string>
 	<string name="usenet_ranking_export">複製設定檔</string>
 	<string name="usenet_ranking_import">貼上設定檔</string>
 	<string name="usenet_ranking_copied">排序設定檔已複製</string>

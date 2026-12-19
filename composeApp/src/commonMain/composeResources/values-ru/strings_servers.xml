@@ -62,7 +62,7 @@
     <string name="servers_failure_incomplete">Проверка библиотеки сервера ещё не завершена. Попробуйте чуть позже.</string>
     <string name="servers_failure_remote_playback">Plex разрешает воспроизведение с этого сервера вне домашней сети только при наличии Plex Pass или Remote Watch Pass.</string>
     <string name="plex_add_description">Вход через аккаунт Plex.</string>
-    <string name="plex_sign_in_subtitle">Войдите на сайте plex.tv. Ваш пароль Plex никогда не вводится в Nuvio.</string>
+    <string name="plex_sign_in_subtitle">Войдите на сайте plex.tv. Ваш пароль Plex никогда не вводится в StreamBridge.</string>
     <string name="plex_continue">Продолжить через Plex</string>
     <string name="plex_browser_waiting">Завершите вход на plex.tv и вернитесь сюда.</string>
     <string name="plex_use_code">Войти на другом устройстве</string>

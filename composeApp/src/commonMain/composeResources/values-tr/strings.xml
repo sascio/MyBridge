@@ -2633,7 +2633,7 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="settings_playback_downmix_channels">Kanal Sayısı</string>
     <string name="settings_playback_downmix_maintain_volume">Aşağı Mikste Orijinal Sesi Koru</string>
     <string name="settings_playback_downmix_maintain_volume_description">Kapalıyken, miks normalleştirmesi genel ses düzeyini düşürebilir.</string>
-    <string name="auth_notice_signed_out">Nuvio oturumunuz kapatıldı. Lütfen tekrar giriş yapın.</string>
+    <string name="auth_notice_signed_out">StreamBridge oturumunuz kapatıldı. Lütfen tekrar giriş yapın.</string>
     <string name="library_filter_genre">Tür</string>
     <string name="library_filter_watched">İzlendi</string>
     <string name="library_filter_year">Yıl</string>

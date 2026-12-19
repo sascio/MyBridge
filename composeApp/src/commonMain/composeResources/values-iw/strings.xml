@@ -65,7 +65,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="addons_input_placeholder">כתובת התוסף</string>
     <string name="addons_install_button">התקנת תוסף</string>
     <string name="addons_tracking_consent_title">תוסף מעקב</string>
-    <string name="addons_tracking_consent_body">%1$s הוא תוסף מעקב. Nuvio תשלח אליו את הפעילות שלך: מה שמופעל, מושהה ומופסק יחד עם מיקום ההפעלה, מה שנוסף לספרייה שלך או מוסר ממנה, ומה שסומן כנצפה או כלא נצפה. הנתונים האלה יוצאים מ-Nuvio ומטופלים על ידי מפתח התוסף ועל ידי השירות שאליו הוא מתחבר.</string>
+    <string name="addons_tracking_consent_body">%1$s הוא תוסף מעקב. StreamBridge תשלח אליו את הפעילות שלך: מה שמופעל, מושהה ומופסק יחד עם מיקום ההפעלה, מה שנוסף לספרייה שלך או מוסר ממנה, ומה שסומן כנצפה או כלא נצפה. הנתונים האלה יוצאים מ-StreamBridge ומטופלים על ידי מפתח התוסף ועל ידי השירות שאליו הוא מתחבר.</string>
     <string name="addons_tracking_consent_checkbox">הסכמה לשיתוף פעילות הצפייה והספרייה שלי עם התוסף הזה</string>
     <string name="addons_loading_manifest_details">טוען פרטי manifest…</string>
     <string name="addons_modal_checking_message">מאמת את כתובת ה-manifest וטוען את פרטי התוסף לפני ההתקנה.</string>

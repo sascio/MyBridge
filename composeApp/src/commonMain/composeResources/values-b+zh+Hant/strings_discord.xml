@@ -2,7 +2,7 @@
     <string name="compose_settings_page_discord_rpc">Discord</string>
     <string name="settings_integrations_discord_description">在你的 Discord 個人檔案上顯示你正在觀看的內容。</string>
     <string name="discord_rpc_section_account">Discord 帳戶</string>
-    <string name="discord_rpc_login_description">登入你的 Discord 帳戶，以在 Nuvio 中將你正在觀看的內容顯示為 Rich Presence。</string>
+    <string name="discord_rpc_login_description">登入你的 Discord 帳戶，以在 StreamBridge 中將你正在觀看的內容顯示為 Rich Presence。</string>
     <string name="discord_rpc_login_button">使用 Discord 登入</string>
     <string name="discord_rpc_login_title">登入 Discord</string>
     <string name="discord_rpc_logging_in">登入中…</string>
@@ -33,7 +33,7 @@
     <string name="discord_rpc_status_invisible">隱形</string>
     <string name="discord_rpc_section_display">顯示</string>
     <string name="discord_rpc_show_title_as_name_title">以標題作為活動名稱</string>
-    <string name="discord_rpc_show_title_as_name_description">使用電影或節目名稱而非 Nuvio 作為活動名稱。</string>
+    <string name="discord_rpc_show_title_as_name_description">使用電影或節目名稱而非 StreamBridge 作為活動名稱。</string>
     <string name="discord_rpc_show_poster_title">顯示海報</string>
     <string name="discord_rpc_show_poster_description">使用海報圖像作為大圖。</string>
     <string name="discord_rpc_show_playback_state_title">顯示播放狀態</string>

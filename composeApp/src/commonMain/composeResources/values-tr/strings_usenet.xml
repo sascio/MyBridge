@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="compose_settings_page_usenet">Usenet</string>
-    <string name="settings_licenses_attributions_usenet_title">Nuvio Usenet motoru</string>
+    <string name="settings_licenses_attributions_usenet_title">StreamBridge Usenet motoru</string>
     <string name="settings_licenses_attributions_usenet_body">NZB yayınlarını kendi NNTP sağlayıcılarından akıtır. Bu cihazda ayrı bir program olarak çalışır; üçüncü taraf bildirimleri uygulamayla birlikte gelir.</string>
     <string name="settings_licenses_attributions_usenet_license">GNU Genel Kamu Lisansı v3.0</string>
     <string name="settings_integrations_usenet_description">Sağlayıcılar, indexer'lar, oynatma ve tanılama</string>
@@ -11,7 +11,7 @@
     <string name="usenet_builtin_enabled">Yerleşik indexer'larda ara</string>
     <string name="usenet_builtin_description">NZB'leri bulur ve doğrudan sağlayıcılarınla oynatır. Kimlik bilgileri bu cihazda, bu profilde kalır.</string>
     <string name="usenet_notice_title">Yerleşik Usenet</string>
-    <string name="usenet_notice_body">Nuvio, indexer'larına ve Usenet sağlayıcılarına bu cihazdan, kendi hesaplarınla doğrudan bağlanır. Hiçbir şey Nuvio veya paylaşılan bir sunucu üzerinden geçmez.\n\n• Indexer'ların ve sağlayıcıların, kullandığın diğer uygulamalar gibi bu cihazın IP adresini görür.\n• API anahtarları ve oturumlar bu cihazda, bu profilde kalır.\n• Her arama, etkin her indexer'da API hakkı kullanır. Düşük limitli indexer'lar için önceliğini düşür ve Düşük öncelikleri yalnızca yedek olarak ara seçeneğini aç.</string>
+    <string name="usenet_notice_body">StreamBridge, indexer'larına ve Usenet sağlayıcılarına bu cihazdan, kendi hesaplarınla doğrudan bağlanır. Hiçbir şey StreamBridge veya paylaşılan bir sunucu üzerinden geçmez.\n\n• Indexer'ların ve sağlayıcıların, kullandığın diğer uygulamalar gibi bu cihazın IP adresini görür.\n• API anahtarları ve oturumlar bu cihazda, bu profilde kalır.\n• Her arama, etkin her indexer'da API hakkı kullanır. Düşük limitli indexer'lar için önceliğini düşür ve Düşük öncelikleri yalnızca yedek olarak ara seçeneğini aç.</string>
     <string name="usenet_notice_turn_on">Etkinleştir</string>
     <string name="usenet_sources_needed">Aramak için en az bir sağlayıcı ve bir indexer ekleyip etkinleştir.</string>
     <string name="usenet_sources_save_error">Usenet kaynakları yüklenemedi veya kaydedilemedi. Cihaz depolamasını kontrol edip tekrar dene.</string>
@@ -166,9 +166,9 @@
     <string name="usenet_prewarm_description">Gezinirken motoru hazır tutar. Ek bellek kullanır; sağlayıcılarına bağlanmaz.</string>
     <string name="usenet_user_agent">User-Agent</string>
     <string name="usenet_search_user_agent">Arama User-Agent</string>
-    <string name="usenet_search_user_agent_description">Nuvio'nun indexer aramalarında, yetenek kontrollerinde ve bağlantı testlerinde kendini nasıl tanıttığı. Yalnızca bir indexer farklı bir tanımlayıcı istediğinde değiştir.</string>
+    <string name="usenet_search_user_agent_description">StreamBridge'nun indexer aramalarında, yetenek kontrollerinde ve bağlantı testlerinde kendini nasıl tanıttığı. Yalnızca bir indexer farklı bir tanımlayıcı istediğinde değiştir.</string>
     <string name="usenet_download_user_agent">NZB indirme User-Agent</string>
-    <string name="usenet_download_user_agent_description">Nuvio'nun NZB indirirken kendini nasıl tanıttığı. Bir eklentinin kendi User-Agent'ı önceliklidir. Yalnızca bir indexer farklı bir tanımlayıcı istediğinde değiştir.</string>
+    <string name="usenet_download_user_agent_description">StreamBridge'nun NZB indirirken kendini nasıl tanıttığı. Bir eklentinin kendi User-Agent'ı önceliklidir. Yalnızca bir indexer farklı bir tanımlayıcı istediğinde değiştir.</string>
     <string name="usenet_user_agent_default">%1$s (varsayılan)</string>
     <string name="usenet_user_agent_invalid">Tek satırda, en fazla 256 karakterlik düz metin kullan.</string>
     <string name="usenet_user_agent_reset">Varsayılana sıfırla</string>
@@ -232,7 +232,7 @@
     <string name="usenet_ranking_score">Puan</string>
     <string name="usenet_ranking_score_value">Puan: %1$s</string>
     <string name="usenet_ranking_import_export">Profil içe/dışa aktar</string>
-    <string name="usenet_ranking_import_hint">Sağlayıcı şifreleri veya indexer anahtarları olmadan, NuvioTV'nin de kullandığı yerel Nuvio profillerini paylaş. Kopyala profili panoya koyar; Yapıştır panodaki profili taslak olarak yükler. Uygulamak için incele ve Kaydet.</string>
+    <string name="usenet_ranking_import_hint">Sağlayıcı şifreleri veya indexer anahtarları olmadan, StreamBridge TV'nin de kullandığı yerel StreamBridge profillerini paylaş. Kopyala profili panoya koyar; Yapıştır panodaki profili taslak olarak yükler. Uygulamak için incele ve Kaydet.</string>
     <string name="usenet_ranking_export">Profili kopyala</string>
     <string name="usenet_ranking_import">Profil yapıştır</string>
     <string name="usenet_ranking_copied">Sıralama profili kopyalandı</string>

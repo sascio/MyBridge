@@ -2093,13 +2093,13 @@
     <string name="settings_tracking_rewatch_dialog_title">Opakované pozretia v Simkl</string>
     <string name="settings_tracking_rewatch_dialog_subtitle">Relácie opakovaného pozretia sú funkciou Simkl Pro a vytvárajú sa len pre tituly, ktoré ste už dokončili.</string>
     <string name="settings_tracking_rewatch_off">Vypnuté</string>
-    <string name="settings_tracking_rewatch_off_description">Nuvio nikdy nezaznamenáva relácie opakovaného pozretia.</string>
+    <string name="settings_tracking_rewatch_off_description">StreamBridge nikdy nezaznamenáva relácie opakovaného pozretia.</string>
     <string name="settings_tracking_rewatch_semi_automatic">Semi-automaticky</string>
     <string name="settings_tracking_rewatch_semi_automatic_description">Opýta sa pred prehratím, ktoré by začalo opakované pozretie, a otvorený beh potom zaznamenáva bez ďalšieho pýtania.</string>
     <string name="settings_tracking_rewatch_automatic">Automaticky</string>
     <string name="settings_tracking_rewatch_automatic_description">Každé dokončené prehratie už pozretého filmu alebo epizódy sa zaznamená ako opakované pozretie.</string>
     <string name="settings_tracking_completion_title">Pozreté od</string>
-    <string name="settings_tracking_completion_subtitle">Nuvio nahlási do Simklu prehratie ako dokončené od tejto hodnoty. Záloha, keď neexistuje časová pečiatka outro.</string>
+    <string name="settings_tracking_completion_subtitle">StreamBridge nahlási do Simklu prehratie ako dokončené od tejto hodnoty. Záloha, keď neexistuje časová pečiatka outro.</string>
     <string name="settings_tracking_completion_value">%1$s %</string>
     <string name="settings_tracking_rewatch_pro_title">Zaznamenávanie opakovaných pozretí vyžaduje Simkl Pro</string>
     <string name="settings_tracking_rewatch_pro_description">Simkl zaznamenáva opakované pozretia len pre účty Pro alebo VIP. Relácie, ktoré už na účte Simkl máte, tam ostanú aj po zmene plánu.</string>

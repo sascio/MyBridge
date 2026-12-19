@@ -12,7 +12,7 @@
     <string name="settings_anilist_connected_description">將你的動漫清單、劇集進度、評分與「繼續觀看」與 AniList 同步。</string>
     <string name="settings_anilist_sign_in_description">連接 AniList 以同步你的動漫清單、劇集進度、評分與「繼續觀看」。</string>
     <string name="settings_anilist_finish_sign_in">完成登入</string>
-    <string name="settings_anilist_approval_description">在瀏覽器中核准 Nuvio。你會自動被帶回應用程式。</string>
+    <string name="settings_anilist_approval_description">在瀏覽器中核准 StreamBridge。你會自動被帶回應用程式。</string>
     <string name="settings_anilist_open_login">開啟登入頁面</string>
     <string name="settings_anilist_disconnect">中斷連接 AniList</string>
     <string name="settings_anilist_missing_credentials">此版本無法使用 AniList 連接。</string>

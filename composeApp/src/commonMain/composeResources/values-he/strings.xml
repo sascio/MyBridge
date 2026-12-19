@@ -45,7 +45,7 @@
     <string name="addons_modal_checking_message">Vמאמת את כתובת ה-URL של המניפסט וטוען את פרטי התוסף לפני ההתקנה.</string>
     <string name="addons_modal_checking_title">בודק את התוסף</string>
     <string name="addons_tracking_consent_title">תוסף מעקב</string>
-    <string name="addons_tracking_consent_body">%1$s הוא תוסף מעקב. Nuvio תשלח אליו את הפעילות שלך: מה שמופעל, מושהה ומופסק יחד עם מיקום ההפעלה, מה שנוסף לספרייה שלך או מוסר ממנה, ומה שסומן כנצפה או כלא נצפה. הנתונים האלה יוצאים מ-Nuvio ומטופלים על ידי מפתח התוסף ועל ידי השירות שאליו הוא מתחבר.</string>
+    <string name="addons_tracking_consent_body">%1$s is a tracking addon. StreamBridge will send it your activity: what you play, pause and stop with the playback position, what you add to or remove from your library, and what you mark as watched or unwatched. This data leaves StreamBridge and is handled by the addon's developer and the service it connects to.</string>
     <string name="addons_tracking_consent_checkbox">הסכמה לשיתוף פעילות הצפייה והספרייה שלי עם התוסף הזה</string>
     <string name="addons_modal_failure_title">ההתקנה נכשלה</string>
     <string name="addons_modal_success_message">%1$s אומת והתווסף בהצלחה.</string>
@@ -438,7 +438,7 @@
     <string name="settings_content_discovery_recent_searches">חיפושים אחרונים</string>
     <string name="settings_content_discovery_recent_searches_description">שמירת חיפושים אחרונים והצגתם כשסרגל החיפוש בפוקוס.</string>
     <string name="settings_content_discovery_addons_description">התקנה, הסרה, ריענון ומיון של מקורות התוכן.</string>
-    <string name="settings_content_discovery_addons_description_appstore">הוספה וניהול של התוספים שבהם משתמשים עם Nuvio.</string>
+    <string name="settings_content_discovery_addons_description_appstore">הוספה וניהול של התוספים שבהם משתמשים עם StreamBridge.</string>
     <string name="settings_content_discovery_plugins_description">התקנת מאגרי scrapers של JavaScript ובדיקת ספקים פנימית.</string>
     <string name="settings_content_discovery_homescreen_description">הגדרת מבנה הבית ואפשרויות הפוסטרים</string>
     <string name="settings_content_discovery_meta_screen_description">הגדרות למסכי פרטים ופרקים.</string>
@@ -469,7 +469,7 @@
     <string name="settings_debrid_disconnect">ניתוק</string>
     <string name="settings_debrid_device_auth_connected">%1$s מחובר במכשיר זה.</string>
     <string name="settings_debrid_device_auth_starting">מתחיל התחברות מאובטחת…</string>
-    <string name="settings_debrid_device_auth_instructions">יש לפתוח את הקישור ולהזין את הקוד כדי לאשר את Nuvio.</string>
+    <string name="settings_debrid_device_auth_instructions">יש לפתוח את הקישור ולהזין את הקוד כדי לאשר את StreamBridge.</string>
     <string name="settings_debrid_device_auth_code_copied">הקוד הועתק.</string>
     <string name="settings_debrid_device_auth_open">פתיחת קישור</string>
     <string name="settings_debrid_device_auth_waiting">ממתין לאישור…</string>

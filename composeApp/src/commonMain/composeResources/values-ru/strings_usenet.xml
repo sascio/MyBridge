@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="compose_settings_page_usenet">Usenet</string>
-    <string name="settings_licenses_attributions_usenet_title">Движок Usenet в Nuvio</string>
+    <string name="settings_licenses_attributions_usenet_title">Движок Usenet в StreamBridge</string>
     <string name="settings_licenses_attributions_usenet_body">Воспроизводит NZB-релизы от ваших NNTP-провайдеров. Работает как отдельная программа на этом устройстве; уведомления о сторонних компонентах включены в приложение.</string>
     <string name="settings_licenses_attributions_usenet_body_ios">Воспроизводит NZB-релизы от ваших NNTP-провайдеров. Встроен в приложение; уведомления о сторонних компонентах находятся в его репозитории.</string>
     <string name="settings_licenses_attributions_usenet_license">GNU General Public License v3.0</string>
@@ -12,7 +12,7 @@
     <string name="usenet_builtin_enabled">Искать во встроенных индексаторах</string>
     <string name="usenet_builtin_description">Поиск и прямое воспроизведение NZB через ваших провайдеров. Учётные данные хранятся на этом устройстве в этом профиле.</string>
     <string name="usenet_notice_title">Встроенный Usenet</string>
-    <string name="usenet_notice_body">Nuvio подключается к вашим индексаторам и Usenet-провайдерам напрямую с этого устройства под вашими аккаунтами. Никакие данные не проходят через серверы Nuvio или общие серверы.\n\n• Индексаторы и провайдеры видят IP-адрес этого устройства, как и при использовании любого другого приложения.\n• API-ключи и логины хранятся на этом устройстве в этом профиле.\n• Каждый поиск расходует API-запросы на каждом включённом индексаторе. Для индексаторов с низкими лимитами задайте более низкий приоритет и включите «Искать на индексаторах с низким приоритетом только как резерв».\n• Каждый индексатор и провайдер по-прежнему применяет собственные правила и ограничения.</string>
+    <string name="usenet_notice_body">StreamBridge подключается к вашим индексаторам и Usenet-провайдерам напрямую с этого устройства под вашими аккаунтами. Никакие данные не проходят через серверы StreamBridge или общие серверы.\n\n• Индексаторы и провайдеры видят IP-адрес этого устройства, как и при использовании любого другого приложения.\n• API-ключи и логины хранятся на этом устройстве в этом профиле.\n• Каждый поиск расходует API-запросы на каждом включённом индексаторе. Для индексаторов с низкими лимитами задайте более низкий приоритет и включите «Искать на индексаторах с низким приоритетом только как резерв».\n• Каждый индексатор и провайдер по-прежнему применяет собственные правила и ограничения.</string>
     <string name="usenet_notice_turn_on">Включить</string>
     <string name="usenet_sources_needed">Для поиска добавьте и включите хотя бы одного провайдера и один индексатор.</string>
     <string name="usenet_sources_save_error">Не удалось загрузить или сохранить источники Usenet. Проверьте хранилище устройства и попробуйте снова.</string>
@@ -167,9 +167,9 @@
     <string name="usenet_prewarm_description">Держит движок в готовности во время навигации. Потребляет дополнительную память; к провайдерам не подключается.</string>
     <string name="usenet_user_agent">User-Agent</string>
     <string name="usenet_search_user_agent">User-Agent для поиска</string>
-    <string name="usenet_search_user_agent_description">Как Nuvio представляется при поиске на индексаторах, проверке возможностей и тесте подключения. Меняйте, только если индексатор требует другое значение.</string>
+    <string name="usenet_search_user_agent_description">Как StreamBridge представляется при поиске на индексаторах, проверке возможностей и тесте подключения. Меняйте, только если индексатор требует другое значение.</string>
     <string name="usenet_download_user_agent">User-Agent для загрузки NZB</string>
-    <string name="usenet_download_user_agent_description">Как Nuvio представляется при скачивании NZB-файлов. Собственный User-Agent аддона имеет приоритет. Меняйте, только если индексатор требует другое значение.</string>
+    <string name="usenet_download_user_agent_description">Как StreamBridge представляется при скачивании NZB-файлов. Собственный User-Agent аддона имеет приоритет. Меняйте, только если индексатор требует другое значение.</string>
     <string name="usenet_user_agent_default">%1$s (по умолчанию)</string>
     <string name="usenet_user_agent_invalid">Используйте обычный текст в одну строку, не более 256 символов.</string>
     <string name="usenet_user_agent_reset">Вернуть по умолчанию</string>
@@ -233,7 +233,7 @@
     <string name="usenet_ranking_score">Баллы</string>
     <string name="usenet_ranking_score_value">Баллы: %1$s</string>
     <string name="usenet_ranking_import_export">Импорт / экспорт профиля</string>
-    <string name="usenet_ranking_import_hint">Делитесь нативными профилями Nuvio — теми же файлами, что использует NuvioTV, без паролей провайдеров и ключей индексаторов. «Копировать профиль» помещает профиль в буфер обмена; «Вставить профиль» загружает скопированный профиль как черновик. Проверьте и нажмите «Сохранить», чтобы применить его.</string>
+    <string name="usenet_ranking_import_hint">Делитесь нативными профилями StreamBridge — теми же файлами, что использует StreamBridge TV, без паролей провайдеров и ключей индексаторов. «Копировать профиль» помещает профиль в буфер обмена; «Вставить профиль» загружает скопированный профиль как черновик. Проверьте и нажмите «Сохранить», чтобы применить его.</string>
     <string name="usenet_ranking_export">Копировать профиль</string>
     <string name="usenet_ranking_import">Вставить профиль</string>
     <string name="usenet_ranking_copied">Профиль сортировки скопирован</string>

@@ -61,7 +61,7 @@
     <string name="addons_input_placeholder">URL аддона</string>
     <string name="addons_install_button">Установить аддон</string>
     <string name="addons_tracking_consent_title">Аддон отслеживания</string>
-    <string name="addons_tracking_consent_body">%1$s — это аддон отслеживания. Nuvio будет отправлять ему данные о вашей активности: что вы воспроизводите, ставите на паузу и останавливаете (с указанием позиции), что добавляете в библиотеку или удаляете из неё, а также что отмечаете как просмотренное или непросмотренное. Эти данные передаются за пределы Nuvio и обрабатываются разработчиком аддона и сервисом, к которому он подключается.</string>
+    <string name="addons_tracking_consent_body">%1$s is a tracking addon. StreamBridge will send it your activity: what you play, pause and stop with the playback position, what you add to or remove from your library, and what you mark as watched or unwatched. This data leaves StreamBridge and is handled by the addon's developer and the service it connects to.</string>
     <string name="addons_tracking_consent_checkbox">Я соглашаюсь передавать свою историю просмотров и библиотеку этому аддону</string>
     <string name="addons_loading_manifest_details">Загрузка сведений манифеста…</string>
     <string name="addons_modal_checking_message">Проверка URL манифеста и загрузка сведений об аддоне перед установкой.</string>
@@ -1854,7 +1854,7 @@
     <string name="auth_sign_out_failed">Не удалось выйти из системы</string>
     <string name="auth_sign_up_failed">Регистрация не удалась</string>
     <string name="catalog_load_failed">Невозможно загрузить элементы каталога.</string>
-    <string name="auth_notice_signed_out">Сеанс Nuvio завершён. Пожалуйста, войдите снова.</string>
+    <string name="auth_notice_signed_out">Сеанс StreamBridge завершён. Пожалуйста, войдите снова.</string>
     <string name="continue_watching_up_next">Далее</string>
     <string name="continue_watching_up_next_episode">Далее • S%1$d E%2$d</string>
     <string name="detail_logo_content_description">Логотип %1$s</string>

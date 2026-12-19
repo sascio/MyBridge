@@ -2542,7 +2542,7 @@ Utilizas esta función bajo tu propia responsabilidad. P2P se puede desactivar e
     <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
     <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
-    <string name="auth_notice_signed_out">Se cerró tu sesión de Nuvio. Vuelve a iniciar sesión.</string>
+    <string name="auth_notice_signed_out">Se cerró tu sesión de StreamBridge. Vuelve a iniciar sesión.</string>
     <string name="compose_player_audio_amplification">Amplificación</string>
     <string name="compose_player_audio_amplification_keep">Mantener en los siguientes videos</string>
     <string name="compose_player_audio_delay">Retraso de audio</string>

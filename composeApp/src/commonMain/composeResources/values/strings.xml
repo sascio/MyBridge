@@ -3616,7 +3616,7 @@
     <string name="downloads_storage_title">Device Storage</string>
     <string name="downloads_storage_free_of_total">%1$s free of %2$s</string>
     <string name="downloads_storage_legend_value">%1$s: %2$s</string>
-    <string name="downloads_storage_app">Nuvio Downloads</string>
+    <string name="downloads_storage_app">StreamBridge Downloads</string>
     <string name="downloads_storage_other">Other Apps &amp; System</string>
     <string name="downloads_storage_free">Free Space</string>
     <string name="downloads_episode_fallback_title">Episode %1$d</string>

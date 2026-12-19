@@ -177,9 +177,8 @@ internal fun AppGate(
     // of replaying the cold-start profile gate (see restoredSessionGateAction).
     var mainGateProfileIndex by rememberSaveable { mutableIntStateOf(NO_PROFILE_INDEX) }
     var introHoldElapsed by rememberSaveable { mutableStateOf(false) }
-    val playLaunchIntro = remember { !introHoldElapsed }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(if (playLaunchIntro) AppLaunchIntroMaxDurationMs else AppIntroMinDurationMs)
+        kotlinx.coroutines.delay(AppIntroMinDurationMs)
         introHoldElapsed = true
     }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
@@ -626,11 +625,7 @@ internal fun AppGate(
         ) { currentGate ->
             when (currentGate) {
                 AppGateScreen.Loading.name -> {
-                    AppIntroContent(
-                        modifier = Modifier.fillMaxSize(),
-                        playIntro = playLaunchIntro,
-                        onIntroFinished = { introHoldElapsed = true },
-                    )
+                    AppIntroContent(modifier = Modifier.fillMaxSize())
                 }
                 AppGateScreen.Auth.name -> {
                     AuthScreen(

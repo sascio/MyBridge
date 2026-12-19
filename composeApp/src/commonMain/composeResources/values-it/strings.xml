@@ -2612,7 +2612,7 @@
     <string name="settings_playback_downmix_channels">Numero di canali</string>
     <string name="settings_playback_downmix_maintain_volume">Mantieni l'audio originale nel downmix</string>
     <string name="settings_playback_downmix_maintain_volume_description">Se disattivato, la normalizzazione del downmix può abbassare il volume complessivo.</string>
-    <string name="auth_notice_signed_out">Sei stato disconnesso da Nuvio. Accedi di nuovo.</string>
+    <string name="auth_notice_signed_out">Sei stato disconnesso da StreamBridge. Accedi di nuovo.</string>
     <string name="library_filter_genre">Genere</string>
     <string name="library_filter_watched">Visti</string>
     <string name="library_filter_year">Anno</string>
