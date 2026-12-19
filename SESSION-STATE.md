@@ -33,11 +33,23 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- HEAD `97bcfc16` = remote tip: guards the Simulator-incompatible
-  `addPresentedHandler` call in `iosApp/iosApp/Player/MetalLayer.swift`
-  (`#if !targetEnvironment(simulator)`, upstream PR #457). Android run
-  `50492123429` and iOS run `50492299025` (`verify_app_shell=true`) are in
-  progress on it.
+- HEAD `a8aee034` = remote tip. Chain: `97bcfc16` (MetalLayer simulator-SDK
+  guard) → `fb7980d5` (docs; its build run `50492399297` failed the
+  `unreleased-changelog-test.py` "names no external project" check because the
+  entry said "Enhanced PR #457" — fixed in `b9c8ee80`, build `50493147515`
+  **success**) → `12e41422` (SOURCE-SYNC-MATRIX note) → `a8aee034` (the
+  Build-and-launch simulator step now names the failing simctl command, emits an
+  error annotation, prefers the newest available booted iPhone, retries a
+  transient `simctl launch` failure, reports missing app bundle / background-task
+  id, and tolerates a failed `terminate`). iOS run `50500255337` @ `a8aee034`
+  (`verify_app_shell=true`) is in progress.
+- iOS run `50492299025` @ `97bcfc16`: `Run iOS simulator Kotlin tests` **success**,
+  the Swift simulator build **compiles now** (the `addPresentedHandler` annotation
+  is gone), but the step then failed with bare exit code 22 and no diagnostics —
+  that is what `a8aee034` makes self-reporting.
+- `97bcfc16` Android run `50492123429`: **success**. (MetalLayer guard
+  `#if !targetEnvironment(simulator)` around the capture-path
+  `drawable.addPresentedHandler`, matching upstream PR #457.)
 - `556f946d` Android run `50472161522`: **success**. Restored the merge-dropped
   `UsenetPlayback` hooks in `PlayerEngine.android.kt` and
   `PlayerScreenRuntimeUi.kt` and removed the duplicated hero block in
