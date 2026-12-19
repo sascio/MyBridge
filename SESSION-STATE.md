@@ -33,7 +33,12 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
-- HEAD `a8aee034` = remote tip. Chain: `97bcfc16` (MetalLayer simulator-SDK
+- **FINAL VERIFIED HEAD `98e6a962`** (docs only on top of `32c04b02`): Android
+  `Build Stream Bridge` run `50518662565` **success** (APK, Script tests, Tracking
+  credential pipeline check); iOS simulator run `50507582088` @ `32c04b02`
+  **success** including the Swift app-shell build+launch. No merge, PR, tag or
+  release was created.
+- Earlier head `a8aee034`. Chain: `97bcfc16` (MetalLayer simulator-SDK
   guard) → `fb7980d5` (docs; its build run `50492399297` failed the
   `unreleased-changelog-test.py` "names no external project" check because the
   entry said "Enhanced PR #457" — fixed in `b9c8ee80`, build `50493147515`
