@@ -300,36 +300,83 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -sdk iphonesimulator \
             -derivedDataPath "$derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_ENTITLEMENTS= build 2>&1 | tee "$log"; then
-            python3 - "$log" <<'PY'
+            python3 - "$log" <<'PY2'
           import sys
           from pathlib import Path
           lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
           errors = [line for line in lines if "error:" in line or line.startswith("** BUILD FAILED")]
           text = "\n".join((errors or lines[-40:])[:40]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=Swift simulator app build::{text[:6500]}")
-          PY
+          PY2
             exit 1
           fi
+
+          # Every simulator command reports its own status and stderr, so a failure
+          # names the command and its message instead of only an exit code.
+          simctl_report() {
+            local label="$1"
+            shift
+            local output status=0
+            output="$(xcrun simctl "$@" 2>&1)" || status=$?
+            printf '%s: %s\n' "$label" "${output:-ok}"
+            if (( status != 0 )); then
+              local message
+              message="$(printf '%s' "${output:-no output}" | tr '\n' ' ' | cut -c1-900)"
+              echo "::error title=Simulator ${label} failed (exit ${status})::${message}"
+            fi
+            return "$status"
+          }
+
           app="$derived/Build/Products/Debug-iphonesimulator/StreamBridge.app"
-          test -d "$app"
+          if [[ ! -d "$app" ]]; then
+            echo "::error title=Simulator app missing::${app} was not produced; products: $(ls "$derived/Build/Products" 2>/dev/null | tr '\n' ' ')"
+            exit 1
+          fi
           plist="$app/Info.plist"
           bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")
-          /usr/libexec/PlistBuddy -c 'Print BGTaskSchedulerPermittedIdentifiers' "$plist" | grep -F "${bundle}.live-recordings"
+          if ! /usr/libexec/PlistBuddy -c 'Print BGTaskSchedulerPermittedIdentifiers' "$plist" | grep -F "${bundle}.live-recordings"; then
+            echo "::error title=Missing background task identifier::${bundle}.live-recordings is not in BGTaskSchedulerPermittedIdentifiers"
+            exit 1
+          fi
+
           udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          phones = [device for runtime, devices in runtimes.items() if ".iOS-" in runtime for device in devices if device["name"].startswith("iPhone")]
-          if not phones:
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          candidates = []
+          for runtime, items in devices.items():
+              match = re.search(r"iOS-(\d+)(?:-(\d+))?", runtime)
+              if not match:
+                  continue
+              version = (int(match.group(1)), int(match.group(2) or 0))
+              for device in items:
+                  if device.get("isAvailable", True) and device["name"].startswith("iPhone"):
+                      candidates.append((version, device["udid"], device["state"]))
+          if not candidates:
               sys.exit("No available iPhone simulator")
-          print(next((d for d in phones if d["state"] == "Booted"), phones[-1])["udid"])
+          booted = [candidate for candidate in candidates if candidate[2] == "Booted"]
+          print((booted or sorted(candidates))[-1][1])
           ')
-          xcrun simctl boot "$udid" 2>/dev/null || true
-          xcrun simctl bootstatus "$udid" -b
+          echo "simulator device: $udid"
+
+          xcrun simctl boot "$udid" || true
+          simctl_report bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time '9:41' || true
-          xcrun simctl install "$udid" "$app"
-          xcrun simctl launch "$udid" "$bundle"
-          xcrun simctl io "$udid" screenshot "${RUNNER_TEMP}/ios-simulator-launch.png"
-          xcrun simctl terminate "$udid" "$bundle"
+          simctl_report install "$udid" "$app"
+          # simctl launch can answer with a transient NSPOSIXErrorDomain 22/3 on a
+          # just-booted simulator; retry before diagnosing.
+          launch_ok=0
+          for attempt in 1 2 3; do
+            if simctl_report launch "$udid" "$bundle"; then launch_ok=1; break; fi
+            sleep 5
+          done
+          if [[ "$launch_ok" != 1 ]]; then
+            echo "::error title=Simulator launch diagnostics::{$(xcrun simctl list devices 2>&1 | tr '\n' ' ' | cut -c1-900)}"
+            xcrun simctl spawn "$udid" log show --last 90s --style compact --predicate 'process == "StreamBridge"' 2>/dev/null | tail -n 60 || true
+            ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5 || true
+            exit 1
+          fi
+          simctl_report io "$udid" screenshot "${RUNNER_TEMP}/ios-simulator-launch.png"
+          simctl_report terminate "$udid" "$bundle" || true
 
       - name: Upload simulator-test diagnostics
         if: always()
