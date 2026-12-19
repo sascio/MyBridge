@@ -72,6 +72,7 @@ interface NuvioPlayerBridge {
     fun getSubtitleTrackId(at: Int): String
     fun getSubtitleTrackLabel(at: Int): String
     fun getSubtitleTrackLang(at: Int): String
+    fun getSubtitleTrackCodec(at: Int): String
     fun isSubtitleTrackSelected(at: Int): Boolean
     fun selectAudioTrack(trackId: Int)
     fun applyAudioLanguagePreferences(languages: List<String>)
