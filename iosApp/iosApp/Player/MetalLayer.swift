@@ -361,6 +361,8 @@ class MetalLayer: CAMetalLayer {
             return drawable
         }
 
+        // The iOS Simulator SDK no longer declares MTLDrawable.addPresentedHandler.
+#if !targetEnvironment(simulator)
         drawable.addPresentedHandler { [weak self] _ in
             guard let self else { return }
             self.captureLock.lock()
@@ -368,6 +370,7 @@ class MetalLayer: CAMetalLayer {
             self.captureLock.unlock()
             handler(drawable)
         }
+#endif
 
         return drawable
     }
