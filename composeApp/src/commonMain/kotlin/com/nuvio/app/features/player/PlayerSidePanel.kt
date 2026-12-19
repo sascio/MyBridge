@@ -240,7 +240,7 @@ internal fun PlayerProviderFilterRow(
         },
     ) { group, isSelected, onClick ->
         AddonFilterChip(
-            label = group?.addonName ?: stringResource(Res.string.collections_tab_all),
+            label = group?.displayName() ?: stringResource(Res.string.collections_tab_all),
             isSelected = isSelected,
             isLoading = group?.isLoading == true,
             hasError = group?.error != null,

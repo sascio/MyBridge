@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -10,6 +11,7 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
+import com.nuvio.app.features.downloads.OfflineMetadataRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -125,6 +127,20 @@ object MetaDetailsRepository {
             return
         }
 
+        val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+        val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
+
+        if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
+        if (savedOfflineMeta != null) {
+            if (currentState.meta?.type != type || currentState.meta.id != id) {
+                log.d { "Using saved download metadata while refreshing for type=$type id=$id" }
+                _uiState.value = MetaDetailsUiState(
+                    isLoading = true,
+                    meta = savedOfflineMeta.withUnreleasedFilter(),
+                )
+            }
+        }
+
         if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Skipping reload for current meta type=$type id=$id")
@@ -139,7 +155,9 @@ object MetaDetailsRepository {
         }
 
         activeRequestKey = requestKey
-        _uiState.value = MetaDetailsUiState(isLoading = true)
+        if (savedOfflineMeta == null) {
+            _uiState.value = MetaDetailsUiState(isLoading = true)
+        }
 
         scope.launch {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -159,6 +177,8 @@ object MetaDetailsRepository {
                     )
                     return@launch
                 }
+
+                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta")) return@launch
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
@@ -197,6 +217,8 @@ object MetaDetailsRepository {
                 return@launch
             }
 
+            if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Failed to load meta from all providers")) return@launch
+
             InAppLogger.error("Metadata/MetaDetailsRepository", "Failed to load meta from all providers type=$type id=$id lookup=$metaLookupId")
             _uiState.value = MetaDetailsUiState(
                 errorMessage = getString(Res.string.details_load_failed_all_addons),
@@ -205,19 +227,38 @@ object MetaDetailsRepository {
         }
     }
 
+    /** Publishes saved offline details as the final metadata fallback. */
+    private fun publishSavedOfflineMeta(
+        savedMeta: MetaDetails?,
+        type: String,
+        id: String,
+        requestKey: String,
+        reason: String,
+    ): Boolean {
+        savedMeta ?: return false
+        log.i { "$reason, using saved download metadata type=$type id=$id" }
+        _uiState.value = MetaDetailsUiState(meta = savedMeta.withUnreleasedFilter())
+        activeRequestKey = requestKey
+        return true
+    }
+
     fun peek(type: String, id: String): MetaDetails? {
         val requestKey = "$type:$id"
         val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
         if (currentMeta != null) return currentMeta
 
-        val cachedEntry = cachedMetaByRequestKey[requestKey] ?: return null
-        val cachedMeta = cachedEntry.metaScreenMeta
-            ?.takeIf {
-                cachedEntry.metaScreenSettingsFingerprint ==
-                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
-            }
-            ?: cachedEntry.baseMeta
-        return cachedMeta.withUnreleasedFilter()
+        val cachedEntry = cachedMetaByRequestKey[requestKey]
+        if (cachedEntry != null) {
+            val cachedMeta = cachedEntry.metaScreenMeta
+                ?.takeIf {
+                    cachedEntry.metaScreenSettingsFingerprint ==
+                        buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+                }
+                ?: cachedEntry.baseMeta
+            return cachedMeta.withUnreleasedFilter()
+        }
+
+        return OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
     }
 
     suspend fun withPreferredMoreLikeThis(
@@ -609,6 +650,7 @@ object MetaDetailsRepository {
     ) {
         val cachedEntry = CachedMetaEntry(baseMeta = meta)
         cachedMetaByRequestKey[requestKey] = cachedEntry
+        OfflineMetadataRepository.onMetaLoaded(meta)
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
             _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
