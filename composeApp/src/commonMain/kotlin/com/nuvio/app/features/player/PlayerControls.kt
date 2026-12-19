@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
@@ -177,6 +178,7 @@ internal fun PlayerControlsShell(
     onOpenInExternalPlayer: (() -> Unit)? = null,
     onSubmitIntroClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)? = null,
+    onCustomizeToolbarClick: (() -> Unit)? = null,
     onStreamInfoClick: () -> Unit = {},
     parentalWarnings: List<ParentalWarning> = emptyList(),
     showParentalGuide: Boolean = false,
@@ -322,6 +324,7 @@ internal fun PlayerControlsShell(
                     partyActive = partyActive,
                     onSwitchEngineClick = onSwitchEngineClick,
                     onDiscTitlesClick = onDiscTitlesClick,
+                    onCustomizeToolbarClick = onCustomizeToolbarClick,
                     onBack = onBack,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -343,6 +346,7 @@ internal fun PlayerControlsShell(
                         isPortraitPlayback = isPortraitPlayback,
                         onPictureInPictureClick = onPictureInPictureClick,
                         onDiscTitlesClick = onDiscTitlesClick,
+                        onCustomizeToolbarClick = onCustomizeToolbarClick,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .windowInsetsPadding(playerToolbarTopInsets(metrics))
@@ -582,6 +586,7 @@ private fun PlayerHeader(
     partyActive: Boolean,
     onSwitchEngineClick: (() -> Unit)? = null,
     onDiscTitlesClick: (() -> Unit)? = null,
+    onCustomizeToolbarClick: (() -> Unit)? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -799,6 +804,17 @@ private fun PlayerHeader(
                                             buttonSize = metrics.headerIconSize + 16.dp,
                                             iconSize = metrics.headerIconSize,
                                             onClick = onVideoSettingsClick,
+                                        )
+                                    }
+                                }
+                                LegacyTopButton.CUSTOMIZE_BUTTONS -> {
+                                    if (onCustomizeToolbarClick != null && !isLocked) {
+                                        PlayerHeaderIconButton(
+                                            icon = Icons.Rounded.Tune,
+                                            contentDescription = stringResource(Res.string.settings_playback_toolbar_layout),
+                                            buttonSize = metrics.headerIconSize + 16.dp,
+                                            iconSize = metrics.headerIconSize,
+                                            onClick = onCustomizeToolbarClick,
                                         )
                                     }
                                 }

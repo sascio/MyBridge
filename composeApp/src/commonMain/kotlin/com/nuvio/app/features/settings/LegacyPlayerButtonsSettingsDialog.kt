@@ -64,6 +64,7 @@ internal val LegacyTopButton.labelRes: StringResource
         LegacyTopButton.RATE -> Res.string.user_rating_action_rate
         LegacyTopButton.PLAYBACK_INFO -> Res.string.compose_player_playback_info
         LegacyTopButton.VIDEO_SETTINGS -> Res.string.player_action_video_settings
+        LegacyTopButton.CUSTOMIZE_BUTTONS -> Res.string.settings_playback_toolbar_layout
         LegacyTopButton.LOCK -> Res.string.compose_player_lock_controls
     }
 
