@@ -45,8 +45,15 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
   (`verify_app_shell=true`) is in progress.
 - iOS run `50492299025` @ `97bcfc16`: `Run iOS simulator Kotlin tests` **success**,
   the Swift simulator build **compiles now** (the `addPresentedHandler` annotation
-  is gone), but the step then failed with bare exit code 22 and no diagnostics —
-  that is what `a8aee034` makes self-reporting.
+  is gone), but the step then failed with bare exit code 22 and no diagnostics.
+- iOS run `50500255337` @ `a8aee034`: same Kotlin pass; the new diagnostics named
+  the fault — `Simulator bootstatus failed (exit 1) Unrecognized subcommand:
+  <UDID>`. `simctl_report` had swallowed the subcommand as its label; it now
+  forwards `"$label"` as the subcommand (`32c04b02`, verified with a stub).
+  iOS run `50507582088` @ `32c04b02` (`verify_app_shell=true`) is in progress.
+  Important: the Swift build itself succeeded and `test -d` / `bundle` /
+  `BGTaskSchedulerPermittedIdentifiers` checks all passed in that run, so the
+  only open item is the boot/install/launch tail of the step.
 - `97bcfc16` Android run `50492123429`: **success**. (MetalLayer guard
   `#if !targetEnvironment(simulator)` around the capture-path
   `drawable.addPresentedHandler`, matching upstream PR #457.)
