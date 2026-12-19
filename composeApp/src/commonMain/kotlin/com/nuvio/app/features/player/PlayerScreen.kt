@@ -96,7 +96,7 @@ fun PlayerScreen(
             onOpenExternalUrl = onOpenExternalUrl,
             onOpenMetaDetails = onOpenMetaDetails,
             modifier = modifier,
-            logo = logo,
+            logo = resolvedLogo,
             poster = poster,
             background = background,
             seasonNumber = seasonNumber,

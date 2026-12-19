@@ -257,12 +257,10 @@ internal object MetaDetailsParser {
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
                 streams = video.embeddedStreams(),
-                // Anime catalogs number episodes their own way and give the IMDb id and numbering
-                // beside them. Read leniently, so one addon's unusual form cannot fail the whole meta.
-                imdbId = (video["imdb_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                imdbId = ((video["imdb_id"] ?: video["imdbId"]) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
                     ?.takeIf { IMDB_ID.matches(it) },
-                imdbSeason = video.wholeNumber("imdbSeason"),
-                imdbEpisode = video.wholeNumber("imdbEpisode"),
+                imdbSeason = video.wholeNumber("imdbSeason") ?: video.wholeNumber("imdb_season"),
+                imdbEpisode = video.wholeNumber("imdbEpisode") ?: video.wholeNumber("imdb_episode"),
             )
         }
 
