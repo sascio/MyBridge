@@ -524,6 +524,19 @@ is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 
 ## 1.1.0-beta.9 integration (not released)
 
+- Subtitle format badges (SDH, ASS, PGS, VobSub) now show in the subtitle list on
+  both Android engines and the iOS MPV bridge.
+- New **Show End Time** playback setting: the remaining time label beside the seek
+  bar can be shown or hidden.
+- Saved titles and detail pages open from the offline cache when the network is
+  unreachable, and downloaded streams carry a distinct source label.
+- Smart Streams auto-play and ranking wired into the phone and tablet stream screens.
+- iOS audio route changes (headphones, Bluetooth, speaker) are handled by the MPV
+  bridge, and the bridge caches the audio track list per tracks generation.
+- Skip button and the next-episode / movie-recommendation cards share one bottom-end
+  stack, so the cards sit above the skip button instead of covering it.
+- The episode navigator keeps the selected season across configuration changes and
+  the home row-placement tests are restored.
 - Offline torrent downloads: a magnet/torrent stream can be enqueued as a P2P
   download. The engine opens a download stream in the background, the UI shows
   the queued/waiting state and live peer/rate statistics, and finished files are

@@ -110,3 +110,38 @@ Everything that mattered for correctness had already passed before assemble:
 - iOS simulator Kotlin tests on `757b8d6` and `15f7787`.
 
 Assemble only re-produces APKs; it does not change whether the code is correct.
+
+## 1.1.0-beta.9 delta follow-up (branch `arena/944f306e-mybridge`)
+
+The Enhanced `1.1.0-beta.9` import (merged at `55ac67d0`) was followed by a
+correctness delta on the same branch. None of it is released.
+
+- Restored the subtitle format badge wiring lost in the merge: the libmpv
+  `getSubtitleTracks`/`extractLibmpvTracks` maps, the ExoPlayer text-track builder,
+  and the iOS `MPVPlayerBridge.getSubtitleTrackCodec` + `TrackInfo.codec`.
+- Ported **Show End Time** (`PlayerEndTime.kt`, settings storage/repository,
+  Playback Interface toggle): the remaining-time label beside the seek bar can be
+  hidden.
+- Ported the offline saved-metadata fallback in `MetaDetailsRepository`, the
+  downloaded-source `displayName`/`displayAddonName` labels in the streams UI, and
+  the `HomeRepository.allComeFrom`/`heroSourceItems` hero resolution.
+- Ported the bottom-end skip-button stack (`PlayerPlaybackOverlays`), the
+  `PlayerEndTimeAnchor` on the main end-time row, and the `rememberSaveable`
+  episode-navigator state.
+- iOS: audio route-change handling in the MPV bridge (`ef7b1cc0`), and the
+  tracks-generation cache (`MPVPlayerBridge.getTracksGeneration`, `TrackInfo`
+  `Equatable`, `PlayerEngine.ios.kt` audio cache).
+- Restored the four row-placement tests in
+  `HomeCatalogSettingsRepositoryTest` (pin top/bottom, hidden-row reorder, sync
+  payload exclusion, remote apply preserving local placement).
+
+Not ported by design: `assSubtitleStyle` (StreamBridge folds ASS into one style),
+`setDemuxerLavfOptions` (unused in the fork; our `demuxerOptions` covers the load
+path), and the Android-TV-only official files that the Enhanced fork also lacks.
+
+Verification status at the time of writing: CI run `50459391638` (head `55ac67d0`)
+was still in progress with no failed steps; the delta commits above are local to
+the branch and have not yet been pushed or built. The Android build job is the
+only compiler available in this environment, so a green Android build does not by
+itself prove the iOS source sets.
+
