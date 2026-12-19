@@ -124,11 +124,15 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     onCountdownChanged(null)
 
     val type = contentType ?: parentMetaType
+    // Mirrors StreamAutoPlayPolicy.isEffectivelyEnabled: a user whose initial-playback source
+    // gets auto-picked via "reuse last link" (or a reused binge group) shouldn't be prompted to
+    // choose a source again just because they hit Next Episode instead of starting fresh.
     val shouldAutoSelectInManualMode =
         settings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL &&
             (
                 settings.streamAutoPlayNextEpisodeEnabled ||
-                    settings.streamAutoPlayPreferBingeGroup
+                    settings.streamAutoPlayPreferBingeGroup ||
+                    settings.streamReuseLastLinkEnabled
                 )
 
     val bingeGroupOnlyManualMode =
@@ -183,7 +187,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             episode = nextVideo.episode,
         )
 
-        if (effectiveMode == StreamAutoPlayMode.MANUAL) {
+        val smartSettings = SmartStreamSettingsRepository.state.value
+        if (effectiveMode == StreamAutoPlayMode.MANUAL && !smartSettings.autoPlay) {
             onSearchingChanged(false)
             onNextEpisodeCardVisibleChanged(false)
             onManualSelectionRequired(nextVideo)
@@ -220,7 +225,16 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         }
 
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            StreamAutoPlaySelector.selectAutoPlayStream(
+            if (smartSettings.autoPlay) {
+                SmartStreamRanking.rankForAutoPlay(
+                    streams = streams,
+                    settings = smartSettings,
+                    device = currentSmartDeviceProfile(),
+                    debridEnabled = debridSettings.canResolvePlayableLinks,
+                    isEpisode = true,
+                    preferredBingeGroup = currentStreamBingeGroup,
+                ).ranked.firstOrNull()?.stream
+            } else StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
@@ -360,6 +374,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                         triedKeys = triedKeys,
                         failedAddonId = failed.addonId,
                         failedInfoHash = failed.p2pInfoHash,
+                        isEpisode = true,
                     )
                 },
             )

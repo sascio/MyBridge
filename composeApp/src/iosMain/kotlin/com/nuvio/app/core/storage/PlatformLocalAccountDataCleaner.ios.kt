@@ -78,6 +78,8 @@ internal actual object PlatformLocalAccountDataCleaner {
     actual fun wipe() {
         val defaults = NSUserDefaults.standardUserDefaults
 
+        com.nuvio.app.features.downloads.DownloadsStorage.clearUnfinishedDownloads()
+
         plainKeys.forEach(defaults::removeObjectForKey)
 
         // Since 0.1.22 the Trakt session lives in the Keychain rather than in the

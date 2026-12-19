@@ -421,8 +421,9 @@ private val ratingVisuals = listOf(
     ),
 )
 
-private val ratingVisualsBySource: Map<String, RatingVisuals> =
+private val ratingVisualsBySource by lazy {
     ratingVisuals.associateBy { it.source }
+}
 
 internal fun formatOneDecimal(value: Double): String {
     val rounded = (value * 10.0).roundToInt()

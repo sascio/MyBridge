@@ -26,7 +26,7 @@ import okhttp3.Response
  * with tight per-request timeouts.
  */
 private val containerIndexHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
+    PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
         .dns(com.nuvio.app.core.network.NuvioDns)
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
