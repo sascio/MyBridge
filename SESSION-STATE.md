@@ -33,6 +33,10 @@ here. PR #429 (`feat/livetv-full-parity` -> `main`) is open and holds this work.
 
 ## Latest verified CI (branch `arena/944f306e-mybridge`)
 
+- Run `50459391638` on `55ac67d0` was **still in progress** when this note was
+  written (Android unit tests running, no failed steps; `Script tests` and
+  `Tracking credential pipeline check` success). The delta commits after it
+  (`ef7b1cc0` ... docs) are local and unpushed; push only after this run finishes.
 - **`5d34d8c9`**: `Build Stream Bridge` run `50257455456` **success** and
   `iOS simulator Kotlin tests` run `50257498388` **success**.
 - `TraktHistoryServiceTest` flaked on `31ccc565` and `99df2d01` (two different
