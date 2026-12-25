@@ -64,8 +64,12 @@ class OutroPastFileEndTest {
     }
 
     @Test
-    fun aShortHeuristicTailAfterAnOutroShowsNoCard() {
-        assertFalse(shouldShow(positionMs = 2_540_000L, durationMs = 2_550_000L))
+    fun aShortHeuristicTailAfterAnOutroShowsTheCardOnceTheOutroEnds() {
+        // Under PR #3111, a short heuristic tail after an outro shows the card
+        // once the outro ends rather than suppressing it.
+        assertFalse(shouldShow(positionMs = 2_530_999L, durationMs = 2_550_000L))
+        assertTrue(shouldShow(positionMs = 2_531_000L, durationMs = 2_550_000L))
+        assertTrue(shouldShow(positionMs = 2_540_000L, durationMs = 2_550_000L))
     }
 
     @Test
