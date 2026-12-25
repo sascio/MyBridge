@@ -137,7 +137,6 @@ import nuvio.composeapp.generated.resources.live_tv_username
 import nuvio.composeapp.generated.resources.live_tv_xtream_description
 import nuvio.composeapp.generated.resources.live_tv_xtream_server
 import nuvio.composeapp.generated.resources.live_tv_xtream_title
-import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvSportsAddonRepository
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nuvio.composeapp.generated.resources.live_tv_settings_section_sports_sources

@@ -1264,13 +1264,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             selectAddonSubtitleByUser(addon)
         },
         onAddonSubtitleLongPress = { addon -> openSubtitleSyncPanel(addon) },
-        onSubtitleStyleChanged = { style ->
-            if (isAssSubtitleStyleActive) {
-                PlayerSettingsRepository.setAssSubtitleStyle(style)
-            } else {
-                PlayerSettingsRepository.setSubtitleStyle(style)
-            }
-        },
+        onSubtitleStyleChanged = PlayerSettingsRepository::setSubtitleStyle,
         onSubtitleDelayChanged = { delayMs -> setSubtitleDelay(delayMs) },
         onSubtitleDelayReset = { setSubtitleDelay(0) },
         onSyncByEarClick = { openSubtitleSyncByEar() },
