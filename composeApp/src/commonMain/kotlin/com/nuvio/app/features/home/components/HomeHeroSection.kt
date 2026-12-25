@@ -688,7 +688,6 @@ internal fun HomeHeroSection(
                                                 showImdbRating = showImdbRating,
                                                 showMdbListRatings = showMdbListRatings,
                                                 ratingOrder = ratingOrder,
-                                                onItemClick = onItemClick,
                                             )
                                         }
                                     }
@@ -944,7 +943,6 @@ private fun HeroContentBlock(
     showImdbRating: Boolean,
     showMdbListRatings: Boolean,
     ratingOrder: List<String> = emptyList(),
-    onItemClick: ((MetaPreview) -> Unit)?,
 ) {
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
@@ -966,10 +964,7 @@ private fun HeroContentBlock(
                 contentDescription = item.name,
                 modifier = Modifier
                     .fillMaxWidth(layout.logoWidthFraction)
-                    .aspectRatio(2.6f)
-                    .clickable(enabled = onItemClick != null) {
-                        onItemClick?.invoke(item)
-                    },
+                    .aspectRatio(2.6f),
                 alignment = if (layout.isTablet) Alignment.CenterStart else Alignment.Center,
                 contentScale = ContentScale.Fit,
                 onError = { logoLoadError = true },
@@ -977,11 +972,7 @@ private fun HeroContentBlock(
         } else {
             Text(
                 text = item.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = onItemClick != null) {
-                        onItemClick?.invoke(item)
-                    },
+                modifier = Modifier.fillMaxWidth(),
                 style = if (layout.isTablet) {
                     MaterialTheme.typography.displaySmall
                 } else {

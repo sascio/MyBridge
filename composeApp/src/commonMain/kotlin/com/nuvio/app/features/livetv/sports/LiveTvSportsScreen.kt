@@ -71,6 +71,12 @@ import com.nuvio.app.features.livetv.liveTvGroupIsLocked
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvSportsRepository
+import com.nuvio.app.features.livetv.LiveTvSportsAddonRepository
+import com.nuvio.app.features.livetv.LiveTvSportsAddonEvent
+import com.nuvio.app.features.livetv.matchSportsAddonEvents
+import com.nuvio.app.features.livetv.toPreview
+import com.nuvio.app.features.home.MetaPreview
+import nuvio.composeapp.generated.resources.live_tv_settings_section_sports_sources
 import com.nuvio.app.features.livetv.visibilityRules
 import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import nuvio.composeapp.generated.resources.Res
@@ -147,8 +153,10 @@ fun LiveTvSportsScreen(
     onOpenMultiview: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onWatchHighlight: ((LiveTvSportsHighlight, String) -> Unit)? = null,
+    onSportsEventClick: ((MetaPreview) -> Unit)? = null,
 ) {
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
+    val addonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
     val liveState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
     val settings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
     val follows by LiveTvSportsRepository.follows.collectAsStateWithLifecycle()
@@ -190,6 +198,7 @@ fun LiveTvSportsScreen(
     LaunchedEffect(Unit) {
         while (true) {
             LiveTvSportsRepository.refreshIfStale()
+            LiveTvSportsAddonRepository.refreshIfStale()
             kotlinx.coroutines.delay(30_000L)
         }
     }
@@ -271,6 +280,8 @@ fun LiveTvSportsScreen(
         SportsEventPage(
             event = opened,
             matches = matches[opened.id].orEmpty(),
+            addonMatches = remember(opened, addonState.events) { matchSportsAddonEvents(opened, addonState.events) },
+            onAddonEventClick = onSportsEventClick?.let { open -> { item: LiveTvSportsAddonEvent -> open(item.toPreview()) } },
             follows = follows,
             settings = settings,
             onBack = { openEventId = null },
@@ -540,6 +551,8 @@ private fun SportsHub(
 private fun SportsEventPage(
     event: SportsEvent,
     matches: List<LiveTvSportsMatcher.Match>,
+    addonMatches: List<LiveTvSportsAddonEvent>,
+    onAddonEventClick: ((LiveTvSportsAddonEvent) -> Unit)?,
     follows: LiveTvSportsFollows,
     settings: LiveTvSportsSettings,
     onBack: () -> Unit,
@@ -703,8 +716,8 @@ private fun SportsEventPage(
                     }
                 }
             }
-            item { SectionHeading(if (matches.isEmpty()) "No channel found for this game" else "Watch") }
-            if (matches.isEmpty()) {
+            item { SectionHeading(if (matches.isEmpty() && addonMatches.isEmpty()) "No channel found for this game" else "Watch") }
+            if (matches.isEmpty() && addonMatches.isEmpty()) {
                 item {
                     Text(
                         text = "None of your channels is currently matched to this game. Check the Live TV guide for other channels.",
@@ -750,6 +763,29 @@ private fun SportsEventPage(
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_sports_wrong_channel)) },
                                     onClick = { menu = false; onRejectChannel(lead.channel.id) })
+                            }
+                        }
+                    }
+                }
+            }
+            if (addonMatches.isNotEmpty() && onAddonEventClick != null) {
+                item { SectionHeading(stringResource(Res.string.live_tv_settings_section_sports_sources)) }
+                items(addonMatches, key = { "sports-addon:${it.addonName}:${it.type}:${it.id}" }) { source ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { onAddonEventClick(source) },
+                        color = tokens.colors.surface,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = tokens.colors.textPrimary)
+                            Column(Modifier.weight(1f)) {
+                                Text(source.addonName, style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary)
+                                Text(source.name, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

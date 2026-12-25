@@ -1,5 +1,8 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.features.settings.librarySourceModeLabel
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import com.nuvio.app.features.cloud.CloudMetadataRepository
 import com.nuvio.app.features.cloud.CloudLibraryViewSettings
 import com.nuvio.app.features.cloud.CloudTitleMeta
@@ -201,6 +204,7 @@ fun LibraryScreen(
     onSectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)? = null,
     onCloudFilePlay: ((CloudLibraryItem, CloudLibraryFile) -> Unit)? = null,
     onConnectCloudClick: (() -> Unit)? = null,
+    onConnectTrackingClick: (() -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
     onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     onPreviewClick: ((MetaPreview) -> Unit)? = null,
@@ -222,6 +226,7 @@ fun LibraryScreen(
     val cloudUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
     val cloudTitleMetas by CloudMetadataRepository.metas.collectAsStateWithLifecycle()
     val cloudPosterMode by CloudLibraryViewSettings.posterMode.collectAsStateWithLifecycle()
+    val cloudSortOption by CloudLibraryViewSettings.sortOption.collectAsStateWithLifecycle()
     val cloudSettings by remember {
         DebridSettingsRepository.ensureLoaded()
         DebridSettingsRepository.uiState
@@ -274,11 +279,35 @@ fun LibraryScreen(
     var serverShelves by remember { mutableStateOf<List<LibraryServerShelf>?>(null) }
     var serverShelvesRequest by remember { mutableStateOf(0) }
     var selectedProviderId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudMediaTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudGenreId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var cloudYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var cloudWatchedName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
     var cloudSearchQuery by rememberSaveable { mutableStateOf("") }
     var cloudSearchVisible by rememberSaveable { mutableStateOf(false) }
-    val selectedType = remember(selectedTypeName) {
-        selectedTypeName?.let { runCatching { CloudLibraryItemType.valueOf(it) }.getOrNull() }
+    val cloudMetaFilter = remember(cloudMediaTypeName, cloudGenreId, cloudYear, cloudWatchedName) {
+        CloudLibraryMetaFilter(
+            mediaType = CloudMediaType.entries.firstOrNull { it.name == cloudMediaTypeName },
+            genreId = cloudGenreId,
+            year = cloudYear,
+            watched = LibraryWatchedFilter.entries.firstOrNull { it.name == cloudWatchedName } ?: LibraryWatchedFilter.ALL,
+        )
+    }
+    val cloudGenreNames by CloudMetadataRepository.genreNames.collectAsStateWithLifecycle()
+    val cloudMetasByItem = remember(cloudUiState.items, cloudTitleMetas) {
+        cloudUiState.items.associate { item -> item.stableKey to item.titleMetas(cloudTitleMetas) }
+    }
+    val cloudIsWatched = remember(watchedUiState.watchedKeys, fullyWatchedSeriesKeys) {
+        { meta: CloudTitleMeta ->
+            if (meta.mediaType == CloudMediaType.Series) {
+                WatchedRepository.isFullyWatchedSeries(meta.contentId, "series")
+            } else {
+                WatchedRepository.isWatched(meta.contentId, "movie")
+            }
+        }
+    }
+    LaunchedEffect(sourceMode == LibraryViewMode.Cloud, cloudUiState.items, cloudTitleMetas.size) {
+        if (sourceMode == LibraryViewMode.Cloud) CloudMetadataRepository.requestGenres(cloudUiState.items)
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showTorboxConnectDialog by rememberSaveable { mutableStateOf(false) }
@@ -502,11 +531,15 @@ fun LibraryScreen(
                     },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
+                var savedSourcePickerVisible by remember { mutableStateOf(false) }
                 LibrarySourceSwitch(
                     selectedMode = sourceMode,
+                    savedLabel = librarySourceModeLabel(uiState.sourceMode),
                     showServers = hasServers,
                     onModeSelected = { mode ->
-                        sourceModeName = mode.name
+                        if (mode == LibraryViewMode.Saved && sourceMode == LibraryViewMode.Saved) {
+                            savedSourcePickerVisible = true
+                        } else { sourceModeName = mode.name }
                     },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
@@ -582,6 +615,16 @@ fun LibraryScreen(
                         LibraryDownloadsButton(onClick = onDownloadsClick)
                     }
                 }
+                if (savedSourcePickerVisible) {
+                    val windowSize = LocalWindowInfo.current.containerSize
+                    val shortSide = with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp() }
+                    LibrarySavedSourcePicker(
+                        selectedSource = uiState.sourceMode,
+                        isTablet = shortSide >= 600.dp,
+                        onConnectClick = onConnectTrackingClick,
+                        onDismiss = { savedSourcePickerVisible = false },
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
@@ -615,7 +658,10 @@ fun LibraryScreen(
                     onOpenTitle = { preview -> onPreviewClick?.invoke(preview) },
                     onToggleViewMode = CloudLibraryViewSettings::toggle,
                     selectedProviderId = selectedProviderId,
-                    selectedType = selectedType,
+                    metaFilter = cloudMetaFilter,
+                    metasByItem = cloudMetasByItem,
+                    isWatched = cloudIsWatched,
+                    genreNames = cloudGenreNames,
                     selectedCloudItemKey = selectedCloudItemKey,
                     searchQuery = cloudSearchQuery,
                     searchVisible = cloudSearchVisible,
@@ -625,11 +671,18 @@ fun LibraryScreen(
                     },
                     onProviderSelected = {
                         selectedProviderId = it
-                        selectedTypeName = null
                         selectedCloudItemKey = null
                     },
-                    onTypeSelected = {
-                        selectedTypeName = it?.name
+                    sortOption = cloudSortOption,
+                    onSortSelected = { option ->
+                        CloudLibraryViewSettings.setSortOption(option)
+                        coroutineScope.launch { listState.scrollToItem(0) }
+                    },
+                    onMetaFilterChange = { filter ->
+                        cloudMediaTypeName = filter.mediaType?.name
+                        cloudGenreId = filter.genreId
+                        cloudYear = filter.year
+                        cloudWatchedName = filter.watched.name
                         selectedCloudItemKey = null
                     },
                     onItemSelected = { item ->
@@ -832,13 +885,18 @@ private fun LazyListScope.cloudLibraryContent(
     onOpenTitle: (MetaPreview) -> Unit,
     onToggleViewMode: () -> Unit,
     selectedProviderId: String?,
-    selectedType: CloudLibraryItemType?,
+    metaFilter: CloudLibraryMetaFilter,
+    metasByItem: Map<String, List<CloudTitleMeta>>,
+    isWatched: (CloudTitleMeta) -> Boolean,
+    genreNames: Map<Int, String>,
     selectedCloudItemKey: String?,
     searchQuery: String,
     searchVisible: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onProviderSelected: (String?) -> Unit,
-    onTypeSelected: (CloudLibraryItemType?) -> Unit,
+    sortOption: LibrarySortOption,
+    onSortSelected: (LibrarySortOption) -> Unit,
+    onMetaFilterChange: (CloudLibraryMetaFilter) -> Unit,
     onItemSelected: (CloudLibraryItem) -> Unit,
     onFileSelected: (CloudLibraryItem, CloudLibraryFile) -> Unit,
     onBackToItems: () -> Unit,
@@ -884,16 +942,11 @@ private fun LazyListScope.cloudLibraryContent(
         else -> {
             val providerItems = uiState.items
                 .filter { item -> selectedProviderId == null || item.providerId == selectedProviderId }
-            val availableTypes = providerItems
-                .map { item -> item.type }
-                .distinct()
-                .sortedBy { type -> type.ordinal }
-            val effectiveSelectedType = selectedType?.takeIf { type -> type in availableTypes }
-            val typeFilteredItems = providerItems
-                .filter { item -> effectiveSelectedType == null || item.type == effectiveSelectedType }
+            val facets = cloudLibraryFacets(providerItems, metasByItem, metaFilter, isWatched)
+            val typeFilteredItems = providerItems.filterByMeta(metasByItem, metaFilter, isWatched)
             val trimmedQuery = searchQuery.trim()
-            val hasActiveFilter = selectedProviderId != null || effectiveSelectedType != null || trimmedQuery.isNotEmpty()
-            val filteredItems = if (trimmedQuery.isEmpty()) {
+            val hasActiveFilter = selectedProviderId != null || metaFilter.isActive || trimmedQuery.isNotEmpty()
+            val matchingItems = if (trimmedQuery.isEmpty()) {
                 typeFilteredItems
             } else {
                 typeFilteredItems.filter { item ->
@@ -901,6 +954,11 @@ private fun LazyListScope.cloudLibraryContent(
                         item.files.any { file -> file.name.contains(trimmedQuery, ignoreCase = true) }
                 }
             }
+            val filteredItems = matchingItems.sortedForCloudLibrary(
+                option = sortOption,
+                metasByItem = metasByItem,
+                useMatchedTitles = posterMode,
+            )
             val selectedItem = filteredItems.firstOrNull { it.stableKey == selectedCloudItemKey }
 
             if (selectedItem != null) {
@@ -922,10 +980,13 @@ private fun LazyListScope.cloudLibraryContent(
                         CloudLibraryToolbar(
                             uiState = uiState,
                             selectedProviderId = selectedProviderId,
-                            selectedType = effectiveSelectedType,
-                            availableTypes = availableTypes,
+                            metaFilter = metaFilter,
+                            facets = facets,
+                            genreNames = genreNames,
                             onProviderSelected = onProviderSelected,
-                            onTypeSelected = onTypeSelected,
+                            sortOption = sortOption,
+                            onSortSelected = onSortSelected,
+                            onMetaFilterChange = onMetaFilterChange,
                             onRefresh = onRefresh,
                             posterMode = posterMode,
                             onToggleViewMode = onToggleViewMode,
@@ -1077,6 +1138,7 @@ private fun LazyListScope.cloudLibrarySkeletonItems() {
 @Composable
 private fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
+    savedLabel: String,
     showServers: Boolean,
     onModeSelected: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
@@ -1087,10 +1149,16 @@ private fun LibrarySourceSwitch(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         LibraryChip(
-            label = stringResource(Res.string.library_source_saved),
+            label = savedLabel,
             selected = selectedMode == LibraryViewMode.Saved,
             onClick = { onModeSelected(LibraryViewMode.Saved) },
+            trailingIcon = Icons.Rounded.ArrowDropDown,
         )
         LibraryChip(
             label = stringResource(Res.string.library_source_cloud),
@@ -1104,7 +1172,7 @@ private fun LibrarySourceSwitch(
                 onClick = { onModeSelected(LibraryViewMode.Servers) },
             )
         }
-        Spacer(modifier = Modifier.weight(1f))
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1117,10 +1185,13 @@ private fun LibrarySourceSwitch(
 private fun CloudLibraryToolbar(
     uiState: CloudLibraryUiState,
     selectedProviderId: String?,
-    selectedType: CloudLibraryItemType?,
-    availableTypes: List<CloudLibraryItemType>,
+    metaFilter: CloudLibraryMetaFilter,
+    facets: CloudLibraryFacets,
+    genreNames: Map<Int, String>,
     onProviderSelected: (String?) -> Unit,
-    onTypeSelected: (CloudLibraryItemType?) -> Unit,
+    sortOption: LibrarySortOption,
+    onSortSelected: (LibrarySortOption) -> Unit,
+    onMetaFilterChange: (CloudLibraryMetaFilter) -> Unit,
     onRefresh: () -> Unit,
     posterMode: Boolean,
     onToggleViewMode: () -> Unit,
@@ -1137,23 +1208,10 @@ private fun CloudLibraryToolbar(
             },
         )
     }
-    val typeOptions = buildList {
-        add(NuvioDropdownOption(key = "", label = stringResource(Res.string.cloud_library_type_all)))
-        addAll(
-            availableTypes.map { type ->
-                NuvioDropdownOption(
-                    key = type.name,
-                    label = cloudLibraryTypeLabel(type),
-                )
-            },
-        )
-    }
     val selectedProviderName = uiState.providers
         .firstOrNull { provider -> provider.providerId == selectedProviderId }
         ?.providerName
         ?: stringResource(Res.string.cloud_library_provider_all)
-    val selectedTypeLabel = selectedType?.let { type -> cloudLibraryTypeLabel(type) }
-        ?: stringResource(Res.string.cloud_library_type_all)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1181,18 +1239,13 @@ private fun CloudLibraryToolbar(
                         onProviderSelected(option.key.ifBlank { null })
                     },
                 )
-                NuvioDropdownChip(
-                    title = stringResource(Res.string.cloud_library_select_type),
-                    label = selectedTypeLabel,
-                    selectedKey = selectedType?.name.orEmpty(),
-                    options = typeOptions,
-                    enabled = typeOptions.size > 1,
-                    onSelected = { option ->
-                        val type = option.key
-                            .takeIf { it.isNotBlank() }
-                            ?.let(CloudLibraryItemType::valueOf)
-                        onTypeSelected(type)
-                    },
+                CloudLibraryMetaFilterChips(
+                    filter = metaFilter,
+                    facets = facets,
+                    genreNames = genreNames,
+                    sortOption = sortOption,
+                    onSortSelected = onSortSelected,
+                    onFilterChange = onMetaFilterChange,
                 )
             }
             IconButton(onClick = onToggleViewMode) {
@@ -1224,6 +1277,7 @@ private fun LibraryChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
+    trailingIcon: ImageVector? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
@@ -1258,6 +1312,14 @@ private fun LibraryChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (trailingIcon != null) {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

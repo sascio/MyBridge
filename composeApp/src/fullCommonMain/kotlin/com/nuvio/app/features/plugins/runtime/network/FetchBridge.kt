@@ -5,6 +5,7 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
 import com.nuvio.app.features.plugins.runtime.PLUGIN_TIMEOUT_MS
@@ -20,6 +21,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 private const val MAX_FETCH_HEADER_VALUE_CHARS = 8 * 1024
+private const val NUL_CHAR = '\u0000'
 private const val FETCH_TRUNCATION_SUFFIX = "\n...[truncated]"
 
 internal class FetchBridge(
@@ -109,6 +111,7 @@ internal class FetchBridge(
 
         val responseHeaders = response.headers.mapKeys { (key, _) -> key.lowercase() }
             .mapValues { (_, value) -> truncateString(value, MAX_FETCH_HEADER_VALUE_CHARS) }
+        val bodyBase64: String? = if (response.isPlainUtf8Body()) null else encodeBase64(response.bodyBytes)
         val result = JsonObject(
             mapOf(
                 "ok" to JsonPrimitive(response.status in 200..299),
@@ -116,7 +119,7 @@ internal class FetchBridge(
                 "url" to JsonPrimitive(response.url),
                 "statusText" to JsonPrimitive(response.statusText),
                 "body" to JsonPrimitive(response.body),
-                "bodyBase64" to JsonPrimitive(encodeBase64(response.bodyBytes)),
+                "bodyBase64" to JsonPrimitive(bodyBase64),
                 "headers" to JsonObject(responseHeaders.mapValues { JsonPrimitive(it.value) }),
             ),
         )
@@ -129,6 +132,9 @@ internal class FetchBridge(
         "none", "text" -> null
         else -> error("Unsupported fetch body kind: $bodyKind")
     }
+
+    private fun RawHttpResponse.isPlainUtf8Body(): Boolean =
+        body.indexOf(NUL_CHAR) < 0 && body.encodeToByteArray().contentEquals(bodyBytes)
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun encodeBase64(bytes: ByteArray): String = Base64.encode(bytes)

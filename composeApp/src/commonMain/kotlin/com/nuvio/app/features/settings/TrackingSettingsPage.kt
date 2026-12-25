@@ -266,7 +266,10 @@ internal fun LazyListScope.trackingSettingsContent(
                 title = stringResource(Res.string.settings_tracking_mdblist_section),
                 isTablet = isTablet,
             ) {
-                MdbListLibraryListsSection(isTablet = isTablet)
+                MdbListLibraryListsSection(
+                    isTablet = isTablet,
+                    watchedThresholdPercent = settingsUiState.mdbListWatchedThresholdPercent,
+                )
             }
         }
     }
@@ -585,13 +588,14 @@ private fun TrackingInlineErrorRow(
 }
 
 @Composable
-private fun librarySourceOptions(
+internal fun librarySourceOptions(
     traktConnected: Boolean,
     simklConnected: Boolean,
     mdblistConnected: Boolean,
     anilistConnected: Boolean,
     wetrakrConnected: Boolean,
     publicMetaDbConnected: Boolean,
+    onConnect: (() -> Unit)? = null,
 ): List<TrackingPickerOption<LibrarySourceMode>> {
     val traktAvailable = isTrackingBrandAvailable(TrackingBrand.TRAKT, traktConnected, simklConnected)
     val simklAvailable = isTrackingBrandAvailable(TrackingBrand.SIMKL, traktConnected, simklConnected)
@@ -607,6 +611,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_tracking_trakt_library_description),
             enabled = traktAvailable,
             unavailableReason = trackingUnavailableReason(TrackingBrand.TRAKT, traktAvailable),
+            onConnect = onConnect,
         ),
         TrackingPickerOption(
             value = LibrarySourceMode.SIMKL,
@@ -614,6 +619,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_tracking_simkl_library_description),
             enabled = simklAvailable,
             unavailableReason = trackingUnavailableReason(TrackingBrand.SIMKL, simklAvailable),
+            onConnect = onConnect,
         ),
         TrackingPickerOption(
             value = LibrarySourceMode.MDBLIST,
@@ -621,6 +627,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_mdblist_library_description),
             enabled = mdblistConnected,
             unavailableReason = trackingUnavailableReason(TrackingBrand.MDBLIST, mdblistConnected),
+            onConnect = onConnect,
         ),
         TrackingPickerOption(
             value = LibrarySourceMode.ANILIST,
@@ -628,6 +635,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_anilist_library_description),
             enabled = anilistConnected,
             unavailableReason = trackingUnavailableReason(TrackingBrand.ANILIST, anilistConnected),
+            onConnect = onConnect,
         ),
         TrackingPickerOption(
             value = LibrarySourceMode.WETRAKR,
@@ -635,6 +643,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_wetrakr_library_description),
             enabled = wetrakrConnected,
             unavailableReason = trackingUnavailableReason(TrackingBrand.WETRAKR, wetrakrConnected),
+            onConnect = onConnect,
         ),
         TrackingPickerOption(
             value = LibrarySourceMode.PUBLICMETADB,
@@ -642,6 +651,7 @@ private fun librarySourceOptions(
             description = stringResource(Res.string.settings_publicmetadb_library_description),
             enabled = publicMetaDbConnected,
             unavailableReason = trackingUnavailableReason(TrackingBrand.PUBLICMETADB, publicMetaDbConnected),
+            onConnect = onConnect,
         ),
     )
 }
@@ -761,7 +771,7 @@ private fun trackingUnavailableReason(
 }
 
 @Composable
-private fun librarySourceModeLabel(source: LibrarySourceMode): String = when (source) {
+internal fun librarySourceModeLabel(source: LibrarySourceMode): String = when (source) {
     LibrarySourceMode.TRAKT -> stringResource(Res.string.trakt_library_source_trakt)
     LibrarySourceMode.LOCAL -> stringResource(Res.string.trakt_library_source_nuvio)
     LibrarySourceMode.SIMKL -> stringResource(Res.string.tracking_source_simkl)
@@ -816,7 +826,7 @@ internal fun effectiveTrackingRecommendationsSource(
 }
 
 @Composable
-private fun MdbListLibraryListsSection(isTablet: Boolean) {
+private fun MdbListLibraryListsSection(isTablet: Boolean, watchedThresholdPercent: Int) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     val options by remember { MdbListTracker.library.listOptions }.collectAsStateWithLifecycle(emptyList())
     val isRefreshing by remember { MdbListTracker.library.isRefreshing }.collectAsStateWithLifecycle(false)
@@ -836,6 +846,12 @@ private fun MdbListLibraryListsSection(isTablet: Boolean) {
                 MdbListTracker.library.prepare()
                 showPicker = true
             },
+        )
+        SettingsGroupDivider(isTablet = isTablet)
+        CompletionThresholdRow(
+            percent = watchedThresholdPercent,
+            isTablet = isTablet,
+            onCommit = TrackingSettingsRepository::setMdbListWatchedThresholdPercent,
         )
     }
 
@@ -872,9 +888,10 @@ private fun SimklFeaturesSection(
             onClick = { showAnimeIdPicker = true },
         )
         SettingsGroupDivider(isTablet = isTablet)
-        SimklCompletionThresholdRow(
+        CompletionThresholdRow(
             percent = settingsUiState.simklWatchedThresholdPercent,
             isTablet = isTablet,
+            onCommit = TrackingSettingsRepository::setSimklWatchedThresholdPercent,
         )
         SettingsGroupDivider(isTablet = isTablet)
         TrackingPreferenceActionRow(
@@ -938,9 +955,10 @@ private fun SimklFeaturesSection(
  * pause, so stopping early cannot mark a title watched behind the user's back.
  */
 @Composable
-private fun SimklCompletionThresholdRow(
+private fun CompletionThresholdRow(
     percent: Int,
     isTablet: Boolean,
+    onCommit: (Int) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
     var sliderValue by remember(percent) { mutableFloatStateOf(percent.toFloat()) }
@@ -980,7 +998,7 @@ private fun SimklCompletionThresholdRow(
             value = sliderValue,
             onValueChange = { candidate -> sliderValue = candidate },
             onValueChangeFinished = {
-                TrackingSettingsRepository.setSimklWatchedThresholdPercent(sliderValue.roundToInt())
+                onCommit(sliderValue.roundToInt())
             },
             valueRange = SimklWatchedThresholdRange.first.toFloat()..
                 SimklWatchedThresholdRange.last.toFloat(),

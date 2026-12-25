@@ -758,8 +758,10 @@ internal const val LIVE_TV_SPORTS_FILTER_LIVE = "live"
 internal fun LazyListScope.liveTvSportsList(
     events: List<LiveTvSportsEvent>,
     matchedChannels: Map<String, List<LiveTvSportsMatcher.Match>>,
+    matchedAddonEvents: Map<String, List<LiveTvSportsAddonEvent>>,
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
+    onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onOpenEvent: ((SportsEvent) -> Unit)? = null,
 ) {
     items(events, key = { "sports:${it.league.id}:${it.id}" }) { event ->
@@ -768,8 +770,10 @@ internal fun LazyListScope.liveTvSportsList(
         LiveTvSportsEventCard(
             event = event,
             matches = matchedChannels[event.id].orEmpty(),
+            addonEvents = matchedAddonEvents["${event.league.id}:${event.id}"].orEmpty(),
             nowMillis = nowMillis,
             onChannelClick = onChannelClick,
+            onAddonEventClick = onAddonEventClick,
             onOpen = onOpenEvent?.let { open -> { event.toSportsEvent()?.let(open) } },
         )
     }
@@ -779,16 +783,22 @@ internal fun LazyListScope.liveTvSportsList(
 private fun LiveTvSportsEventCard(
     event: LiveTvSportsEvent,
     matches: List<LiveTvSportsMatcher.Match>,
+    addonEvents: List<LiveTvSportsAddonEvent>,
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
+    onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onOpen: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val lead = matches.firstOrNull()?.channel
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            matches.firstOrNull()?.let { onChannelClick(it.channel) }
+                ?: addonEvents.firstOrNull()?.let(onAddonEventClick)
+                ?: onOpen?.invoke()
+        },
+        enabled = matches.isNotEmpty() || addonEvents.isNotEmpty() || onOpen != null,
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {
@@ -833,18 +843,18 @@ private fun LiveTvSportsEventCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (matches.isNotEmpty()) {
+            if (matches.isNotEmpty() || addonEvents.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
                 ) {
+                    addonEvents.forEach { addonEvent ->
+                        LiveTvSportsAddonChip(addonEvent = addonEvent, onClick = { onAddonEventClick(addonEvent) })
+                    }
                     matches.forEach { match ->
-                        LiveTvSportsChannelChip(
-                            channel = match.channel,
-                            onClick = { onChannelClick(match.channel) },
-                        )
+                        LiveTvSportsChannelChip(channel = match.channel, onClick = { onChannelClick(match.channel) })
                     }
                 }
             } else if (event.state != LiveTvSportsState.Finished) {
@@ -1019,6 +1029,37 @@ private fun LiveTvSportsChannelChip(
             style = MaterialTheme.typography.labelLarge,
             color = tokens.colors.accent,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LiveTvSportsAddonChip(
+    addonEvent: LiveTvSportsAddonEvent,
+    onClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = Modifier
+            .clip(tokens.shapes.chip)
+            .background(tokens.colors.accent.copy(alpha = 0.18f))
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            tint = tokens.colors.accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = addonEvent.addonName,
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.colors.accent,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
     }

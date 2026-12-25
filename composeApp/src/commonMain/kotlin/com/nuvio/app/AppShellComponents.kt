@@ -156,6 +156,7 @@ internal data class AppTabActions(
     val onLibrarySectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)? = null,
     val onCloudFilePlay: ((CloudLibraryItem, CloudLibraryFile) -> Unit)? = null,
     val onConnectCloudClick: (() -> Unit)? = null,
+    val onConnectTrackingClick: (() -> Unit)? = null,
     val onDownloadsClick: () -> Unit = {},
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
@@ -247,6 +248,7 @@ internal fun AppTabHost(
                     onSectionViewAllClick = actions.onLibrarySectionViewAllClick,
                     onCloudFilePlay = actions.onCloudFilePlay,
                     onConnectCloudClick = actions.onConnectCloudClick,
+                    onConnectTrackingClick = actions.onConnectTrackingClick,
                     onCatalogClick = actions.onCatalogClick,
                     onPreviewClick = actions.onPosterClick,
                     onPreviewLongClick = actions.onPosterLongClick,
@@ -265,6 +267,7 @@ internal fun AppTabHost(
                     onOpenMultiview = actions.onLiveTvOpenMultiview,
                     onOpenRecordings = actions.onLiveTvOpenRecordings,
                     onOpenSports = actions.onLiveTvOpenSports,
+                    onSportsEventClick = { preview -> actions.onPosterClick?.invoke(preview) },
                 )
             }
 

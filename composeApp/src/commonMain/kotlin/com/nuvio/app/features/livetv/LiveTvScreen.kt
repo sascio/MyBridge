@@ -5,6 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.core.ui.NuvioToastController
 import nuvio.composeapp.generated.resources.live_tv_refresh_channels_done
 import nuvio.composeapp.generated.resources.live_tv_refresh_done
@@ -206,6 +208,7 @@ fun LiveTvScreen(
     /** Opens recordings management. Null hides the action on hosts without it. */
     onOpenRecordings: (() -> Unit)? = null,
     onOpenSports: (() -> Unit)? = null,
+    onSportsEventClick: (MetaPreview) -> Unit = {},
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
@@ -240,6 +243,7 @@ fun LiveTvScreen(
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var seriesSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
+    val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
     val onDemandState by LiveTvOnDemandRepository.uiState.collectAsStateWithLifecycle()
 
     val allChannelsLabel = stringResource(Res.string.live_tv_group_all_channels)
@@ -458,6 +462,7 @@ fun LiveTvScreen(
         if (section != LiveTvSection.Sports) return@LaunchedEffect
         while (true) {
             LiveTvSportsRepository.refreshIfStale()
+            LiveTvSportsAddonRepository.refreshIfStale()
             delay(30_000L)
         }
     }
@@ -475,6 +480,33 @@ fun LiveTvScreen(
             channels = uiState.channels,
             guide = uiState.epgPrograms,
             now = Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+    val sportsAddonMatches by produceState(
+        initialValue = emptyMap<String, List<LiveTvSportsAddonEvent>>(),
+        sportsState.events,
+        sportsAddonState.events,
+        section == LiveTvSection.Sports,
+    ) {
+        if (section != LiveTvSection.Sports || sportsAddonState.events.isEmpty()) {
+            value = emptyMap()
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            sportsState.events.associate { event ->
+                "${event.league.id}:${event.id}" to matchSportsAddonEvents(event, sportsAddonState.events)
+            }
+        }
+    }
+    val openSportsAddonEvent: (LiveTvSportsAddonEvent) -> Unit = { addonEvent ->
+        onSportsEventClick(
+            MetaPreview(
+                id = addonEvent.id,
+                type = addonEvent.type,
+                name = addonEvent.name,
+                poster = addonEvent.poster,
+                posterShape = if (addonEvent.landscape) PosterShape.Landscape else PosterShape.Poster,
+            ),
         )
     }
     val sportsLeagues = remember(sportsState.events) {
@@ -700,7 +732,10 @@ fun LiveTvScreen(
                                         when (section) {
                                             LiveTvSection.Channels -> LiveTvRepository.refresh()
                                             LiveTvSection.Guide -> LiveTvRepository.reloadEpg()
-                                            LiveTvSection.Sports -> LiveTvSportsRepository.refresh()
+                                            LiveTvSection.Sports -> {
+                                                LiveTvSportsRepository.refresh()
+                                                LiveTvSportsAddonRepository.refresh()
+                                            }
                                             LiveTvSection.OnDemand -> LiveTvOnDemandRepository.refresh(vodKind)
                                         }
                                     },
@@ -918,8 +953,10 @@ fun LiveTvScreen(
                     else -> liveTvSportsList(
                         events = visibleSports,
                         matchedChannels = sportsMatches,
+                        matchedAddonEvents = sportsAddonMatches,
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
+                        onAddonEventClick = openSportsAddonEvent,
                     )
                 }
             } else if (uiState.hasPlaylist && section == LiveTvSection.OnDemand) {
@@ -1551,13 +1588,22 @@ private fun LiveTvChannelControls(
                 }
                 LiveTvPanelFilterChip(label = stringResource(Res.string.live_tv_custom_groups), selected = false,
                     onClick = onManageCustomGroups)
-                categories.forEach { category ->
-                    LiveTvPanelFilterChip(
-                        label = category,
-                        selected = filterMode == LiveTvChannelFilterMode.Category &&
-                            selectedCategoryName.equals(category, ignoreCase = true),
-                        onClick = { onGroupSelected(category) },
-                        count = counts.categories[category.lowercase()] ?: 0,
+                if (categories.isNotEmpty()) {
+                    val selected = selectedCategoryName.takeIf { filterMode == LiveTvChannelFilterMode.Category }
+                    val title = stringResource(Res.string.live_tv_categories)
+                    LiveTvCategoryPanelChip(
+                        label = selected ?: title,
+                        selectedGroup = selected,
+                        favoritesOnly = filterMode == LiveTvChannelFilterMode.Favorites,
+                        allSelected = filterMode == LiveTvChannelFilterMode.All && selectedCustomGroup == null,
+                        showFavorites = showFavorites,
+                        groups = categories.distinct(),
+                        categoryTitle = title,
+                        allLabel = allLabel,
+                        favoritesLabel = favoritesLabel,
+                        onAllSelected = onAllSelected,
+                        onFavoritesSelected = onFavoritesSelected,
+                        onGroupSelected = onGroupSelected,
                     )
                 }
             }

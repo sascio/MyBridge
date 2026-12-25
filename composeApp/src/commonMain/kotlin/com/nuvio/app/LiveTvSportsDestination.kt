@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
@@ -29,6 +30,7 @@ import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 internal fun LiveTvSportsDestination(
     onWatchChannel: (LiveTvChannel) -> Unit,
     onWatchHighlight: (LiveTvSportsHighlight, String) -> Unit,
+    onSportsEventClick: (MetaPreview) -> Unit,
     onAddToMultiview: (LiveTvChannel) -> Unit,
     onOpenMultiview: () -> Unit,
     onBack: () -> Unit,
@@ -70,6 +72,7 @@ internal fun LiveTvSportsDestination(
         onBack = onBack,
         onWatchChannel = { channel -> gated(channel, watch) },
         onWatchHighlight = onWatchHighlight,
+        onSportsEventClick = onSportsEventClick,
         onAddToMultiview = { channel -> gated(channel, onAddToMultiview) },
         onOpenMultiview = if (multiview.tiles.size >= 2) onOpenMultiview else null,
         guidePrograms = state.epgPrograms,
