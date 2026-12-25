@@ -83,9 +83,7 @@ jobs:
           mkdir -p apk-report
           python3 .github/apk-identity-report.py --notice --expect-package com.streambridge.app \
             --version-file streambridge.version.properties --emit-json apk-report/identity.json "$APK"
-          python3 .github/apk-credential-inspect.py --notice --require-resolvable \
-            --require trakt_client_id --require simkl_client_id --require mdblist_client_id \
-            --json apk-report/credentials.json "$APK"
+          python3 .github/verify-debug-credentials.py "$APK" apk-report/credentials.json
           python3 .github/apk-no-publicmetadb-key.py --notice "$APK"
           python3 .github/verify-fast-arm64-apk.py "$APK" apk-report/identity.json
           python3 .github/apk-size-report.py --notice "$APK"

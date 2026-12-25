@@ -1599,7 +1599,19 @@ class CiVerificationWorkflowTests(unittest.TestCase):
         jobs = workflow["jobs"]
         self.assertEqual(set(jobs), {"build", "tracking-config-check", "script-tests", "telegram-readiness",
                                     "telegram-state-verification", "telegram-reconciliation", "telegram-input-validation",
-                                    "live-tv-emulator"})
+                                    "live-tv-emulator", "fast-arm64-test"})
+        fast = jobs["fast-arm64-test"]
+        self.assertEqual(fast["uses"], "./.github/workflows/fast-arm64-test.yml")
+        self.assertIn("inputs.fast_arm64_test == true", fast["if"])
+        self.assertIn("inputs.upload_artifacts == true", fast["if"])
+        self.assertIn("startsWith(github.ref, 'refs/heads/arena/')", fast["if"])
+        self.assertIn("!contains(github.event.head_commit.message, '[ci no-upload]')", fast["if"])
+        self.assertIn("github.event_name == 'pull_request'", jobs["build"]["if"])
+        self.assertIn("inputs.fast_arm64_test != true", jobs["build"]["if"])
+        helper = yaml.safe_load((SCRIPTS.parent / ".github/workflows/fast-arm64-test.yml").read_text())
+        self.assertEqual(set(helper.get("on", helper.get(True))), {"workflow_call"})
+        self.assertEqual(helper["permissions"], {"contents": "read"})
+        self.assertIs(triggers["workflow_dispatch"]["inputs"]["fast_arm64_test"]["default"], False)
         emulator = jobs["live-tv-emulator"]
         self.assertEqual(emulator["if"], "github.event_name == 'workflow_dispatch' && inputs.live_tv_emulator == true")
         self.assertEqual(emulator["with"]["upload_evidence"], "${{ inputs.upload_artifacts == true }}")
