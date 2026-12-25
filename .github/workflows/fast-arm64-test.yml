@@ -16,7 +16,7 @@ jobs:
   fast-test:
     name: ARM64 phone test APK (debug-signed)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       ANDROID_COMPILE_SDK: '37'
       ANDROID_COMPILE_SDK_MINOR: '1'
@@ -102,6 +102,7 @@ jobs:
           retention-days: 7
 
       - name: Upload APK verification report
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: StreamBridge-fast-arm64-verification
