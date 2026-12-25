@@ -40,7 +40,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -651,6 +650,13 @@ internal fun HomeHeroSection(
                                 },
                         )
                     } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(enabled = onItemClick != null) {
+                                    onItemClick?.invoke(currentItem)
+                                },
+                        )
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -700,23 +706,6 @@ internal fun HomeHeroSection(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .clickable(enabled = onItemClick != null) {
-                                                onItemClick?.invoke(currentItem)
-                                            },
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        contentColor = MaterialTheme.colorScheme.background,
-                                        shape = RoundedCornerShape(40.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.home_view_details),
-                                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-
                                     DetailIconAction(
                                         label = stringResource(
                                             if (isSavedToLibrary) {
