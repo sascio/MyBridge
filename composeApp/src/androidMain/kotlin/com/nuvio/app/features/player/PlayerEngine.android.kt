@@ -1124,7 +1124,7 @@ private fun ExoPlayerSurface(
                 return
             }
             if (playbackDrm != null) {
-                latestOnError.value("Protected stream could not be played [${error.errorCodeName}]")
+                latestOnError.value(runBlocking { error.protectedDisplayMessage() })
                 return
             }
             InAppLogger.error(
@@ -1139,7 +1139,7 @@ private fun ExoPlayerSurface(
             override fun onPlayerError(error: PlaybackException) {
                 syncPlayerViewKeepScreenOn()
                 if (playbackDrm != null) {
-                    InAppLogger.error("ExoPlayer/Android", "Protected stream error code=${error.errorCodeName}")
+                    InAppLogger.error("ExoPlayer/Android", error.protectedErrorSummary())
                 } else {
                     InAppLogger.error(
                         "ExoPlayer/Android",

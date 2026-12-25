@@ -111,11 +111,13 @@ class LiveTvFixturePlaybackTest {
 
                 fun play(name: String, path: String, capture: String) {
                     compose.runOnUiThread { snapshot = PlayerPlaybackSnapshot(); playbackError = null }
-                    compose.onNodeWithText(name).performClick()
+                    // Real UI click on the channel title must tune, not open a sibling action.
+                    compose.onNodeWithText(name).performScrollTo().performClick()
+                    compose.waitUntil(5_000) { compose.runOnIdle { selected?.name == name } }
                     compose.waitUntil(40_000) {
-                        path in server.requests && compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500 }
+                        compose.runOnIdle { playbackError != null || (path in server.requests && snapshot.videoWidth > 0 && snapshot.positionMs > 500) }
                     }
-                    compose.runOnIdle { assertNull(playbackError) }
+                    compose.runOnIdle { assertNull(playbackError); org.junit.Assert.assertTrue(path in server.requests && snapshot.videoWidth > 0 && snapshot.positionMs > 500) }
                     screenshot(capture)
                 }
                 play("Fixture News", "/news.mp4", "player-news.png")
@@ -166,10 +168,11 @@ class LiveTvFixturePlaybackTest {
                 for ((name, path) in fixtures) {
                     compose.runOnUiThread { snapshot = PlayerPlaybackSnapshot(); error = null }
                     compose.onNodeWithText(name).performScrollTo().performClick()
+                    compose.waitUntil(5_000) { compose.runOnIdle { selected?.name == name } }
                     compose.waitUntil(40_000) {
-                        path in server.requests && compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500 }
+                        compose.runOnIdle { error != null || (path in server.requests && snapshot.videoWidth > 0 && snapshot.positionMs > 500) }
                     }
-                    compose.runOnIdle { assertNull(error) }
+                    compose.runOnIdle { assertNull(error); org.junit.Assert.assertTrue(path in server.requests && snapshot.videoWidth > 0 && snapshot.positionMs > 500) }
                     if (name == "OTC Fixture") assertEquals("fixture+token", server.requestHeaders[path]?.get("x-fixture-token"))
                     compose.runOnUiThread { selected = null }
                 }
@@ -205,7 +208,8 @@ class LiveTvFixturePlaybackTest {
                     }
                 }
                 compose.waitUntil(45_000) { LiveTvRepository.uiState.value.channels.any { it.playlistName == "Protected fixture" } }
-                compose.onNodeWithText("Protected Fixture Channel").performClick()
+                compose.onNodeWithText("Protected Fixture Channel").performScrollTo().performClick()
+                compose.waitUntil(5_000) { compose.runOnIdle { selected?.name == "Protected Fixture Channel" } }
                 compose.waitUntil(35_000) { compose.runOnIdle { error != null || (snapshot.videoWidth > 0 && snapshot.positionMs > 500L) } }
                 compose.runOnIdle { assertNull(error); org.junit.Assert.assertTrue(snapshot.videoWidth > 0) }
             } finally {
@@ -224,6 +228,7 @@ class LiveTvFixturePlaybackTest {
             val url = "http://127.0.0.1:${server.port}/fixture-addon/manifest.json"
             var selected by mutableStateOf<LiveTvChannel?>(null)
             var snapshot by mutableStateOf(PlayerPlaybackSnapshot())
+            var tuneAttempts = 0
             try {
                 runBlocking { AddonRepository.addAddon(url) }
                 compose.runOnUiThread {
@@ -233,6 +238,7 @@ class LiveTvFixturePlaybackTest {
                             val channel = selected
                             if (channel == null) {
                                 LiveTvScreen(onChannelClick = { picked ->
+                                    tuneAttempts++
                                     scope.launch { LiveTvRepository.prepareForPlayback(picked).takeIf { it.streamUrl.isNotBlank() }?.let { selected = it } }
                                 })
                             } else {
@@ -270,11 +276,13 @@ class LiveTvFixturePlaybackTest {
                 compose.waitUntil(20_000) { LiveTvRepository.uiState.value.channels.any { it.name == "Addon Fixture Two" } }
                 compose.onNodeWithText("Addon Fixture Two").performScrollTo().assertIsDisplayed()
                 // An empty stream response is stable, including on the cached second tune.
-                repeat(2) {
+                repeat(2) { attempt ->
                     compose.onNodeWithText("Addon Fixture One").performScrollTo().performClick()
+                    compose.waitUntil(5_000) { compose.runOnIdle { tuneAttempts == attempt + 1 } }
                     compose.waitUntil(20_000) { LiveTvRepository.uiState.value.addonChannelErrors.any { it.contains("no playable stream") } }
                 }
                 compose.onNodeWithText("Addon Fixture Two").performScrollTo().performClick()
+                compose.waitUntil(5_000) { compose.runOnIdle { tuneAttempts == 3 } }
                 compose.waitUntil(40_000) { compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500L } }
                 assertEquals("addon-fixture", server.requestHeaders["/addon-video.mp4"]?.get("x-fixture-token"))
                 screenshot("addon-channel-player.png")
@@ -412,13 +420,15 @@ class LiveTvFixturePlaybackTest {
                 compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(hasText("Fixture Sport"))
                 compose.onNodeWithText("Fixture Sport").performClick()
                 compose.onNodeWithText("Save").performClick()
-                compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
-                compose.onNodeWithText("Fixture News").assertDoesNotExist()
                 compose.runOnIdle {
                     val state = LiveTvRepository.uiState.value
                     org.junit.Assert.assertEquals(listOf(state.channels.first { it.name == "Fixture Sport" }.id),
                         state.customGroups.first { it.name == "My sports" }.channelIds)
                 }
+                // The larger accessible controls may place the selected channel below
+                // the sticky filter header on a short emulator; prove it is reachable.
+                compose.onNodeWithText("Fixture Sport").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Fixture News").assertDoesNotExist()
                 compose.onNodeWithText("Custom groups").performScrollTo().performClick()
                 compose.onNodeWithContentDescription("Edit group").performClick()
                 val newsSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))

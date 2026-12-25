@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.drm.MediaDrmCallbackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import com.nuvio.app.core.auth.findCause
@@ -50,6 +51,26 @@ internal suspend fun mpvNonHttpExplanationText(fileError: String?, logLine: Stri
 
 internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSource.InvalidResponseCodeException? =
     findCause<HttpDataSource.InvalidResponseCodeException>()
+
+/** Protected errors may carry license URLs, keys or tokens in their cause. Only report
+ * the numeric HTTP status, request stage and predefined player code, never raw causes. */
+@OptIn(UnstableApi::class)
+internal fun PlaybackException.protectedErrorSummary(): String = buildString {
+    append("Protected stream could not be played")
+    findInvalidResponseCodeException()?.responseCode?.takeIf { it in 100..599 }?.let { status ->
+        val stage = if (findCause<MediaDrmCallbackException>() != null) "license request" else "stream request"
+        append(" (HTTP $status, $stage)")
+    }
+    append(" [$errorCodeName]")
+}
+
+@OptIn(UnstableApi::class)
+internal suspend fun PlaybackException.protectedDisplayMessage(): String {
+    val summary = protectedErrorSummary()
+    val status = findInvalidResponseCodeException()?.responseCode ?: return summary
+    val hint = httpStatusExplanationText(status)
+    return if (hint.isBlank()) summary else "$summary\n\n$hint"
+}
 
 /** The error screen text for an ExoPlayer failure. */
 @OptIn(UnstableApi::class)

@@ -2060,61 +2060,85 @@ private fun LiveTvChannelCard(
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
-        modifier = modifier.fillMaxWidth().clip(tokens.shapes.compactCard)
-            .combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick),
+        modifier = modifier.fillMaxWidth().clip(tokens.shapes.compactCard),
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            ChannelLogo(channel = channel)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                LiveTvCategoryLine(categoryName = categoryName)
-                if (programs.isNotEmpty()) {
-                    LiveTvEpgNowNext(
-                        programs = programs,
-                        nowMillis = nowMillis,
-                        onClick = onGuideClick,
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Keep a readable, dedicated tune target on small phones. The old single
+            // row gave nearly all available width to nested actions; tapping its merged
+            // channel title could land on the guide/favourite button instead of tuning.
+            val compact = maxWidth < 380.dp
+            Column {
+                Row(
+                    modifier = Modifier.padding(if (compact) 8.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f)
+                            .clip(tokens.shapes.compactCard)
+                            .testTag("live-tv-tune:${channel.id}")
+                            .combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+                    ) {
+                        ChannelLogo(channel = channel, modifier = Modifier.size(if (compact) 40.dp else 56.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = channel.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LiveTvCategoryLine(categoryName = categoryName)
+                        }
+                    }
+                    // Separate actions from the title's accessibility/touch node. Stack
+                    // secondary actions rather than sacrificing title width on narrow cards.
+                    val secondary: @Composable () -> Unit = {
+                        IconButton(onClick = onGuideClick) {
+                            Icon(Icons.Rounded.MoreVert, stringResource(Res.string.live_tv_open_channel_guide, channel.name))
+                        }
+                        IconButton(onClick = onFavoriteClick) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = null,
+                                tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
+                            )
+                        }
+                    }
+                    if (compact) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) { secondary() }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) { secondary() }
+                    }
+                    Box(
+                        modifier = Modifier.size(40.dp)
+                            .clip(tokens.shapes.avatar)
+                            .background(tokens.colors.overlaySelected)
+                            .testTag("live-tv-play:${channel.id}")
+                            .clickable(onClick = onPlayClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(Res.string.live_tv_button_play),
+                            tint = tokens.colors.accent,
+                        )
+                    }
                 }
-            }
-            if (programs.isEmpty()) IconButton(onClick = onGuideClick) {
-                Icon(Icons.Rounded.MoreVert, stringResource(Res.string.live_tv_open_channel_guide, channel.name))
-            }
-            IconButton(onClick = onFavoriteClick) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = null,
-                    tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(tokens.shapes.avatar)
-                    .background(tokens.colors.overlaySelected)
-                    .clickable(onClick = onPlayClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = tokens.colors.accent,
-                )
+                if (programs.isNotEmpty()) {
+                    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                        LiveTvEpgNowNext(programs = programs, nowMillis = nowMillis, onClick = onGuideClick)
+                    }
+                }
             }
         }
     }
