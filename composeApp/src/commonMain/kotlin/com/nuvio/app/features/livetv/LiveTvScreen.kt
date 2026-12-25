@@ -126,6 +126,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_addon_unavailable_channels
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.live_tv_button_continue
+import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_categories
 import nuvio.composeapp.generated.resources.live_tv_category_channel_count
 import nuvio.composeapp.generated.resources.live_tv_empty_message
