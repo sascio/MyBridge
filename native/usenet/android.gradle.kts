@@ -48,7 +48,9 @@ val usenetMetadata: Map<*, *> = if (usenetBuildFromSource) emptyMap<Any?, Any?>(
     ) as Map<*, *>
 val usenetBaseUrl: String = usenetMetadata["downloadBaseUrl"] as? String ?: ""
 
-val usenetBuildTasks = usenetAbis.map { (abi, target) ->
+val selectedUsenetAbis = (extra["streambridgePackagedAbis"] as List<*>).map { it.toString() }.toSet()
+check(selectedUsenetAbis.isNotEmpty() && usenetAbis.keys.containsAll(selectedUsenetAbis))
+val usenetBuildTasks = usenetAbis.filterKeys { it in selectedUsenetAbis }.map { (abi, target) ->
     tasks.register("buildUsenet${abi.replace("-", "").replace("_", "")}") {
         val output = layout.buildDirectory.file("generated/usenet/jniLibs/$abi/libnuvio_usenet.so")
         val nativeBuild = layout.buildDirectory.dir("usenet/$abi").get().asFile

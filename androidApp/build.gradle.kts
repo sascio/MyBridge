@@ -82,6 +82,17 @@ val releaseAppVersionCode = streamBridgeProps.getProperty("STREAMBRIDGE_VERSION_
     ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+// Explicit, device-testing-only opt-in. Do not permit this mode on any release task.
+val fastTestArm64 = providers.gradleProperty("streambridge.fastTestArm64")
+    .map(String::toBooleanStrict).getOrElse(false)
+if (fastTestArm64) {
+    require(requestedTaskNames.isNotEmpty() && requestedTaskNames.all { it == "assembleFullDebug" }) {
+        "ARM64 fast-test mode is only for :androidApp:assembleFullDebug; use the regular pipeline for releases."
+    }
+}
+val packagedAbis = if (fastTestArm64) listOf("arm64-v8a")
+    else listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+
 /**
  * NDK selection.
  *
@@ -148,6 +159,7 @@ android {
         versionCode = releaseAppVersionCode
         versionName = releaseAppVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (fastTestArm64) ndk { abiFilters += packagedAbis }
     }
 
     flavorDimensions += "distribution"
@@ -326,7 +338,7 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     workspace = nativeSources
     sources.from(fileTree(nativeSources) { exclude("target/**", "**/*.md") })
     crate = "aiostreams-native-android"
-    abis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    abis = packagedAbis
     minSdk = libs.versions.android.minSdk.get().toInt()
     ndkVersion = androidComponents.sdkComponents.ndkDirectory.map { it.asFile.name }
     ndk = androidComponents.sdkComponents.ndkDirectory
@@ -414,6 +426,7 @@ dependencies {
 
 // The Usenet engine is a prebuilt PIE executable per ABI, downloaded and verified at build time,
 // or built from source with -PbuildUsenetFromSource=true.
+extra["streambridgePackagedAbis"] = packagedAbis
 extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
