@@ -61,6 +61,17 @@ jobs:
           NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         run: bash .github/scripts/materialize-tracking-properties.sh
 
+      - name: Generate temporary test-only debug keystore
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d "$RUNNER_TEMP/streambridge-fast-signing.XXXXXX")
+          keytool -genkeypair -keystore "$dir/debug.keystore" -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -dname 'CN=Android Debug,O=Android,C=US' -validity 3650
+          test -s "$dir/debug.keystore"
+          printf 'STREAMBRIDGE_FAST_TEST_KEYSTORE=%s\n' "$dir/debug.keystore" >> "$GITHUB_ENV"
+
       - name: Assemble single-ABI debug APK
         env:
           NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
@@ -70,6 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-fast${GITHUB_RUN_ID}"
+          test -s "$STREAMBRIDGE_FAST_TEST_KEYSTORE"
           ./gradlew :androidApp:assembleFullDebug -Pstreambridge.fastTestArm64=true --stacktrace
 
       - name: Verify test APK and package contents

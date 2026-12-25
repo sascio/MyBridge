@@ -90,6 +90,14 @@ if (fastTestArm64) {
         "ARM64 fast-test mode is only for :androidApp:assembleFullDebug; use the regular pipeline for releases."
     }
 }
+// Only the opt-in test path uses an explicitly generated runner-local key.
+// Never derive it from a production signing secret or alter regular signing.
+val fastTestKeystore = if (fastTestArm64) {
+    require(!requireProductionSigning) { "Fast test cannot use production signing" }
+    providers.environmentVariable("STREAMBRIDGE_FAST_TEST_KEYSTORE").orNull
+        ?.let(::resolveKeystoreFile)
+        ?: error("Fast test requires an existing temporary debug keystore")
+} else null
 val packagedAbis = if (fastTestArm64) listOf("arm64-v8a")
     else listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
@@ -139,6 +147,16 @@ android {
     validatedNdkVersion?.let { ndkVersion = it }
 
     signingConfigs {
+        if (fastTestKeystore != null) {
+            getByName("debug") {
+                storeFile = fastTestKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
         if (hasCompleteReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystore

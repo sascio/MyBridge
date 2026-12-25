@@ -82,14 +82,11 @@ def signer_certificates(apk: Path, central: int) -> set[bytes]:
 
 
 def runner_debug_certificate() -> bytes:
-    # AGP's default debug keystore is generated for this runner, not a release
-    # key. Read only its public certificate using the standard debug password.
-    if user_home := os.environ.get("ANDROID_USER_HOME"):
-        path = Path(user_home) / "debug.keystore"
-    elif sdk_home := os.environ.get("ANDROID_SDK_HOME"):
-        path = Path(sdk_home) / ".android/debug.keystore"
-    else:
-        path = Path.home() / ".android/debug.keystore"
+    # Use the exact key explicitly generated and selected by the fast workflow.
+    # No discovery in home directories and no production key fallback.
+    if not (key_path := os.environ.get("STREAMBRIDGE_FAST_TEST_KEYSTORE")):
+        raise ValueError("Fast test debug keystore path was not provided")
+    path = Path(key_path)
     if not path.is_file():
         raise ValueError("Runner's Android debug keystore is missing")
     result = subprocess.run(["keytool", "-exportcert", "-alias", "androiddebugkey",

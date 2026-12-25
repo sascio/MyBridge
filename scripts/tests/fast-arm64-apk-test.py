@@ -123,6 +123,23 @@ class FastArm64ApkTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package identity"):
             self.verify()
 
+    def test_missing_explicit_key_fails_closed(self):
+        with patch.dict(os.environ, {"STREAMBRIDGE_FAST_TEST_KEYSTORE": ""}):
+            with self.assertRaisesRegex(ValueError, "path was not provided"):
+                mod.runner_debug_certificate()
+
+    def test_workflow_and_gradle_use_the_same_temporary_key(self):
+        repo = Path(__file__).resolve().parents[2]
+        workflow = (repo / ".github/workflows/fast-arm64-test.yml").read_text()
+        gradle = (repo / "androidApp/build.gradle.kts").read_text()
+        self.assertIn('mktemp -d "$RUNNER_TEMP/streambridge-fast-signing.XXXXXX"', workflow)
+        self.assertIn('STREAMBRIDGE_FAST_TEST_KEYSTORE=%s', workflow)
+        self.assertIn('test -s "$STREAMBRIDGE_FAST_TEST_KEYSTORE"', workflow)
+        self.assertIn('providers.environmentVariable("STREAMBRIDGE_FAST_TEST_KEYSTORE")', gradle)
+        self.assertIn('if (fastTestKeystore != null)', gradle)
+        self.assertIn('storeFile = fastTestKeystore', gradle)
+        self.assertIn('require(!requireProductionSigning)', gradle)
+
     def test_runner_keytool_reads_actual_debug_certificate(self):
         directory = Path(self.temp.name)
         key = directory / "debug.keystore"
@@ -130,7 +147,7 @@ class FastArm64ApkTest(unittest.TestCase):
                         "-storepass", "android", "-keypass", "android", "-keyalg", "RSA",
                         "-dname", "CN=Android Debug,O=Android,C=US", "-validity", "5"],
                        check=True, capture_output=True)
-        with patch.dict(os.environ, {"ANDROID_USER_HOME": str(directory)}):
+        with patch.dict(os.environ, {"STREAMBRIDGE_FAST_TEST_KEYSTORE": str(key)}):
             cert = mod.runner_debug_certificate()
         self.assertTrue(cert.startswith(b"\x30"))
         self.make(cert=cert)
