@@ -95,6 +95,27 @@ the app.
   channels, with a per-addon reason shown when an addon contributes nothing.
 - M3U parsing was widened for the attribute spellings and header forms providers
   actually ship.
+- Added 24/7 channel scheduling, deterministic shuffle-bag playout, episode/title
+  matching, next-episode preloading policy, and stall-recovery logic.
+- Added low-heap Live TV memory policy, bounded guide cleanup gate, cooperative
+  work pacing, playlist retry backoff, multiview initial-channel pane tracking,
+  and sports index budget limits.
+
+### Security, stability and tracker fixes
+
+- Removed Debrid API keys from memory and iOS storage at sign-out, and reloaded
+  Debrid and Cloud library state safely across profile switches.
+- Guarded background plugin refreshes so a cancelled refresh cannot overwrite the
+  next profile's plugins or re-save a removed repository.
+- Fixed false playback completion when a stream dies mid-way or a seek lands on
+  missing data, keeping the real reached position instead of marking items watched.
+- Handled video files returned from playlist-style URLs without buffering them in
+  memory, and improved numbered opening/ending and movie End Credits chapter matching.
+- Prevented off-main-thread Metal layer mutations during iOS video output startup.
+- Kept tracker watch history intact when a series gains a new episode, and skipped
+  already-watched episodes during multi-episode marks on Trakt, Simkl and MDBList.
+- Showed the default primary profile for newly created accounts before setting a PIN.
+- Standardized app network User-Agent headers on `StreamBridge/<version>`.
 
 ## Downloads
 

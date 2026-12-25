@@ -227,3 +227,19 @@ require verification on a network and device that can reach that provider.
 
 Full parity and release readiness have **not** been established. No merge, tag,
 release, APK/IPA publication or announcement was made in this work.
+
+### Nuvio-One 1.2.0-beta.7.5 / 1.2.0-beta.7.6 multiplatform additions
+
+| Area | Ported file | Scope |
+|---|---|---|
+| 24/7 series schedule & shuffle bag | `features/livetv/series/LiveTvSeriesSchedule.kt` | Pure-Kotlin `LiveTvSeriesEpisode`, `LiveTvSeriesSlot`, deterministic seeded shuffle-bag playout, `nowNextAt`, `programsInWindow`, and runtime parser (zero JVM APIs) |
+| 24/7 playback, preloading & stall recovery | `features/livetv/series/LiveTvSeriesPlaybackPolicy.kt` | `STALL_MS`, `RECONNECT_MS`, `MAX_RECOVERY_TRIES`, `RECOVERED_MS`, `recovery()`, `stallLimit()`, `chooseLink()`, `queueNext()`, `episodeEnding()`, `playOut()`, `startOf()`, and strict show/episode/IMDB conflict rejection (`filterAndRank`) |
+| Low-heap memory policy & pacing | `features/livetv/LiveTvMemoryPolicy.kt` | `LiveTvMemoryPolicy`, bounded `LiveTvGuideMemoryGate`, and cooperative coroutine `LiveTvWorkPacer` |
+| Playlist retry backoff | `features/livetv/LiveTvPlaylistRetryPolicy.kt` | 5–60 minute exponential retry window for transient playlist/EPG failures |
+| Multiview initial channel queue | `features/livetv/multiview/LiveTvMultiviewInitialChannels.kt` | Deduplicates launch panes, selects initial layout, and tracks pending pane assignment/cancellation |
+| Sports channel index budget | `features/livetv/sports/LiveTvSportsChannelIndex.kt` | Row and byte budgets for optional Sports channel search indexing |
+
+Test fix: `LiveTvFixturePlaybackTest.customGroupCanShowAChannelFromAHiddenProviderGroup`
+previously matched the search `OutlinedTextField` containing `"Fixture Sport"` instead of
+the toggleable checkbox row (`expected:<[live:...:1]> but was:<[]>`); it now targets
+`hasText("Fixture Sport") and isToggleable()`.

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -417,8 +418,9 @@ class LiveTvFixturePlaybackTest {
                 val sportSearch = compose.onNode(hasSetTextAction() and hasText("Search channels"))
                 sportSearch.performTextInput("Fixture Sport")
                 sportSearch.performImeAction()
-                compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(hasText("Fixture Sport"))
-                compose.onNodeWithText("Fixture Sport").performClick()
+                val sportRow = hasText("Fixture Sport") and isToggleable()
+                compose.onNodeWithTag("live-tv-custom-group-editor").performScrollToNode(sportRow)
+                compose.onNode(sportRow).performClick()
                 compose.onNodeWithText("Save").performClick()
                 compose.runOnIdle {
                     val state = LiveTvRepository.uiState.value

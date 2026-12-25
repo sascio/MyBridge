@@ -616,9 +616,11 @@ final class MPVPlayerViewController: UIViewController {
         view.layer.masksToBounds = true
 
         metalLayer.contentsGravity = .resize
-        if metalLayer.device == nil { metalLayer.device = MTLCreateSystemDefaultDevice() }
         metalLayer.contentsScale = renderScale()
-        metalLayer.framebufferOnly = true
+        // Set on the main thread what mpv and MoltenVK would otherwise change on the vo thread.
+        metalLayer.device = MTLCreateSystemDefaultDevice()
+        metalLayer.pixelFormat = .rgba16Float
+        metalLayer.framebufferOnly = false
         metalLayer.backgroundColor = UIColor.black.cgColor
         metalLayer.wantsExtendedDynamicRangeContent = lastVideoOutputSettings?.extendedDynamicRange ?? true
         metalLayer.anchorPoint = CGPoint(x: 0, y: 0)

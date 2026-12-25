@@ -5,6 +5,7 @@ package com.nuvio.app.core.storage
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
+import com.nuvio.app.features.debrid.DebridSettingsStorage
 import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.trakt.TraktAuthStorage
 
@@ -81,6 +82,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         com.nuvio.app.features.downloads.DownloadsStorage.clearUnfinishedDownloads()
 
         plainKeys.forEach(defaults::removeObjectForKey)
+        val scopedBaseKeys = profileScopedBaseKeys + DebridSettingsStorage.baseKeys()
 
         // Since 0.1.22 the Trakt session lives in the Keychain rather than in the
         // profile-scoped defaults keys below, so clearing defaults alone would leave
@@ -96,7 +98,7 @@ internal actual object PlatformLocalAccountDataCleaner {
             profilePinCachePrefixes.forEach { prefix ->
                 defaults.removeObjectForKey("$prefix$profileId")
             }
-            profileScopedBaseKeys.forEach { baseKey ->
+            scopedBaseKeys.forEach { baseKey ->
                 defaults.removeObjectForKey("${baseKey}_$profileId")
             }
         }
