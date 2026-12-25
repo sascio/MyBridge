@@ -250,6 +250,10 @@ object LiveTvRepository {
         ensureLoaded()
         val normalized = completeLiveTvPlaylistAddress(url)
         if (normalized.isBlank()) return
+        if (LiveTvPlaylistFormats.isDirectMediaAddress(normalized)) {
+            addDirectStream(name, normalized, userAgent)
+            return
+        }
 
         val current = _uiState.value.playlists
         if (current.any { it.type == LiveTvPlaylistType.Url && it.source.equals(normalized, ignoreCase = true) }) {
@@ -263,6 +267,22 @@ object LiveTvRepository {
             playlists = playlists,
             errorMessage = null,
         )
+        publishNavigationVisibility()
+        refresh()
+    }
+
+    fun addDirectStream(name: String?, url: String, userAgent: String = "") {
+        ensureLoaded()
+        val address = completeLiveTvPlaylistAddress(url)
+        if (LiveTvPlaylistFormats.directMedia(address, name.orEmpty()).channels.isEmpty()) return
+        val current = _uiState.value.playlists
+        if (current.any { it.type == LiveTvPlaylistType.DirectStream && it.source == address }) return
+        val playlists = current + createUrlPlaylist(address, name).copy(
+            type = LiveTvPlaylistType.DirectStream,
+            userAgent = userAgent.trim(),
+        )
+        persistPlaylists(playlists)
+        _uiState.value = _uiState.value.copy(playlists = playlists, errorMessage = null)
         publishNavigationVisibility()
         refresh()
     }
@@ -306,16 +326,17 @@ object LiveTvRepository {
         val existing = current.firstOrNull { it.id == playlistId } ?: return
         val normalizedName = name.trim().ifBlank { existing.name }
         // A link pasted from a page can carry invisible characters; see [tidyLiveTvLink].
-        val normalizedSource = if (existing.type == LiveTvPlaylistType.Url) {
+        val normalizedSource = if (existing.type != LiveTvPlaylistType.LocalFile) {
             completeLiveTvPlaylistAddress(source)
         } else {
             tidyLiveTvLink(source)
         }
         if (normalizedSource.isBlank()) return
-        if (existing.type == LiveTvPlaylistType.Url && current.any {
+        if (existing.type == LiveTvPlaylistType.DirectStream && LiveTvPlaylistFormats.directMedia(normalizedSource, normalizedName).channels.isEmpty()) return
+        if (existing.type != LiveTvPlaylistType.LocalFile && current.any {
                 it.id != playlistId &&
-                    it.type == LiveTvPlaylistType.Url &&
-                    it.source.equals(normalizedSource, ignoreCase = true)
+                    it.type == existing.type &&
+                    it.source.equals(normalizedSource, ignoreCase = existing.type == LiveTvPlaylistType.Url)
             }
         ) {
             return
@@ -550,9 +571,14 @@ object LiveTvRepository {
             val playlistResults = enabledPlaylists.map { playlist ->
                 async {
                     runCatching {
+                        if (playlist.type == LiveTvPlaylistType.DirectStream || (playlist.type == LiveTvPlaylistType.Url && LiveTvPlaylistFormats.isDirectMediaAddress(playlist.source))) {
+                            val parsed = LiveTvPlaylistFormats.directMedia(playlist.source, playlist.name)
+                            return@runCatching parsed.epgUrls to parsed.toChannels(playlist)
+                        }
                         val (payload, finalUrl) = when (playlist.type) {
                             LiveTvPlaylistType.Url -> downloadPlaylistPayload(playlist)
                             LiveTvPlaylistType.LocalFile -> playlist.source to null
+                            LiveTvPlaylistType.DirectStream -> error("Direct stream was not routed")
                         }
                         // A download that needed the fallback agent has stored it on the
                         // playlist by now; the channels it yields must open with that agent,

@@ -88,6 +88,7 @@ data class LiveTvXtreamSettings(
 enum class LiveTvPlaylistType {
     Url,
     LocalFile,
+    DirectStream,
 }
 
 /**

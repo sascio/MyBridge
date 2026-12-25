@@ -610,6 +610,7 @@ internal object SettingsConfigTransfer {
                 when (type) {
                     LiveTvPlaylistType.Url -> LiveTvRepository.addPlaylistUrl(name, source)
                     LiveTvPlaylistType.LocalFile -> LiveTvRepository.addLocalPlaylist(name, null, source)
+                    LiveTvPlaylistType.DirectStream -> LiveTvRepository.addDirectStream(name, source)
                 }
             }
             val enabled = item.boolean("enabled") ?: true

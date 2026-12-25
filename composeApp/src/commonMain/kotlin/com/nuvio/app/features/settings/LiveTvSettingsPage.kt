@@ -48,6 +48,8 @@ import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
 import com.nuvio.app.features.livetv.tidyLiveTvLink
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_settings_add_direct_stream
+import nuvio.composeapp.generated.resources.live_tv_settings_direct_stream_hint
 import nuvio.composeapp.generated.resources.action_remove
 import nuvio.composeapp.generated.resources.live_tv_connect
 import nuvio.composeapp.generated.resources.live_tv_disconnect
@@ -213,6 +215,7 @@ internal fun LazyListScope.liveTvSettingsContent(
                     isTablet = isTablet,
                     uiState = uiState,
                     onUrlAdded = LiveTvRepository::addPlaylistUrl,
+                    onDirectAdded = LiveTvRepository::addDirectStream,
                     onLocalPlaylistAdded = LiveTvRepository::addLocalPlaylist,
                     onPlaylistUpdated = LiveTvRepository::updatePlaylist,
                     onPlaylistEnabledChanged = LiveTvRepository::setPlaylistEnabled,
@@ -1101,6 +1104,7 @@ private fun LiveTvPlaylistSourcesRow(
     isTablet: Boolean,
     uiState: LiveTvUiState,
     onUrlAdded: (String?, String, String) -> Unit,
+    onDirectAdded: (String?, String, String) -> Unit,
     onLocalPlaylistAdded: (String?, String?, String) -> Unit,
     onPlaylistUpdated: (playlistId: String, name: String, source: String, userAgent: String) -> Unit,
     onPlaylistEnabledChanged: (playlistId: String, isEnabled: Boolean) -> Unit,
@@ -1202,6 +1206,24 @@ private fun LiveTvPlaylistSourcesRow(
             }
         }
 
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = normalizedUrl.isNotBlank(),
+            onClick = {
+                onDirectAdded(normalizedName.takeIf(String::isNotBlank), normalizedUrl, draftUserAgent.trim())
+                draftName = ""
+                draftUrl = ""
+                draftUserAgent = ""
+            },
+        ) {
+            Text(stringResource(Res.string.live_tv_settings_add_direct_stream))
+        }
+        Text(
+            text = stringResource(Res.string.live_tv_settings_direct_stream_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         filePickerError?.takeIf(String::isNotBlank)?.let { message ->
             Text(
                 text = message,
@@ -1256,7 +1278,7 @@ private fun LiveTvPlaylistRow(
     var draftSource by rememberSaveable(playlist.id) { mutableStateOf(playlist.source) }
     var draftUserAgent by rememberSaveable(playlist.id) { mutableStateOf(playlist.userAgent) }
     val sourceLabel = when (playlist.type) {
-        LiveTvPlaylistType.Url -> playlist.source
+        LiveTvPlaylistType.Url, LiveTvPlaylistType.DirectStream -> playlist.source
         LiveTvPlaylistType.LocalFile -> stringResource(Res.string.live_tv_settings_playlist_source_local)
     }
     val enabledLabel = stringResource(
@@ -1280,7 +1302,7 @@ private fun LiveTvPlaylistRow(
                 label = { Text(stringResource(Res.string.live_tv_settings_playlist_name_label)) },
                 colors = liveTvOutlinedTextFieldColors(),
             )
-            if (playlist.type == LiveTvPlaylistType.Url) {
+            if (playlist.type != LiveTvPlaylistType.LocalFile) {
                 OutlinedTextField(
                     value = draftSource,
                     onValueChange = { draftSource = it },

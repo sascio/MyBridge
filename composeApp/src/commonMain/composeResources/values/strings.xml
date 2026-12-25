@@ -1218,6 +1218,8 @@
     <string name="live_tv_settings_playlist_label">M3U playlists</string>
     <string name="live_tv_settings_playlist_name_label">Playlist name</string>
     <string name="live_tv_settings_playlist_name_placeholder">Playlist name (optional)</string>
+    <string name="live_tv_settings_add_direct_stream">Add direct stream</string>
+    <string name="live_tv_settings_direct_stream_hint">Use for a single channel URL, including extensionless links, instead of a channel playlist.</string>
     <string name="live_tv_settings_playlist_placeholder">https://example.com/playlist.m3u8</string>
     <string name="live_tv_settings_playlist_url_label">Playlist URL</string>
     <string name="live_tv_settings_playlist_user_agent_label">User-Agent (optional)</string>

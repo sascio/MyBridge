@@ -22,6 +22,31 @@ internal object LiveTvPlaylistFormats {
     private val splitText = Regex("^(.+?)[,\\t]\\s*((?:https?|rtsp|rtsps|rtmp|rtmps|udp|rtp)://.+)$", RegexOption.IGNORE_CASE)
     private val serviceUrl = Regex("(?:https?|rtsp|rtsps|rtmp|rtmps|udp|rtp)(?:%3a|:)(?://|%2f%2f)", RegexOption.IGNORE_CASE)
 
+    /** Known direct media addresses must not be downloaded as an entire channel catalogue. */
+    fun isDirectMediaAddress(address: String): Boolean {
+        val target = address.substringBefore('|')
+        if (!isPlaylistStreamUrl(target)) return false
+        val scheme = target.substringBefore(':').lowercase()
+        val path = target.substringBefore('?').substringBefore('#').lowercase()
+        return scheme !in setOf("http", "https") || path.endsWith(".mpd") ||
+            path.endsWith(".ts") || path.endsWith(".mp4") || path.endsWith(".flv") ||
+            path.endsWith(".ism/manifest") || path.endsWith(".isml/manifest")
+    }
+
+    /** Explicit stream mode also allows extensionless HTTP URLs, without probing or buffering the body. */
+    fun directMedia(address: String, name: String): ParsedM3uPlaylist {
+        val entry = channel(name, address, null, null) ?: return ParsedM3uPlaylist(emptyList(), emptyList())
+        val path = entry.streamUrl.substringBefore('?').substringBefore('#').lowercase()
+        val type = when {
+            path.endsWith(".m3u8") -> "hls"
+            path.endsWith(".mpd") -> "dash"
+            path.endsWith(".ism/manifest") || path.endsWith(".isml/manifest") -> "ss"
+            path.endsWith(".ts") -> "ts"
+            else -> null
+        }
+        return ParsedM3uPlaylist(emptyList(), listOf(entry.copy(streamType = type)))
+    }
+
     fun isXspf(body: String): Boolean = !body.contains("<!DOCTYPE", true) && !body.contains("<!ENTITY", true) &&
         xspfRoot.find(body)?.range?.first?.let { start -> body.substring(0, start).trim().let { it.isEmpty() || it.startsWith("<?xml", true) && it.endsWith("?>") } } == true &&
         xspfTrackList.containsMatchIn(body)

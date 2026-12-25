@@ -96,6 +96,23 @@ class LiveTvPlaylistHttpAndroidTest {
     }
 
     @Test
+    fun phpAndQueryOnlyPlaylistEndpointsAreParsedByContent() = runBlocking {
+        MockWebServer().use { server ->
+            server.start(loopbackAddress, 0)
+            for (path in listOf("/playlist.php", "/nested/feed.php?playlist", "/")) {
+                server.enqueue(MockResponse().setHeader("Content-Type", "text/plain")
+                    .setBody("#EXTM3U\n#EXTINF:-1,Fixture Channel\n/live.m3u8"))
+                val url = server.loopbackUrl(path).toString()
+                val result = LiveTvPlaylistHttp.fetch(url, followLandingLink = true)
+                assertEquals(path, server.takeRequest().path)
+                val channel = M3uParser.parse(result.body, baseUrl = result.finalUrl).channels.single()
+                assertEquals("Fixture Channel", channel.name)
+                assertEquals(server.loopbackUrl("/live.m3u8").toString(), channel.streamUrl)
+            }
+        }
+    }
+
+    @Test
     fun redirectedGzipPlaylistCarriesHeadersAndResolvesItsMetadata() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/catalog/list.m3u?ticket=two%2Fthree"))

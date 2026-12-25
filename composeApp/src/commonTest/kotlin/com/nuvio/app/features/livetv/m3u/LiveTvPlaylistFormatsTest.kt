@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 
 class LiveTvPlaylistFormatsTest {
     @Test
+    fun directMediaLinksAreNotTreatedAsChannelCatalogues() {
+        assertTrue(LiveTvPlaylistFormats.isDirectMediaAddress("udp://@239.1.2.3:1234"))
+        assertTrue(LiveTvPlaylistFormats.isDirectMediaAddress("https://example.test/live.mpd?token=1"))
+        assertTrue(LiveTvPlaylistFormats.isDirectMediaAddress("https://example.test/live.ts"))
+        assertFalse(LiveTvPlaylistFormats.isDirectMediaAddress("https://example.test/get.php?output=ts"))
+        assertFalse(LiveTvPlaylistFormats.isDirectMediaAddress("https://example.test/channels.m3u8"))
+        val entry = LiveTvPlaylistFormats.directMedia("https://example.test/extensionless|X-Token=a%2Bb", "Fixture").channels.single()
+        assertEquals("https://example.test/extensionless", entry.streamUrl)
+        assertEquals("a+b", entry.headers["X-Token"])
+        assertTrue(LiveTvPlaylistFormats.directMedia("file:///etc/passwd", "Invalid").channels.isEmpty())
+    }
+
+    @Test
     fun textCatalogueAndMulticastUrisImportWithoutM3uHeader() {
         val body = """
             News,#genre#

@@ -7,6 +7,8 @@ from xml.etree import ElementTree
 
 EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
+    "alternateCatalogueFormatsImportAndPlayWithTheirHeaders",
+    "referenceCategoryChipsAndInlineSportsKeepAdvancedActionsReachable",
     "addonChannelsLoadAcrossPagesStayVisibleOnFailureAndTuneWithHeaders",
     "kodiClearKeyPlaylistDecodesProtectedVideo",
     "sportsSettingsUpdateTheRealSportsRepository",

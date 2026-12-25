@@ -48,6 +48,7 @@ import com.nuvio.app.features.player.PlayerLiveProgrammeControls
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -136,13 +137,14 @@ class LiveTvFixturePlaybackTest {
     fun alternateCatalogueFormatsImportAndPlayWithTheirHeaders() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         FixtureServer(assets.open("subtitles/video.mp4").use { it.readBytes() }).use { server ->
-            val urls = listOf("/format.xspf", "/format.otc", "/format.txt").map { "http://127.0.0.1:${server.port}$it" }
+            val urls = listOf("/format.xspf", "/format.otc", "/format.txt", "/direct-channel").map { "http://127.0.0.1:${server.port}$it" }
             var selected by mutableStateOf<LiveTvChannel?>(null)
             var snapshot = PlayerPlaybackSnapshot()
             var error: String? = null
             try {
                 compose.runOnUiThread {
-                    urls.forEachIndexed { i, url -> LiveTvRepository.addPlaylistUrl("Format fixture $i", url) }
+                    urls.dropLast(1).forEachIndexed { i, url -> LiveTvRepository.addPlaylistUrl("Format fixture $i", url) }
+                    LiveTvRepository.addDirectStream("Format fixture direct", urls.last())
                     compose.activity.setContent {
                         NuvioTheme {
                             val channel = selected
@@ -157,9 +159,10 @@ class LiveTvFixturePlaybackTest {
                     }
                 }
                 compose.waitUntil(60_000) {
-                    LiveTvRepository.uiState.value.channels.count { it.playlistName?.startsWith("Format fixture") == true } == 3
+                    LiveTvRepository.uiState.value.channels.count { it.playlistName?.startsWith("Format fixture") == true } == 4
                 }
-                val fixtures = listOf("XSPF Fixture" to "/news.mp4", "OTC Fixture" to "/sport.mp4", "Text Fixture" to "/spare.mp4")
+                assertFalse("/direct-channel" in server.requests)
+                val fixtures = listOf("XSPF Fixture" to "/news.mp4", "OTC Fixture" to "/sport.mp4", "Text Fixture" to "/spare.mp4", "Format fixture direct" to "/direct-channel")
                 for ((name, path) in fixtures) {
                     compose.runOnUiThread { snapshot = PlayerPlaybackSnapshot(); error = null }
                     compose.onNodeWithText(name).performScrollTo().performClick()
@@ -1026,7 +1029,7 @@ class LiveTvFixturePlaybackTest {
                 "/guide-unmatched.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
                     "#EXTINF:-1,Unmatched Fixture\n/news.mp4\n").encodeToByteArray()
                 "/fixture-guide.xml" -> guideXml()
-                "/news.mp4", "/sport.mp4", "/spare.mp4" -> video
+                "/news.mp4", "/sport.mp4", "/spare.mp4", "/direct-channel" -> video
                 "/recording", "/recording.m3u8", "/mislabelled" -> ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" +
                     "#EXT-X-MEDIA-SEQUENCE:40\n#EXTINF:10,\n/segment0.ts\n" +
                     "#EXT-X-DISCONTINUITY\n#EXTINF:10,\n/segment1.ts\n#EXT-X-ENDLIST\n").encodeToByteArray()
