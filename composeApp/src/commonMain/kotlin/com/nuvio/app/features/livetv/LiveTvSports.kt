@@ -546,7 +546,7 @@ private const val HOUR_MILLIS = 60L * 60L * 1000L
 private const val DAYS_AHEAD = 7
 private const val SPORTS_LOG_TAG = "LiveTvSports"
 
-private val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->
+internal val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->
     val rank = { event: LiveTvSportsEvent ->
         when (event.state) {
             LiveTvSportsState.Live -> 0
@@ -637,7 +637,7 @@ internal fun matchSportsChannels(
  * ported `SportsEvent` (teams as [com.nuvio.app.features.livetv.sports.Side]s, the game's own
  * state and abbr). The bridge keeps the engine's answer keyed by the card's id.
  */
-private fun SportsEvent.toLegacyEvent(): LiveTvSportsEvent? {
+internal fun SportsEvent.toLegacyEvent(): LiveTvSportsEvent? {
     val catalog = LiveTvSportsCatalog.league(leagueId) ?: return null
     return LiveTvSportsEvent(
         id = id,
@@ -763,6 +763,7 @@ internal fun LazyListScope.liveTvSportsList(
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onOpenEvent: ((SportsEvent) -> Unit)? = null,
+    hideScores: Boolean = false,
 ) {
     items(events, key = { "sports:${it.league.id}:${it.id}" }) { event ->
         // The card is the ported card model; the matching engine works on the ported
@@ -772,6 +773,7 @@ internal fun LazyListScope.liveTvSportsList(
             matches = matchedChannels[event.id].orEmpty(),
             addonEvents = matchedAddonEvents["${event.league.id}:${event.id}"].orEmpty(),
             nowMillis = nowMillis,
+            hideScores = hideScores,
             onChannelClick = onChannelClick,
             onAddonEventClick = onAddonEventClick,
             onOpen = onOpenEvent?.let { open -> { event.toSportsEvent()?.let(open) } },
@@ -788,6 +790,7 @@ private fun LiveTvSportsEventCard(
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onOpen: (() -> Unit)? = null,
+    hideScores: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
     val lead = matches.firstOrNull()?.channel
@@ -815,14 +818,14 @@ private fun LiveTvSportsEventCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LiveTvSportsStatus(event = event, nowMillis = nowMillis)
+                LiveTvSportsStatus(event = event, nowMillis = nowMillis, hideScores = hideScores)
             }
             if (event.competitors.size >= 2) {
                 event.competitors.forEach { competitor ->
                     LiveTvSportsCompetitorRow(
                         competitor = competitor,
-                        showScore = event.state != LiveTvSportsState.Upcoming,
-                        dimmed = event.state == LiveTvSportsState.Finished &&
+                        showScore = !hideScores && event.state != LiveTvSportsState.Upcoming,
+                        dimmed = !hideScores && event.state == LiveTvSportsState.Finished &&
                             event.competitors.any { it.isWinner } && !competitor.isWinner,
                     )
                 }
@@ -878,7 +881,7 @@ private fun LiveTvSportsEventCard(
 }
 
 @Composable
-private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
+private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long, hideScores: Boolean) {
     val tokens = MaterialTheme.nuvio
     when (event.state) {
         LiveTvSportsState.Live -> Row(
@@ -895,7 +898,7 @@ private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
                     .background(Color(0xFFE53935))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
-            if (event.statusDetail.isNotBlank()) {
+            if (!hideScores && event.statusDetail.isNotBlank()) {
                 Text(
                     text = event.statusDetail,
                     style = MaterialTheme.typography.labelMedium,
@@ -913,7 +916,8 @@ private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
         )
 
         LiveTvSportsState.Finished -> Text(
-            text = event.statusDetail.ifBlank { formatSportsStart(event.startMillis, nowMillis) },
+            text = if (hideScores) formatSportsStart(event.startMillis, nowMillis)
+                else event.statusDetail.ifBlank { formatSportsStart(event.startMillis, nowMillis) },
             style = MaterialTheme.typography.labelMedium,
             color = tokens.colors.textMuted,
         )

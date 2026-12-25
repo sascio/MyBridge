@@ -19,6 +19,7 @@ import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
 import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
 import com.nuvio.app.features.livetv.filter.ChannelNameCleaning
 import com.nuvio.app.features.livetv.m3u.M3uParser
+import com.nuvio.app.features.livetv.m3u.LiveTvPlaylistFormats
 import com.nuvio.app.features.livetv.m3u.ParsedM3uChannel
 import com.nuvio.app.features.livetv.m3u.ParsedM3uPlaylist
 import com.nuvio.app.features.livetv.recovery.restoreChannelIds
@@ -565,7 +566,7 @@ object LiveTvRepository {
                                 // the player the manifest itself so it can select and refresh them.
                                 ParsedM3uPlaylist(emptyList(), listOf(ParsedM3uChannel(name = resolved.name, streamUrl = finalUrl)))
                             } else {
-                                M3uParser.parse(payload, baseUrl = finalUrl)
+                                LiveTvPlaylistFormats.parse(payload, baseUrl = finalUrl)
                             }
                             parsed.epgUrls to parsed.toChannels(resolved, forceHls = isDirectHls)
                         }
@@ -1405,7 +1406,7 @@ internal class LiveTvEpgRequest(
     val load: suspend (Long) -> LiveTvEpgGuide,
 )
 
-internal fun parseM3uEpgUrls(payload: String): List<String> = M3uParser.parse(payload).epgUrls
+internal fun parseM3uEpgUrls(payload: String): List<String> = LiveTvPlaylistFormats.parse(payload).epgUrls
 
 /**
  * Reads [payload] into channels, through the shared parser in [M3uParser].
@@ -1417,7 +1418,7 @@ internal fun parseM3uEpgUrls(payload: String): List<String> = M3uParser.parse(pa
 internal fun parseM3uPlaylist(
     payload: String,
     playlist: LiveTvPlaylist? = null,
-): List<LiveTvChannel> = M3uParser.parse(payload).toChannels(playlist)
+): List<LiveTvChannel> = LiveTvPlaylistFormats.parse(payload).toChannels(playlist)
 
 private fun ParsedM3uPlaylist.toChannels(playlist: LiveTvPlaylist?, forceHls: Boolean = false): List<LiveTvChannel> {
     val seen = HashSet<ParsedM3uChannel>(channels.size)

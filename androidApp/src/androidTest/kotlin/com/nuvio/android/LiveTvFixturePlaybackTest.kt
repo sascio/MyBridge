@@ -133,6 +133,53 @@ class LiveTvFixturePlaybackTest {
     }
 
     @Test
+    fun alternateCatalogueFormatsImportAndPlayWithTheirHeaders() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        FixtureServer(assets.open("subtitles/video.mp4").use { it.readBytes() }).use { server ->
+            val urls = listOf("/format.xspf", "/format.otc", "/format.txt").map { "http://127.0.0.1:${server.port}$it" }
+            var selected by mutableStateOf<LiveTvChannel?>(null)
+            var snapshot = PlayerPlaybackSnapshot()
+            var error: String? = null
+            try {
+                compose.runOnUiThread {
+                    urls.forEachIndexed { i, url -> LiveTvRepository.addPlaylistUrl("Format fixture $i", url) }
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            val channel = selected
+                            if (channel == null) LiveTvScreen(onChannelClick = { selected = it })
+                            else PlatformPlayerSurface(
+                                sourceUrl = channel.streamUrl, sourceHeaders = channel.headers,
+                                streamType = channel.streamType, modifier = Modifier.fillMaxSize(),
+                                playbackEngine = AndroidPlaybackEngine.ExoPlayer, liveStream = true,
+                                onControllerReady = {}, onSnapshot = { snapshot = it }, onError = { error = it },
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRepository.uiState.value.channels.count { it.playlistName?.startsWith("Format fixture") == true } == 3
+                }
+                val fixtures = listOf("XSPF Fixture" to "/news.mp4", "OTC Fixture" to "/sport.mp4", "Text Fixture" to "/spare.mp4")
+                for ((name, path) in fixtures) {
+                    compose.runOnUiThread { snapshot = PlayerPlaybackSnapshot(); error = null }
+                    compose.onNodeWithText(name).performScrollTo().performClick()
+                    compose.waitUntil(40_000) {
+                        path in server.requests && compose.runOnIdle { snapshot.videoWidth > 0 && snapshot.positionMs > 500 }
+                    }
+                    compose.runOnIdle { assertNull(error) }
+                    if (name == "OTC Fixture") assertEquals("fixture+token", server.requestHeaders[path]?.get("x-fixture-token"))
+                    compose.runOnUiThread { selected = null }
+                }
+            } finally {
+                compose.runOnUiThread {
+                    selected = null
+                    LiveTvRepository.uiState.value.playlists.filter { it.source in urls }.forEach { LiveTvRepository.removePlaylist(it.id) }
+                }
+            }
+        }
+    }
+
+    @Test
     fun kodiClearKeyPlaylistDecodesProtectedVideo() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val video = assets.open("livetv/clear-key.mp4").use { it.readBytes() }
@@ -282,6 +329,50 @@ class LiveTvFixturePlaybackTest {
                 screenshot("multiview-audio-layout.png")
             } finally {
                 compose.runOnUiThread { LiveTvMultiviewRepository.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun referenceCategoryChipsAndInlineSportsKeepAdvancedActionsReachable() {
+        FixtureServer(ByteArray(0)).use { server ->
+            val url = "http://127.0.0.1:${server.port}/list.m3u?groups=1"
+            var sportsHubOpened = 0
+            var recordingsOpened = 0
+            try {
+                compose.runOnUiThread {
+                    LiveTvRepository.addPlaylistUrl("Reference navigation fixture", url)
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            LiveTvScreen(onChannelClick = {},
+                                onOpenRecordings = { recordingsOpened++ },
+                                onOpenSports = { sportsHubOpened++ })
+                        }
+                    }
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRepository.uiState.value.channels.count { it.playlistName == "Reference navigation fixture" } == 2
+                }
+                compose.onNodeWithTag("live-tv-category:sport").performScrollTo().performClick()
+                compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
+                compose.onNodeWithText("Fixture News").assertDoesNotExist()
+                screenshot("live-tv-inline-category.png")
+
+                compose.onNodeWithTag("live-tv-section:sports").performScrollTo().performClick()
+                compose.runOnIdle { assertEquals(0, sportsHubOpened) }
+                compose.onNodeWithContentDescription("More Live TV actions").performClick()
+                compose.onNodeWithText("Sports hub").performClick()
+                compose.runOnIdle { assertEquals(1, sportsHubOpened) }
+                compose.onNodeWithContentDescription("More Live TV actions").performClick()
+                compose.onNodeWithText("Recordings").performClick()
+                compose.runOnIdle { assertEquals(1, recordingsOpened) }
+                compose.onNodeWithTag("live-tv-section:channels").performScrollTo().performClick()
+                compose.onNodeWithText("Fixture Sport").assertIsDisplayed()
+            } finally {
+                compose.runOnUiThread {
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }
+                        ?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
             }
         }
     }
@@ -927,6 +1018,9 @@ class LiveTvFixturePlaybackTest {
                 "/list.m3u" -> ("#EXTM3U\n" +
                     "#EXTINF:-1 group-title=\"News\",Fixture News\n/news.mp4\n" +
                     "#EXTINF:-1 group-title=\"Sport\",Fixture Sport\n/sport.mp4\n").encodeToByteArray()
+                "/format.xspf" -> """<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><title>XSPF Fixture</title><location>/news.mp4</location></track></trackList></playlist>""".encodeToByteArray()
+                "/format.otc" -> """{"provider":{},"categories":{},"channels":[{"name":"OTC Fixture","url":"/sport.mp4","headers":{"X-Fixture-Token":"fixture+token"}}]}""".encodeToByteArray()
+                "/format.txt" -> "Text Fixture,http://127.0.0.1:$port/spare.mp4".encodeToByteArray()
                 "/guide-list.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +
                     "#EXTINF:-1 tvg-id=\"fixture.guide\",Fixture Guide\n/news.mp4\n").encodeToByteArray()
                 "/guide-unmatched.m3u" -> ("#EXTM3U url-tvg=\"http://127.0.0.1:$port/fixture-guide.xml\"\n" +

@@ -7,6 +7,19 @@ import kotlin.test.assertNull
 class AutoPlaybackEngineResolverTest {
 
     @Test
+    fun liveProtocolRoutingRespectsExplicitEngineAndDrm() {
+        fun pick(url: String, setting: AndroidPlaybackEngine = AndroidPlaybackEngine.Auto, drm: Boolean = false) =
+            resolveAutoPlaybackEngine(setting, null, null, null, null, null, emptyList(), null,
+                sourceUrl = url, isLiveTv = true, hasPlaybackDrm = drm)
+        assertEquals(AndroidPlaybackEngine.Libmpv, pick("udp://@239.1.2.3:1234"))
+        assertEquals(AndroidPlaybackEngine.Libmpv, pick("rtmp://example.test/live"))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, pick("rtsp://example.test/live"))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, pick("https://example.test/channel"))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, pick("rtmp://example.test/live", drm = true))
+        assertEquals(null, pick("udp://@239.1.2.3:1234", setting = AndroidPlaybackEngine.ExoPlayer))
+    }
+
+    @Test
     fun nonAutoEngineSettingsAreLeftAlone() {
         assertNull(resolve(setting = AndroidPlaybackEngine.ExoPlayer))
         assertNull(resolve(setting = AndroidPlaybackEngine.Libmpv))

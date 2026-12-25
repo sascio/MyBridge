@@ -17,6 +17,8 @@ import com.nuvio.app.features.livetv.recording.liveTvRecordingId
 import com.nuvio.app.features.livetv.recording.liveTvArchiveRecordingId
 import com.nuvio.app.features.livetv.recording.liveTvSeriesTitle
 import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import com.nuvio.app.features.livetv.sports.LiveTvSportsScoreDelay
+import com.nuvio.app.features.livetv.sports.SportsEvent
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
@@ -100,11 +102,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
+import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioScreen
@@ -149,7 +153,6 @@ import nuvio.composeapp.generated.resources.live_tv_action_list_view
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -181,6 +184,8 @@ import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import nuvio.composeapp.generated.resources.live_tv_multiview_open
 import nuvio.composeapp.generated.resources.live_tv_recordings_title
+import nuvio.composeapp.generated.resources.live_tv_more_actions
+import nuvio.composeapp.generated.resources.live_tv_open_sports_hub
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -458,27 +463,44 @@ fun LiveTvScreen(
     }
 
     // Sports -----------------------------------------------------------------------------------
-    LaunchedEffect(section) {
-        if (section != LiveTvSection.Sports) return@LaunchedEffect
+    ScreenActivityEffect(section) { active ->
+        if (!active || section != LiveTvSection.Sports) return@ScreenActivityEffect
         while (true) {
             LiveTvSportsRepository.refreshIfStale()
             LiveTvSportsAddonRepository.refreshIfStale()
             delay(30_000L)
         }
     }
+    val sportsSettings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
+    val scoreDelay = remember(profileState.activeProfile?.profileIndex) { LiveTvSportsScoreDelay() }
+    val rawSportsEvents = sportsState.detailedEvents
+    val delayedSportsEvents by produceState(emptyList<SportsEvent>(), rawSportsEvents, sportsSettings.scoreDelaySeconds, scoreDelay) {
+        do {
+            val nowMillis = Clock.System.now().toEpochMilliseconds()
+            value = scoreDelay.apply(rawSportsEvents, sportsSettings.scoreDelaySeconds.coerceIn(0, 300) * 1000L, nowMillis)
+            val due = scoreDelay.nextChangeAt.value ?: break
+            delay((due - nowMillis).coerceAtLeast(1))
+        } while (true)
+    }
+    val displayedSports = remember(delayedSportsEvents) {
+        delayedSportsEvents.mapNotNull { it.toLegacyEvent() }.sortedWith(liveTvSportsEventOrder)
+    }
     val sportsMatches by produceState(
         initialValue = emptyMap<String, List<LiveTvSportsMatcher.Match>>(),
-        sportsState.events,
-        uiState.channels,
-        uiState.epgPrograms,
+        rawSportsEvents,
+        categoryChannels,
+        visibleEpg,
+        sportsSettings,
         section == LiveTvSection.Sports,
     ) {
-        if (section != LiveTvSection.Sports) return@produceState
-        val events = sportsState.events.mapNotNull { it.toSportsEvent() }
+        if (section != LiveTvSection.Sports) {
+            value = emptyMap()
+            return@produceState
+        }
         value = LiveTvSportsRepository.matchOffline(
-            events = events,
-            channels = uiState.channels,
-            guide = uiState.epgPrograms,
+            events = rawSportsEvents,
+            channels = categoryChannels,
+            guide = visibleEpg,
             now = Clock.System.now().toEpochMilliseconds(),
         )
     }
@@ -509,20 +531,19 @@ fun LiveTvScreen(
             ),
         )
     }
-    val sportsLeagues = remember(sportsState.events) {
-        val present = sportsState.events.map { it.league.id }.toSet()
-        liveTvSportsLeagues.filter { it.id in present }
+    val sportsLeagues = remember(displayedSports) {
+        displayedSports.map { it.league }.distinctBy { it.id }
     }
-    val sportsChipCounts = remember(sportsState.events) {
+    val sportsChipCounts = remember(displayedSports) {
         buildMap {
-            put(LIVE_TV_SPORTS_FILTER_ALL, sportsState.events.size)
-            put(LIVE_TV_SPORTS_FILTER_LIVE, sportsState.events.count { it.state == LiveTvSportsState.Live })
-            sportsState.events.groupingBy { it.league.id }.eachCount().forEach { (id, count) -> put(id, count) }
+            put(LIVE_TV_SPORTS_FILTER_ALL, displayedSports.size)
+            put(LIVE_TV_SPORTS_FILTER_LIVE, displayedSports.count { it.state == LiveTvSportsState.Live })
+            displayedSports.groupingBy { it.league.id }.eachCount().forEach { (id, count) -> put(id, count) }
         }
     }
-    val hasLiveSports = sportsState.events.any { it.state == LiveTvSportsState.Live }
-    val visibleSports = remember(sportsState.events, sportsFilter) {
-        sportsState.events.filter { event ->
+    val hasLiveSports = displayedSports.any { it.state == LiveTvSportsState.Live }
+    val visibleSports = remember(displayedSports, sportsFilter) {
+        displayedSports.filter { event ->
             when (sportsFilter) {
                 LIVE_TV_SPORTS_FILTER_ALL -> true
                 LIVE_TV_SPORTS_FILTER_LIVE -> event.state == LiveTvSportsState.Live
@@ -706,20 +727,6 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
-                            if (onOpenMultiview != null && multiview.tiles.size >= 2) {
-                                NuvioIconActionButton(
-                                    icon = Icons.Rounded.GridView,
-                                    contentDescription = stringResource(Res.string.live_tv_multiview_open),
-                                    onClick = onOpenMultiview,
-                                )
-                            }
-                            if (onOpenRecordings != null) {
-                                NuvioIconActionButton(
-                                    icon = Icons.Rounded.FiberManualRecord,
-                                    contentDescription = stringResource(Res.string.live_tv_recordings_title),
-                                    onClick = onOpenRecordings,
-                                )
-                            }
                             if (uiState.hasPlaylist) {
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.Refresh,
@@ -741,19 +748,22 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
+                            val openGrid = onOpenMultiview?.takeIf { multiview.tiles.size >= 2 }
+                            val openSportsHub = onOpenSports?.takeIf { section == LiveTvSection.Sports }
+                            if (openGrid != null || onOpenRecordings != null || openSportsHub != null) {
+                                LiveTvMoreActions(
+                                    onOpenMultiview = openGrid,
+                                    onOpenRecordings = onOpenRecordings,
+                                    onOpenSports = openSportsHub,
+                                )
+                            }
                         },
                     )
                     if (uiState.hasPlaylist) {
                         LiveTvSectionTabs(
                             selected = section,
                             onSelected = { selected ->
-                                // The Sports page is a destination of its own (its own days,
-                                // game pages and tables): the tab opens it rather than
-                                // switching this list's section, so Back returns here with
-                                // the list as it was and does not reopen it.
-                                if (selected == LiveTvSection.Sports && onOpenSports != null) {
-                                    onOpenSports()
-                                } else if (selected != section) {
+                                if (selected != section) {
                                     searchQuery = ""
                                     isSearchVisible = false
                                     section = selected
@@ -955,6 +965,7 @@ fun LiveTvScreen(
                         matchedChannels = sportsMatches,
                         matchedAddonEvents = sportsAddonMatches,
                         nowMillis = epgNowMillis,
+                        hideScores = sportsSettings.hideScores,
                         onChannelClick = playChannel,
                         onAddonEventClick = openSportsAddonEvent,
                     )
@@ -1130,7 +1141,6 @@ fun LiveTvScreen(
                             epgPrograms = visibleEpg,
                             nowMillis = epgNowMillis,
                             onGuideClick = openChannelDetails,
-                            onMultiviewClick = addToMultiview,
                         )
                     }
                 }
@@ -1297,6 +1307,10 @@ fun LiveTvScreen(
                     if (uiState.epgChoices.isEmpty()) LiveTvRepository.refreshEpg(force = false, includeChoices = true)
                 },
                 onLogo = { logo -> LiveTvRepository.setChannelLogoOverride(guideChannel.id, logo) },
+                onAddToMultiview = addToMultiview?.let { add -> {
+                    guideChannelId = null
+                    add(guideChannel)
+                } },
                 onCopyToGroup = {
                     guideChannelId = null
                     copyChannelId = guideChannel.id
@@ -1464,6 +1478,36 @@ private fun LiveTvChannelGridCell(
 }
 
 @Composable
+private fun LiveTvMoreActions(
+    onOpenMultiview: (() -> Unit)?,
+    onOpenRecordings: (() -> Unit)?,
+    onOpenSports: (() -> Unit)?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        NuvioIconActionButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(Res.string.live_tv_more_actions),
+            onClick = { expanded = true },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            onOpenRecordings?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_recordings_title)) },
+                    onClick = { expanded = false; open() })
+            }
+            onOpenMultiview?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_multiview_open)) },
+                    onClick = { expanded = false; open() })
+            }
+            onOpenSports?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_open_sports_hub)) },
+                    onClick = { expanded = false; open() })
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveTvSectionTabs(
     selected: LiveTvSection,
     onSelected: (LiveTvSection) -> Unit,
@@ -1482,6 +1526,7 @@ private fun LiveTvSectionTabs(
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
+                    .testTag("live-tv-section:${item.name.lowercase()}")
                     .clickable { onSelected(item) }
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1580,6 +1625,17 @@ private fun LiveTvChannelControls(
                         selected = filterMode == LiveTvChannelFilterMode.Favorites,
                         onClick = onFavoritesSelected,
                         count = counts.favorites,
+                    )
+                }
+                categories.forEach { category ->
+                    LiveTvPanelFilterChip(
+                        label = category,
+                        selected = filterMode == LiveTvChannelFilterMode.Category &&
+                            selectedCustomGroup == null &&
+                            selectedCategoryName.equals(category, ignoreCase = true),
+                        onClick = { onGroupSelected(category) },
+                        count = counts.categories[category.lowercase()] ?: 0,
+                        modifier = Modifier.testTag("live-tv-category:${category.lowercase()}"),
                     )
                 }
                 customGroups.forEach { group ->
@@ -1972,7 +2028,6 @@ private fun LazyListScope.liveTvChannelList(
     epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     nowMillis: Long = 0L,
     onGuideClick: (LiveTvChannel) -> Unit = {},
-    onMultiviewClick: ((LiveTvChannel) -> Unit)? = null,
 ) {
     items(
         items = channels,
@@ -1987,7 +2042,6 @@ private fun LazyListScope.liveTvChannelList(
             programs = epgPrograms[channel.id].orEmpty(),
             nowMillis = nowMillis,
             onGuideClick = { onGuideClick(channel) },
-            onMultiviewClick = onMultiviewClick?.let { action -> { action(channel) } },
         )
     }
 }
@@ -2003,12 +2057,11 @@ private fun LiveTvChannelCard(
     programs: List<LiveTvEpgProgram> = emptyList(),
     nowMillis: Long = 0L,
     onGuideClick: () -> Unit = {},
-    onMultiviewClick: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        onClick = onPlayClick,
+        modifier = modifier.fillMaxWidth().clip(tokens.shapes.compactCard)
+            .combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick),
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {
@@ -2048,23 +2101,6 @@ private fun LiveTvChannelCard(
                     contentDescription = null,
                     tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
                 )
-            }
-            if (onMultiviewClick != null) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(tokens.shapes.avatar)
-                        .background(tokens.colors.overlaySelected)
-                        .clickable(onClick = onMultiviewClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GridView,
-                        contentDescription = stringResource(Res.string.live_tv_multiview_open),
-                        tint = tokens.colors.textMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
             Box(
                 modifier = Modifier

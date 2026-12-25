@@ -1119,6 +1119,8 @@
     <string name="live_tv_sports_only_my_channels">Filter to my channels when possible</string>
     <string name="live_tv_sports_best_channel_first">Best matched channel first</string>
     <string name="live_tv_section_sports">Sports</string>
+    <string name="live_tv_open_sports_hub">Sports hub</string>
+    <string name="live_tv_more_actions">More Live TV actions</string>
     <string name="live_tv_section_on_demand">On Demand</string>
     <string name="live_tv_guide_range">%1$s · %2$s–%3$s</string>
     <string name="live_tv_guide_earlier">Earlier</string>
@@ -1225,9 +1227,9 @@
     <string name="live_tv_settings_add_local_playlist">Add local M3U</string>
     <string name="live_tv_settings_configured_playlists">Configured playlists</string>
     <string name="live_tv_settings_no_playlists">No playlists configured yet.</string>
-    <string name="live_tv_settings_pick_file_failed">Failed to read the selected M3U file.</string>
+    <string name="live_tv_settings_pick_file_failed">Failed to read the selected playlist file.</string>
     <string name="live_tv_settings_playlist_type_url">URL playlist</string>
-    <string name="live_tv_settings_playlist_type_local">Local M3U file</string>
+    <string name="live_tv_settings_playlist_type_local">Local playlist file</string>
     <string name="live_tv_settings_playlist_source_local">Stored local M3U content</string>
     <string name="live_tv_settings_playlist_visibility">Show on this profile</string>
     <string name="live_tv_settings_playlist_visibility_hint">Hide its channels without disabling the playlist.</string>

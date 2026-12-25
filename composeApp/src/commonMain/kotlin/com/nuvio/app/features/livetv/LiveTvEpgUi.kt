@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_multiview_add_channel
 import nuvio.composeapp.generated.resources.live_tv_epg_programme_details
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_save
@@ -241,6 +242,7 @@ fun LiveTvEpgGuideSheet(
     onCopyToGroup: (() -> Unit)? = null,
     onAssignEpg: (() -> Unit)? = null,
     onLogo: ((String?) -> Unit)? = null,
+    onAddToMultiview: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -340,6 +342,7 @@ fun LiveTvEpgGuideSheet(
                     onCopyToGroup = onCopyToGroup,
                     onAssignEpg = onAssignEpg,
                     onLogo = onLogo,
+                    onAddToMultiview = onAddToMultiview,
                 )
             }
         }
@@ -594,6 +597,7 @@ private fun ChannelOverflowMenu(
     onCopyToGroup: (() -> Unit)? = null,
     onAssignEpg: (() -> Unit)? = null,
     onLogo: ((String?) -> Unit)? = null,
+    onAddToMultiview: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // Typed as the interface on purpose: `mutableStateOf(None)` infers the object's own
@@ -611,6 +615,12 @@ private fun ChannelOverflowMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            if (onAddToMultiview != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.live_tv_multiview_add_channel)) },
+                    onClick = { expanded = false; onAddToMultiview() },
+                )
+            }
             if (onAssignEpg != null) {
                 DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_assign_epg)) },
                     onClick = { expanded = false; onAssignEpg() })

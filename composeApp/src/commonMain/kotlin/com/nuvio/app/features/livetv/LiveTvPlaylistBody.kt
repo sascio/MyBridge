@@ -1,5 +1,7 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.livetv.m3u.LiveTvPlaylistFormats
+
 private const val LIVE_TV_PLAYLIST_GUNZIP_MAX_BYTES = 256 * 1024 * 1024
 
 /**
@@ -17,7 +19,7 @@ private const val LIVE_TV_PLAYLIST_GUNZIP_MAX_BYTES = 256 * 1024 * 1024
 internal fun liveTvPlaylistRejection(body: String): String? {
     if (body.isBlank()) return null
     val trimmed = body.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
-    if (trimmed.startsWith("<")) return "a web page"
+    if (trimmed.startsWith("<") && !LiveTvPlaylistFormats.isXspf(trimmed)) return "a web page"
     val binary = body.take(1024).any { char -> char.code == 0 || char.code < 0x09 }
     if (binary) return "a video or other file"
     return null
@@ -126,14 +128,7 @@ internal suspend fun fetchLiveTvPlaylistWithFallback(
     return LiveTvPlaylistFetchResult(fallback, true)
 }
 
-private fun hasLiveTvPlaylistContent(body: String): Boolean = body.lineSequence().any { line ->
-    val trimmed = line.trim().removePrefix("\uFEFF")
-    trimmed.startsWith("#EXTM3U", ignoreCase = true) ||
-        trimmed.startsWith("#EXTINF", ignoreCase = true) ||
-        trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true) ||
-        trimmed.startsWith("rtsp://", ignoreCase = true)
-}
+private fun hasLiveTvPlaylistContent(body: String): Boolean = LiveTvPlaylistFormats.hasContent(body)
 
 private val playlistLandingTags = Regex("""<(a|link)\b([^<>]{0,4096})>""", RegexOption.IGNORE_CASE)
 private val playlistLandingAttributes = Regex("""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+))""")

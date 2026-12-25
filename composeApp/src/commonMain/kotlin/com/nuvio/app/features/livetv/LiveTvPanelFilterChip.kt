@@ -24,10 +24,11 @@ internal fun LiveTvPanelFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     count: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(tokens.shapes.chip)
             .background(if (selected) tokens.colors.overlaySelected else tokens.colors.surface)
             .then(

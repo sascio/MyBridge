@@ -329,6 +329,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 contentTitle = title,
                 genres = playerMeta?.genres.orEmpty(),
                 country = playerMeta?.country,
+                sourceUrl = playerSurfaceSourceUrl,
+                isLiveTv = isLiveTvPlayback,
+                hasPlaybackDrm = activePlaybackDrm != null,
             )
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value

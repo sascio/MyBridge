@@ -2,6 +2,10 @@ package com.nuvio.app.features.livetv.m3u
 
 import com.nuvio.app.features.livetv.LiveTvCatchup
 import com.nuvio.app.features.livetv.resolveLiveTvPlaylistReference
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** One channel read from a playlist, before it is given an identity or deduplicated. */
 internal data class ParsedM3uChannel(
@@ -52,7 +56,7 @@ internal object M3uParser {
     /** Catch-up keys that may be set once for the whole playlist on its `#EXTM3U` line. */
     private val PLAYLIST_CATCHUP_KEYS = listOf(
         "catchup", "catchup-type", "catchup-source", "catchup-days",
-        "catchup-correction", "tvg-rec", "timeshift", "tvg-shift",
+        "catchup-correction", "tvg-rec", "timeshift", "tvg-shift", "catchup-enable", "catchup-time",
     )
 
     private val EPG_KEYS = listOf("url-tvg", "x-tvg-url", "tvg-url")
@@ -68,6 +72,7 @@ internal object M3uParser {
         val epgUrls = mutableListOf<String>()
         val channels = ArrayList<ParsedM3uChannel>(1024)
 
+        var logoPrefix: String? = null
         var pendingInfo: String? = null
         var pendingGroup: String? = null
         val pendingHeaders = LinkedHashMap<String, String>()
@@ -82,6 +87,7 @@ internal object M3uParser {
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
                     val attrs = M3uAttributes.scan(line)
+                    logoPrefix = attrs["url-logo"]?.takeIf(String::isNotBlank)?.let { resolveLiveTvPlaylistReference(baseUrl, it) }
                     PLAYLIST_CATCHUP_KEYS.forEach { key ->
                         attrs[key]?.takeIf { it.isNotBlank() }?.let { playlistCatchup[key] = it }
                     }
@@ -94,7 +100,7 @@ internal object M3uParser {
                             line.indexOf(key, ignoreCase = true).let { if (it < 0) Int.MAX_VALUE else it }
                         }
                         .forEach { (_, key) ->
-                            attrs[key]?.split(',')
+                            attrs[key]?.split(',', ';')
                                 ?.map(String::trim)
                                 ?.filter(String::isNotBlank)
                                 ?.map { resolveLiveTvPlaylistReference(baseUrl, it) }
@@ -107,8 +113,8 @@ internal object M3uParser {
                 }
 
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
+                    if (pendingInfo != null) pendingGroup = null
                     pendingInfo = line
-                    pendingGroup = null
                     // Header directives may appear before or after #EXTINF. They are
                     // cleared when the entry's link is read, not here, so a playlist
                     // that writes them first does not lose them.
@@ -153,8 +159,7 @@ internal object M3uParser {
                     val info = pendingInfo
                     val pipe = line.indexOf('|')
                     val target = if (pipe > 0) line.substring(0, pipe).trim() else line
-                    val plainUrl = target.startsWith("http://", true) || target.startsWith("https://", true) ||
-                        target.startsWith("rtsp://", true) || target.startsWith("rtmp://", true) || target.startsWith("udp://", true)
+                    val plainUrl = isPlaylistStreamUrl(target)
                     if ((info != null || plainUrl) && target.isNotBlank() && skip?.invoke(target) != true) {
                         // A basic M3U may be a list of URLs without extended metadata.
                         val effectiveInfo = info ?: "#EXTINF:-1," + target.substringBefore('?').substringAfterLast('/').ifBlank { "Channel" }
@@ -173,8 +178,10 @@ internal object M3uParser {
                         )
                         channels += channel.copy(
                             streamUrl = resolveLiveTvPlaylistReference(baseUrl, channel.streamUrl),
-                            logoUrl = channel.logoUrl?.let { resolveLiveTvPlaylistReference(baseUrl, it) },
-                            streamType = pendingProps["manifest_type"]?.lowercase()?.takeIf { it.isNotBlank() },
+                            logoUrl = channel.logoUrl?.let { logo ->
+                                resolveLiveTvPlaylistReference(logoPrefix?.trimEnd('/')?.plus("/") ?: baseUrl, logo)
+                            },
+                            streamType = (pendingProps["manifest_type"] ?: channel.streamType)?.lowercase()?.takeIf { it.isNotBlank() },
                         )
                     }
                     pendingInfo = null
@@ -215,7 +222,8 @@ internal object M3uParser {
         val pipe = urlLine.indexOf('|')
         val hasOwnHeaders = pipe > 0 ||
             "user-agent" in attrs || "http-user-agent" in attrs ||
-            "http-referrer" in attrs || "http-referer" in attrs
+            "http-referrer" in attrs || "http-referer" in attrs || "referrer" in attrs || "referer" in attrs ||
+            "http-origin" in attrs || "http-cookie" in attrs || "http-authorization" in attrs
         val headers = if (hasOwnHeaders) LinkedHashMap(directiveHeaders) else null
         var url = urlLine
         if (headers != null) {
@@ -228,13 +236,14 @@ internal object M3uParser {
                 ?.let { headers["Referer"] = it }
             attrs["http-origin"]?.let { headers["Origin"] = it }
             attrs["http-cookie"]?.let { headers["Cookie"] = it }
+            attrs["http-authorization"]?.let { headers["Authorization"] = it }
         }
 
         val catchupType = attrs["catchup"] ?: attrs["catchup-type"]
         val catchupDays = (attrs["catchup-days"] ?: attrs["tvg-rec"] ?: attrs["timeshift"])
             ?.trim()
-            ?.toIntOrNull()
-        val catchup = if (catchupType != null || (catchupDays ?: 0) > 0) {
+            ?.toIntOrNull() ?: attrs["catchup-time"]?.toLongOrNull()?.takeIf { it > 0 }?.let { (it / 86400L + if (it % 86400L != 0L) 1L else 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+        val catchup = if (attrs["catchup-enable"]?.lowercase() !in setOf("0", "false") && (catchupType != null || (catchupDays ?: 0) > 0)) {
             LiveTvCatchup(
                 type = (catchupType ?: "default").trim().lowercase(),
                 source = attrs["catchup-source"]?.trim()?.ifEmpty { null },
@@ -255,13 +264,16 @@ internal object M3uParser {
             // channel's group, which is what the reference does.
             group = (attrs["group-title"]?.trim()?.ifEmpty { null } ?: extGroup)
                 ?.split(';')?.firstOrNull()?.trim()?.ifEmpty { null },
-            epgId = attrs["tvg-id"]?.trim()?.ifEmpty { null },
-            channelNumber = (attrs["tvg-chno"] ?: attrs["channel-number"] ?: attrs["tvg-num"])
+            epgId = (attrs["tvg-id"] ?: attrs["ch-id"] ?: attrs["tvg-name"])?.trim()?.ifEmpty { null },
+            channelNumber = (attrs["tvg-chno"] ?: attrs["channel-number"] ?: attrs["tvg-num"] ?: attrs["ch-number"])
                 ?.trim()
                 ?.toIntOrNull(),
             // Copy: the caller clears pendingHeaders as soon as this entry is built, so
             // handing the live map out would empty every channel's headers one line later.
-            headers = headers ?: LinkedHashMap(directiveHeaders),
+            headers = (headers ?: LinkedHashMap(directiveHeaders)).filter { (key, value) ->
+                key.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) && '\r' !in value && '\n' !in value
+            },
+            streamType = attrs["source-format"] ?: attrs["source_format"],
             catchup = catchup,
             drm = drm,
             shiftMinutes = attrs["tvg-shift"]
@@ -286,6 +298,10 @@ internal object M3uParser {
      * would lose every channel after it.
      */
     private fun parseExtHttp(raw: String): Map<String, String> {
+        val strict = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+        if (strict != null) return strict.mapNotNull { (key, element) ->
+            (element as? JsonPrimitive)?.contentOrNull?.let { normalizeHeaderName(key) to it }
+        }.toMap()
         val body = raw.trim().removeSurrounding("{", "}").trim()
         if (body.isEmpty()) return emptyMap()
         val out = LinkedHashMap<String, String>()

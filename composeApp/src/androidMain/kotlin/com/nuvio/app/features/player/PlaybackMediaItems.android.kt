@@ -130,7 +130,8 @@ private fun inferMimeTypeFromStreamType(streamType: String?): String? {
     return when (normalized) {
         "hls", "m3u8" -> MimeTypes.APPLICATION_M3U8
         "dash", "mpd" -> MimeTypes.APPLICATION_MPD
-        "smoothstreaming", "ss" -> MimeTypes.APPLICATION_SS
+        "smoothstreaming", "ss", "ism", "isml" -> MimeTypes.APPLICATION_SS
+        "ts", "mpegts", "mpeg-ts" -> MimeTypes.VIDEO_MP2T
         else -> null
     }
 }

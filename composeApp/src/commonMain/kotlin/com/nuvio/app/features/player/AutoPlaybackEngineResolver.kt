@@ -13,8 +13,21 @@ internal fun resolveAutoPlaybackEngine(
     contentTitle: String?,
     genres: List<String>,
     country: String?,
+    sourceUrl: String? = null,
+    isLiveTv: Boolean = false,
+    hasPlaybackDrm: Boolean = false,
 ): AndroidPlaybackEngine? {
     if (playbackEngineSetting != AndroidPlaybackEngine.Auto) return null
+
+    // The live player can use libmpv for transports that the Media3 source factory does
+    // not reliably handle. Preserve explicit engine choice, and never reroute licensed
+    // DRM streams away from the engine that carries their license configuration.
+    if (isLiveTv) {
+        if (hasPlaybackDrm) return AndroidPlaybackEngine.ExoPlayer
+        val scheme = sourceUrl?.substringBefore(':')?.lowercase()
+        if (scheme in setOf("udp", "rtp", "rtmp", "rtmps", "rtsps")) return AndroidPlaybackEngine.Libmpv
+        return AndroidPlaybackEngine.ExoPlayer
+    }
 
     val streamMetadataText = buildString {
         streamFilename?.let { appendLine(it) }
