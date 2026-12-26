@@ -34,8 +34,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
@@ -88,7 +86,6 @@ import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.details.components.DetailIconAction
 import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
@@ -98,8 +95,6 @@ import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.navigation.LocalUseNativeNavigation
-import com.nuvio.app.features.library.LibraryRepository
-import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import kotlinx.coroutines.CoroutineScope
@@ -380,20 +375,6 @@ internal fun HomeHeroSection(
             val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
             LaunchedEffect(onActiveArtworkChange, activeArtworkUrl) {
                 onActiveArtworkChange?.invoke(activeArtworkUrl)
-            }
-
-            val libraryUiState by remember {
-                LibraryRepository.ensureLoaded()
-                LibraryRepository.uiState
-            }.collectAsStateWithLifecycle()
-            val isSavedToLibrary = remember(libraryUiState, currentItem.id, currentItem.type) {
-                LibraryRepository.isSaved(currentItem.id, currentItem.type)
-            }
-            val toggleLibrarySaved: () -> Unit = {
-                val item = currentItem.toLibraryItem(savedAtEpochMs = 0L)
-                coroutineScope.launch {
-                    runCatching { LibraryRepository.toggleSaved(item) }
-                }
             }
 
             if (onActiveArtworkChange != null && rememberDynamicArtworkBackgroundEnabled()) {
@@ -697,29 +678,6 @@ internal fun HomeHeroSection(
                                             )
                                         }
                                     }
-                                }
-                            }
-
-                            if (!layout.isTablet) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    DetailIconAction(
-                                        label = stringResource(
-                                            if (isSavedToLibrary) {
-                                                Res.string.hero_remove_from_library
-                                            } else {
-                                                Res.string.hero_add_to_library
-                                            },
-                                        ),
-                                        icon = if (isSavedToLibrary) Icons.Default.Check else Icons.Default.Add,
-                                        active = isSavedToLibrary,
-                                        progress = 1f,
-                                        size = 52.dp,
-                                        onClick = toggleLibrarySaved,
-                                    )
                                 }
                             }
 

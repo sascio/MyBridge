@@ -2236,23 +2236,24 @@ private fun LiveTvChannelCard(
     onGuideClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val current = remember(programs, nowMillis) { programs.currentProgram(nowMillis) }
     val next = remember(programs, nowMillis) { programs.nextProgram(nowMillis) }
     val quality = remember(channel.name) { liveTvQualityBadge(channel.name) }
 
+    // Nuvio-One style: flat dark row, no card chrome; separation comes from
+    // spacing and the logo tile, like the TV guide list.
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, shape),
-        color = tokens.colors.surface,
+            .clip(shape),
+        color = Color.Transparent,
         shape = shape,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 6.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -2268,7 +2269,7 @@ private fun LiveTvChannelCard(
             ) {
                 LiveTvMonogramLogo(
                     channel = channel,
-                    modifier = Modifier.width(66.dp).height(48.dp),
+                    modifier = Modifier.width(76.dp).height(52.dp),
                     shape = RoundedCornerShape(10.dp),
                 )
                 Column(
@@ -2296,6 +2297,18 @@ private fun LiveTvChannelCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (current != null) {
+                            Text(
+                                text = "LIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFE53935))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                         if (quality != null) {
                             Text(
                                 text = quality,

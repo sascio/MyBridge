@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -74,15 +73,8 @@ internal fun LiveTvNowNextHero(
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 2.dp)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.22f),
-                        tokens.colors.surface,
-                    ),
-                ),
-            )
-            .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, shape)
+            // Nuvio-One guide style: flat dark panel, no gradient/border chrome.
+            .background(tokens.colors.surfaceCard)
             .clickable(onClick = onWatch)
             .padding(14.dp),
     ) {
