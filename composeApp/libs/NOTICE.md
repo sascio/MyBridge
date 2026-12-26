@@ -44,14 +44,16 @@ See `docs/CLOUDSTREAM-AUDIT.md` for the security boundary and the rationale.
   `lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
   `lib-exoplayer-hls`) are deliberately not used: they overlap the Maven Media3
   dependencies this project resolves, and the script rejects them by name.
-- `lib-nuvio-engine-android-0.1.7.aar` — torrent/Usenet streaming engine from
+- `lib-nuvio-engine-android-0.1.9.aar` — torrent/Usenet streaming engine from
   https://github.com/NuvioMedia/nuvio-engine (GPL-3.0-or-later), SHA-256
-  `6c14145adde5755f16d179b33bacf75e3b1b1fae81afa1b611ca96beaba1cc47`.
-  `0.1.7` is required: the P2P engine config uses `NuvioStorageMode` and
-  `NuvioEngineConfig.memoryStorageCapacityBytes`, neither of which exists in
-  `0.1.6`. It packages the same four ABIs.
+  `cdfc993c98a6cd9c28b6807ffddcde8aed7bcc5574ef68040f086de744559c23`.
+  `0.1.9` is required: the ported P2P code needs `NuvioStorageMode` and
+  `NuvioEngineConfig.memoryStorageCapacityBytes` from `0.1.7`, and the
+  torrent-download stream mode/stats from `0.1.8` (`NuvioStreamMode`,
+  `NuvioStreamStats.connectedSeeds`/`downloadRateBytesPerSecond`). It packages
+  the same four ABIs.
 - `nuvio-libass-release.aar` — libass subtitle renderer.
 
 The iOS counterpart is pinned separately in
-`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.7`, Apple
+`scripts/prepare-ios-dependencies.sh` (`engine_version=0.1.9`, Apple
 XCFramework checksum verified before use).

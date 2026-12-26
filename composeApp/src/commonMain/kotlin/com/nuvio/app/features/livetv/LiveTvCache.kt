@@ -1,13 +1,15 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.player.PlaybackDrm
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val ChannelsCachePath = "live_tv/channels.json"
-private const val EpgCachePath = "live_tv/epg.json"
+private fun channelsCachePath(profileId: Int, addons: Boolean) =
+    "live_tv/profile_$profileId/${if (addons) "addon-channels" else "channels"}.json"
+private fun epgCachePath(profileId: Int) = "live_tv/profile_$profileId/epg.json"
 
 private val liveTvCacheJson = Json {
     ignoreUnknownKeys = true
@@ -26,12 +28,14 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    val channelNumber: Int? = null,
     /**
      * Archive metadata. Optional with a null default so a cache written before
      * catch-up support still decodes; the channel simply has no archive until the
      * playlist is next refreshed.
      */
     val catchup: CachedLiveTvCatchup? = null,
+    val drm: PlaybackDrm? = null,
 )
 
 @Serializable
@@ -57,6 +61,9 @@ private data class CachedLiveTvProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    val subTitle: String? = null,
+    val episode: String? = null,
+    val isNew: Boolean = false,
 )
 
 @Serializable
@@ -80,8 +87,8 @@ internal class LiveTvCachedEpg(
 )
 
 internal object LiveTvCacheStore {
-    fun loadChannels(): LiveTvCachedChannels? = runCatching {
-        val payload = AppFileCache.read(ChannelsCachePath)?.takeIf(String::isNotBlank) ?: return null
+    fun loadChannels(profileId: Int, addons: Boolean = false): LiveTvCachedChannels? = runCatching {
+        val payload = AppFileCache.read(channelsCachePath(profileId, addons))?.takeIf(String::isNotBlank) ?: return null
         val decoded = liveTvCacheJson.decodeFromString<CachedLiveTvChannelsPayload>(payload)
         LiveTvCachedChannels(
             signature = decoded.signature,
@@ -100,6 +107,8 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
+                    channelNumber = channel.channelNumber,
+                    drm = channel.drm,
                     catchup = channel.catchup?.let {
                         LiveTvCatchup(
                             type = it.type,
@@ -113,7 +122,7 @@ internal object LiveTvCacheStore {
         )
     }.getOrNull()
 
-    fun saveChannels(signature: String, savedAtMillis: Long, epgUrls: List<String>, channels: List<LiveTvChannel>) {
+    fun saveChannels(profileId: Int, signature: String, savedAtMillis: Long, epgUrls: List<String>, channels: List<LiveTvChannel>, addons: Boolean = false) {
         runCatching {
             val payload = CachedLiveTvChannelsPayload(
                 signature = signature,
@@ -132,6 +141,8 @@ internal object LiveTvCacheStore {
                         streamType = channel.streamType,
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
+                        channelNumber = channel.channelNumber,
+                        drm = channel.drm,
                         catchup = channel.catchup?.let {
                             CachedLiveTvCatchup(
                                 type = it.type,
@@ -143,12 +154,12 @@ internal object LiveTvCacheStore {
                     )
                 },
             )
-            AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(payload))
+            AppFileCache.write(channelsCachePath(profileId, addons), liveTvCacheJson.encodeToString(payload))
         }
     }
 
-    fun loadEpg(): LiveTvCachedEpg? = runCatching {
-        val payload = AppFileCache.read(EpgCachePath)?.takeIf(String::isNotBlank) ?: return null
+    fun loadEpg(profileId: Int): LiveTvCachedEpg? = runCatching {
+        val payload = AppFileCache.read(epgCachePath(profileId))?.takeIf(String::isNotBlank) ?: return null
         val decoded = liveTvCacheJson.decodeFromString<CachedLiveTvEpgPayload>(payload)
         LiveTvCachedEpg(
             signature = decoded.signature,
@@ -161,13 +172,16 @@ internal object LiveTvCacheStore {
                         endMillis = program.endMillis,
                         description = program.description,
                         category = program.category,
+                        subTitle = program.subTitle,
+                        episode = program.episode,
+                        isNew = program.isNew,
                     )
                 }
             },
         )
     }.getOrNull()
 
-    fun saveEpg(signature: String, savedAtMillis: Long, programs: Map<String, List<LiveTvEpgProgram>>) {
+    fun saveEpg(profileId: Int, signature: String, savedAtMillis: Long, programs: Map<String, List<LiveTvEpgProgram>>) {
         runCatching {
             val payload = CachedLiveTvEpgPayload(
                 signature = signature,
@@ -180,26 +194,33 @@ internal object LiveTvCacheStore {
                             endMillis = program.endMillis,
                             description = program.description,
                             category = program.category,
+                            subTitle = program.subTitle,
+                            episode = program.episode,
+                            isNew = program.isNew,
                         )
                     }
                 },
             )
-            AppFileCache.write(EpgCachePath, liveTvCacheJson.encodeToString(payload))
+            AppFileCache.write(epgCachePath(profileId), liveTvCacheJson.encodeToString(payload))
         }
     }
 }
 
 /**
  * Bumped when the channel list is read differently, so lists saved by an older version are
- * loaded again (3: VLC's user agent by default, Xtream panel links in the account's format).
+ * loaded again (5: retain distinct playlist entries that share a stream URL).
  */
-private const val ChannelsCacheFormat = 3
+private const val ChannelsCacheFormat = 7
 
 internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildString {
     append("v").append(ChannelsCacheFormat).append(';')
     state.playlists.filter { it.isEnabled }.forEach { playlist ->
         append(playlist.id).append('|').append(playlist.type.name).append('|')
-        append(playlist.source.length).append(':').append(playlist.source.hashCode()).append(';')
+        append(playlist.source.length).append(':').append(playlist.source.hashCode())
+        // The agent a playlist's channels open with is part of what the list contains, so
+        // changing it has to rebuild them - a cache that ignored it would keep handing
+        // back a channel list that still carries the agent that did not work.
+        append('|').append(playlist.userAgent.hashCode()).append(';')
     }
     val xtream = state.xtreamSettings
     if (xtream.isConfigured && xtream.isEnabled) {

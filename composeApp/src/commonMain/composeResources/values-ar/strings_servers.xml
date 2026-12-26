@@ -79,7 +79,7 @@
     <string name="plex_servers_none">No Plex Media Server is available to this account.</string>
     <string name="plex_servers_subtitle">Signed in to Plex as %1$s.</string>
     <string name="plex_servers_title">Choose a server</string>
-    <string name="plex_sign_in_subtitle">Sign in on plex.tv. Your Plex password is never entered in Nuvio.</string>
+    <string name="plex_sign_in_subtitle">Sign in on plex.tv. Your Plex password is never entered in StreamBridge.</string>
     <string name="plex_use_browser">Sign in on this device</string>
     <string name="plex_use_code">Sign in on another device</string>
     <string name="plex_user_admin">Admin</string>

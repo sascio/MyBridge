@@ -17,6 +17,7 @@ interface PlayerEngineController {
     fun isPictureInPictureSupported(): Boolean = false
     fun startPictureInPicture() {}
     fun setVideoZoom(scale: Float) {}
+    fun releaseForExit() {}
     fun showCastDialog() {}
     fun setPlaybackSpeed(speed: Float)
     fun networkSpeedBytesPerSecond(): Long? = null
@@ -120,12 +121,15 @@ expect fun PlatformPlayerSurface(
     sourceAudioUrl: String? = null,
     sourceHeaders: Map<String, String> = emptyMap(),
     sourceResponseHeaders: Map<String, String> = emptyMap(),
+    // ClearKey DRM pairs (`kid:key,kid:key`, hex) of the stream, or null.
+    clearKeys: String? = null,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     streamType: String? = null,
     useYoutubeChunkedPlayback: Boolean = false,
     modifier: Modifier = Modifier,
     playWhenReady: Boolean = true,
     initialPositionMs: Long? = null,
+    initialProgressFraction: Float? = null,
     initialPositionRequestKey: String? = null,
     resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
     playbackEngine: AndroidPlaybackEngine? = null,
@@ -134,6 +138,10 @@ expect fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean = false,
     /** A Live TV channel: an endless stream that gets live-specific buffering and recovery. */
     liveStream: Boolean = false,
+    /** Non-null for a multiview pane: no per-pane system playback session, and mute before load. */
+    multiviewMuted: Boolean? = null,
+    playbackDrm: PlaybackDrm? = null,
+    controlsVisible: Boolean = false,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,

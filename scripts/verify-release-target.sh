@@ -111,7 +111,7 @@ if grep -qi 'nuvio' "docs/RELEASE-NOTES-${EXPECTED_VERSION}.md"; then
   fail "Release notes mention the upstream product name; they must be StreamBridge-only."
 fi
 if grep -Eq 'Nuvio(Mobile|Media)' store.json \
-  || grep store.json | grep -Ev 'Nuvio-compatible|api\.nuvio\.tv' | grep -q 'Nuvio'; then
+  || grep 'Nuvio' store.json | grep -Ev 'Nuvio-compatible|api\.nuvio\.tv' | grep -q 'Nuvio'; then
   fail "store.json names the upstream product outside compatibility/host references."
 fi
 

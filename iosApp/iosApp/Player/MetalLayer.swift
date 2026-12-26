@@ -128,31 +128,212 @@ class MetalLayer: CAMetalLayer {
 
     var onPreferredDrawableSizeRestored: ((CGSize, CGSize) -> Void)?
 
+    private let drawableSizeLock = NSLock()
+    private var drawableSizeWrites: UInt = 0
+    private var pendingDrawableSize: (write: UInt, value: CGSize)?
+    private let colorspaceLock = NSLock()
+    private var colorspaceWrites: UInt = 0
+    private var pendingColorspace: (write: UInt, value: CGColorSpace?)?
+
+    // MoltenVK configures this layer on mpv's "vo" thread, which has no run loop. A property change
+    // there leaves an implicit Core Animation transaction that commits when the thread exits, and
+    // that lays out the app's window off the main thread (SIGTRAP). So changes move to the main
+    // thread, and values that are already set are skipped. Never use a sync hop: the vo thread can
+    // hold mpv's core lock while the main thread waits for it.
+    private func applyOnMain(_ change: @escaping () -> Void) {
+        if Thread.isMainThread {
+            change()
+        } else {
+            DispatchQueue.main.async {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                change()
+                CATransaction.commit()
+            }
+        }
+    }
+
     override var drawableSize: CGSize {
         get { return super.drawableSize }
         set {
             guard Int(newValue.width) > 1 && Int(newValue.height) > 1 else { return }
+            var target = newValue
             if let preferred = preferredDrawableSize,
                newValue.width < preferred.width || newValue.height < preferred.height {
-                super.drawableSize = preferred
+                target = preferred
                 onPreferredDrawableSizeRestored?(newValue, preferred)
+            }
+            drawableSizeLock.lock()
+            defer { drawableSizeLock.unlock() }
+            if Thread.isMainThread {
+                // The player resized the layer (rotation); drop a change that is still waiting.
+                pendingDrawableSize = nil
+                super.drawableSize = target
                 return
             }
-            super.drawableSize = newValue
+            let current = pendingDrawableSize?.value ?? super.drawableSize
+            guard target != current else { return }
+            drawableSizeWrites &+= 1
+            let write = drawableSizeWrites
+            pendingDrawableSize = (write, target)
+            applyOnMain {
+                self.drawableSizeLock.lock()
+                defer { self.drawableSizeLock.unlock() }
+                // Only the newest change counts, and only if the player hasn't resized the layer since.
+                guard self.pendingDrawableSize?.write == write else { return }
+                self.pendingDrawableSize = nil
+                super.drawableSize = target
+            }
+        }
+    }
+
+    override var pixelFormat: MTLPixelFormat {
+        get { return super.pixelFormat }
+        set {
+            if !Thread.isMainThread && super.pixelFormat == newValue { return }
+            if super.pixelFormat != newValue { super.pixelFormat = newValue }
+        }
+    }
+
+    // mpv reads the color space before a resize and writes it back afterwards. Until the main thread
+    // has applied the last write, reads must return it, or mpv would restore an outdated one.
+    override var colorspace: CGColorSpace? {
+        get {
+            colorspaceLock.lock()
+            let pending = pendingColorspace
+            colorspaceLock.unlock()
+            if let pending { return pending.value }
+            return super.colorspace
+        }
+        set {
+            if Thread.isMainThread {
+                super.colorspace = newValue
+                return
+            }
+            colorspaceLock.lock()
+            colorspaceWrites &+= 1
+            let write = colorspaceWrites
+            pendingColorspace = (write, newValue)
+            colorspaceLock.unlock()
+            applyOnMain {
+                super.colorspace = newValue
+                self.colorspaceLock.lock()
+                if self.pendingColorspace?.write == write { self.pendingColorspace = nil }
+                self.colorspaceLock.unlock()
+            }
+        }
+    }
+
+    // Always off. MoltenVK needs it off, but mpv turns it on first at every video output start:
+    // two real changes on the vo thread each time.
+    override var framebufferOnly: Bool {
+        get { return super.framebufferOnly }
+        set {
+            if super.framebufferOnly { super.framebufferOnly = false }
+        }
+    }
+
+    override var maximumDrawableCount: Int {
+        get { return super.maximumDrawableCount }
+        set {
+            if super.maximumDrawableCount != newValue { super.maximumDrawableCount = newValue }
+        }
+    }
+
+    override var device: MTLDevice? {
+        get { return super.device }
+        set {
+            let current = super.device
+            if let current, let newValue, current === newValue { return }
+            if current == nil {
+                // Without a device the next drawable would be nil, so the first one can't wait.
+                super.device = newValue
+            } else {
+                applyOnMain { super.device = newValue }
+            }
+        }
+    }
+
+    override var presentsWithTransaction: Bool {
+        get { return super.presentsWithTransaction }
+        set {
+            if !Thread.isMainThread && super.presentsWithTransaction == newValue { return }
+            applyOnMain { super.presentsWithTransaction = newValue }
+        }
+    }
+
+    override var allowsNextDrawableTimeout: Bool {
+        get { return super.allowsNextDrawableTimeout }
+        set {
+            if !Thread.isMainThread && super.allowsNextDrawableTimeout == newValue { return }
+            applyOnMain { super.allowsNextDrawableTimeout = newValue }
+        }
+    }
+
+    override var isOpaque: Bool {
+        get { return super.isOpaque }
+        set {
+            if !Thread.isMainThread && super.isOpaque == newValue { return }
+            applyOnMain { super.isOpaque = newValue }
+        }
+    }
+
+    override var contentsScale: CGFloat {
+        get { return super.contentsScale }
+        set {
+            if !Thread.isMainThread && super.contentsScale == newValue { return }
+            applyOnMain { super.contentsScale = newValue }
+        }
+    }
+
+    override var contentsGravity: CALayerContentsGravity {
+        get { return super.contentsGravity }
+        set {
+            if !Thread.isMainThread && super.contentsGravity == newValue { return }
+            applyOnMain { super.contentsGravity = newValue }
+        }
+    }
+
+    override var magnificationFilter: CALayerContentsFilter {
+        get { return super.magnificationFilter }
+        set {
+            if !Thread.isMainThread && super.magnificationFilter == newValue { return }
+            applyOnMain { super.magnificationFilter = newValue }
+        }
+    }
+
+    override var minificationFilter: CALayerContentsFilter {
+        get { return super.minificationFilter }
+        set {
+            if !Thread.isMainThread && super.minificationFilter == newValue { return }
+            applyOnMain { super.minificationFilter = newValue }
+        }
+    }
+
+    override var edrMetadata: CAEDRMetadata? {
+        get { return super.edrMetadata }
+        set {
+            if !Thread.isMainThread && super.edrMetadata === newValue { return }
+            applyOnMain { super.edrMetadata = newValue }
         }
     }
 
     override var wantsExtendedDynamicRangeContent: Bool {
         get { return super.wantsExtendedDynamicRangeContent }
         set {
-            if Thread.isMainThread {
-                super.wantsExtendedDynamicRangeContent = newValue
-            } else {
-                DispatchQueue.main.async {
-                    super.wantsExtendedDynamicRangeContent = newValue
-                }
-            }
+            if !Thread.isMainThread && super.wantsExtendedDynamicRangeContent == newValue { return }
+            applyOnMain { super.wantsExtendedDynamicRangeContent = newValue }
         }
+    }
+
+    // MoltenVK may request this for every frame. Frames appear through their drawables, so requests
+    // from the vo thread are dropped instead of committing on the main thread per frame.
+    override func setNeedsDisplay() {
+        if Thread.isMainThread { super.setNeedsDisplay() }
+    }
+
+    override func setNeedsDisplay(_ rect: CGRect) {
+        if Thread.isMainThread { super.setNeedsDisplay(rect) }
     }
 
     func setRenderingSuspended(_ suspended: Bool, reason: String) {
@@ -253,6 +434,8 @@ class MetalLayer: CAMetalLayer {
             return drawable
         }
 
+        // The iOS Simulator SDK no longer declares MTLDrawable.addPresentedHandler.
+#if !targetEnvironment(simulator)
         drawable.addPresentedHandler { [weak self] _ in
             guard let self else { return }
             self.captureLock.lock()
@@ -260,6 +443,7 @@ class MetalLayer: CAMetalLayer {
             self.captureLock.unlock()
             handler(drawable)
         }
+#endif
 
         return drawable
     }

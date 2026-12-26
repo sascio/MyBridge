@@ -65,8 +65,6 @@
     <string name="addons_modal_failure_title">Instalacija nije uspjela</string>
     <string name="addons_modal_success_message">%1$s je uspješno provjeren i dodan.</string>
     <string name="addons_modal_success_title">Dodatak je instaliran</string>
-    <string name="addons_move_down">Pomakni dodatak dolje</string>
-    <string name="addons_move_up">Pomakni dodatak gore</string>
     <string name="addons_overview_active">Aktivno</string>
     <string name="addons_overview_addons">Dodaci</string>
     <string name="addons_overview_catalogs">Katalozi</string>
@@ -450,7 +448,6 @@
     <string name="compose_player_panel_streams">Streamovi</string>
     <string name="compose_player_playback_error">Pogreška pri reprodukciji</string>
     <string name="compose_player_playing">Reproducira se</string>
-    <string name="compose_player_fetch_subtitles">Dodirnite za dohvaćanje titlova</string>
     <string name="compose_player_go_back">Idi natrag</string>
     <string name="compose_player_reload">Ponovno učitaj</string>
     <string name="compose_player_reset">Poništi</string>
@@ -2503,4 +2500,6 @@
     <string name="settings_playback_night_mode_light_desc">Gentle lift, up to +6 dB</string>
     <string name="settings_playback_night_mode_medium_desc">Dialogue clearly lifted, up to +10 dB</string>
     <string name="settings_playback_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Moderan libmpv renderer s kvalitetnijom obradom.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Kompatibilnostni renderer za uređaje s problemima s GPU next.</string>
 </resources>

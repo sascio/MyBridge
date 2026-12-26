@@ -14,6 +14,7 @@ data class SubtitleAppearance(
     val shadowSize: Int = 2,
     val outlineBlur: Int = 0,
     val customizeAss: Boolean = false,
+    val backgroundPerLine: Boolean = true,
 ) {
     // Keep the existing constructor used by Swift callers.
     constructor(
@@ -114,9 +115,6 @@ internal fun decodeSubtitleAppearance(value: String?): SubtitleAppearance =
 
 internal fun SubtitleAppearance.encode(): String = subtitleAppearanceJson.encodeToString(normalized())
 
-internal val SubtitleStyleState.requiresComposeStyledOverlay: Boolean
-    get() = appearance.fontId != "default" || backgroundColor.alpha > 0f || appearance.shadowEnabled
-
 @Serializable
 private data class StoredAssSubtitleStyle(
     val textColor: String? = null,
@@ -162,6 +160,11 @@ internal fun SubtitleStyleState.encodeAssStyle(): String = subtitleAppearanceJso
     ),
 )
 
+internal val SubtitleStyleState.requiresComposeStyledOverlay: Boolean
+    get() = appearance.fontId != "default" ||
+        backgroundColor.alpha > 0f ||
+        appearance.shadowEnabled ||
+        (outlineEnabled && outlineWidth != SUBTITLE_OUTLINE_WIDTH_DEFAULT)
 
 internal val SubtitleStyleState.usesStyledOverlay: Boolean
     get() = requiresComposeStyledOverlay ||

@@ -163,8 +163,8 @@ class Dex:
                 out.append((self.type_name(class_idx), class_data_off))
         return out
 
-    def class_literals(self, class_data_off: int) -> dict[str, list[str]]:
-        """{method_name: const-string literals in code order} for one class."""
+    def class_instruction_words(self, class_data_off: int) -> dict[str, tuple[int, ...]]:
+        """Method code units, retaining the register operands for debug inspection."""
         data = self.data
         offset = class_data_off
         static_fields, offset = _uleb(data, offset)
@@ -175,7 +175,7 @@ class Dex:
             _, offset = _uleb(data, offset)
             _, offset = _uleb(data, offset)
 
-        out: dict[str, list[str]] = {}
+        out: dict[str, tuple[int, ...]] = {}
         for count in (direct_methods, virtual_methods):
             if offset >= len(data):
                 break
@@ -198,25 +198,41 @@ class Dex:
                 if code_off + 16 + insns_size * 2 > len(data):
                     continue
                 insns = struct.unpack_from(f"<{insns_size}H", data, code_off + 16)
-                literals: list[str] = []
-                pc = 0
-                while pc < len(insns):
-                    opcode = insns[pc] & 0xFF
-                    if opcode == CONST_STRING and pc + 1 < len(insns):
-                        idx = insns[pc + 1]
-                        if idx < self.string_ids_size:
-                            literals.append(self.string(idx))
-                        pc += 2
-                        continue
-                    if opcode == CONST_STRING_JUMBO and pc + 2 < len(insns):
-                        idx = insns[pc + 1] | (insns[pc + 2] << 16)
-                        if idx < self.string_ids_size:
-                            literals.append(self.string(idx))
-                        pc += 3
-                        continue
-                    pc += 1
-                out[self.string(name_idx)] = literals
+                out[self.string(name_idx)] = insns
         return out
+
+    def class_literals(self, class_data_off: int) -> dict[str, list[str]]:
+        """{method_name: const-string literals in code order} for one class."""
+        out: dict[str, list[str]] = {}
+        for method, insns in self.class_instruction_words(class_data_off).items():
+            literals: list[str] = []
+            pc = 0
+            while pc < len(insns):
+                opcode = insns[pc] & 0xFF
+                if opcode == CONST_STRING and pc + 1 < len(insns):
+                    idx = insns[pc + 1]
+                    if idx < self.string_ids_size:
+                        literals.append(self.string(idx))
+                    pc += 2
+                    continue
+                if opcode == CONST_STRING_JUMBO and pc + 2 < len(insns):
+                    idx = insns[pc + 1] | (insns[pc + 2] << 16)
+                    if idx < self.string_ids_size:
+                        literals.append(self.string(idx))
+                    pc += 3
+                    continue
+                pc += 1
+            out[method] = literals
+        return out
+
+    def method_target(self, index: int) -> tuple[str, str]:
+        owner, _, name_idx = struct.unpack_from("<HHI", self.data, self.method_ids_off + 8 * index)
+        return self.type_name(owner), self.string(name_idx)
+
+    def field_target(self, index: int) -> tuple[str, str]:
+        _, offset = struct.unpack_from("<II", self.data, 0x50)
+        owner, _, name_idx = struct.unpack_from("<HHI", self.data, offset + 8 * index)
+        return self.type_name(owner), self.string(name_idx)
 
     @staticmethod
     def longest_map_run(literals: list[str]) -> list[str]:

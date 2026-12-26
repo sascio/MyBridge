@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_mdb_rating_order_description">3 rating aktif dan tersedia pertama ditampilkan di hero beranda. Gerakkan penyedia untuk mengubah urutannya.</string>
+    <string name="settings_mdb_rating_reorder">Pindahkan penyedia rating</string>
     <string name="settings_mdb_ratings_credentials_required">Hubungkan MDBList di Pelacakan atau masukkan API key untuk mengambil rating.</string>
     <string name="settings_mdb_ratings_key_override_description">API key menggantikan akun terhubung Anda untuk rating. Kosongkan lalu simpan untuk memakai akun terhubung lagi.</string>
     <string name="settings_mdb_ratings_connected_account">Memakai akun terhubung</string>

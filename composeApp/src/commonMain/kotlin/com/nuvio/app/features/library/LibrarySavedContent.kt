@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -66,18 +68,57 @@ internal fun LibrarySavedControls(
     val sortOptions = availableLibrarySortOptions(sourceMode)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
+    val facetChips: @Composable (Boolean) -> Unit = { fillWidth ->
+        if (verticalProjection.availableGenres.isNotEmpty()) {
+            val genreTitle = stringResource(Res.string.library_filter_genre)
+            FacetSlot(fillWidth) {
+                NuvioDropdownChip(
+                    title = genreTitle,
+                    label = "$genreTitle: ${verticalProjection.selectedGenre ?: allLabel}",
+                    selectedKey = verticalProjection.selectedGenre.orEmpty(),
+                    options = libraryFacetOptions(allLabel, verticalProjection.availableGenres),
+                    onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
+                    fillWidth = fillWidth,
+                )
+            }
+        }
+        if (verticalProjection.availableYears.isNotEmpty()) {
+            val yearTitle = stringResource(Res.string.library_filter_year)
+            FacetSlot(fillWidth) {
+                NuvioDropdownChip(
+                    title = yearTitle,
+                    label = "$yearTitle: ${verticalProjection.selectedYear ?: allLabel}",
+                    selectedKey = verticalProjection.selectedYear.orEmpty(),
+                    options = libraryFacetOptions(allLabel, verticalProjection.availableYears),
+                    onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
+                    fillWidth = fillWidth,
+                )
+            }
+        }
+        val watchedTitle = stringResource(Res.string.library_filter_watched)
+        FacetSlot(fillWidth) {
+            NuvioDropdownChip(
+                title = watchedTitle,
+                label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
+                selectedKey = watchedFilter.name,
+                options = LibraryWatchedFilter.entries.map { filter ->
+                    NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
+                },
+                onSelected = { option ->
+                    LibraryWatchedFilter.entries
+                        .firstOrNull { it.name == option.key }
+                        ?.let(onWatchedFilterSelected)
+                },
+                fillWidth = fillWidth,
+            )
+        }
+    }
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
-                val selectedSection = verticalProjection.availableSections
-                    .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
+    val leadingChips: @Composable (Boolean) -> Unit = { fillWidth ->
+        if (layoutMode == LibraryLayoutMode.VERTICAL) {
+            val selectedSection = verticalProjection.availableSections
+                .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
+            FacetSlot(fillWidth) {
                 NuvioDropdownChip(
                     title = stringResource(Res.string.library_filter_list),
                     label = selectedSection?.let { section -> localizedLibrarySectionTitle(section.type, section.displayTitle) }.orEmpty(),
@@ -87,21 +128,24 @@ internal fun LibrarySavedControls(
                     },
                     enabled = verticalProjection.availableSections.size > 1,
                     onSelected = { option -> onSectionSelected(option.key) },
+                    fillWidth = fillWidth,
                 )
             }
+        }
 
-            if (layoutMode == LibraryLayoutMode.VERTICAL) {
-                val typeOptions = buildList {
-                    add(NuvioDropdownOption(key = "", label = "$allTypesLabel (${verticalProjection.allTypesCount})"))
-                    addAll(
-                        verticalProjection.availableTypes.map { type ->
-                            NuvioDropdownOption(
-                                key = type,
-                                label = "${localizedMediaTypeLabel(type)} (${verticalProjection.typeCounts[type] ?: 0})",
-                            )
-                        },
-                    )
-                }
+        if (layoutMode == LibraryLayoutMode.VERTICAL) {
+            val typeOptions = buildList {
+                add(NuvioDropdownOption(key = "", label = "$allTypesLabel (${verticalProjection.allTypesCount})"))
+                addAll(
+                    verticalProjection.availableTypes.map { type ->
+                        NuvioDropdownOption(
+                            key = type,
+                            label = "${localizedMediaTypeLabel(type)} (${verticalProjection.typeCounts[type] ?: 0})",
+                        )
+                    },
+                )
+            }
+            FacetSlot(fillWidth) {
                 NuvioDropdownChip(
                     title = stringResource(Res.string.library_filter_type),
                     label = verticalProjection.selectedType
@@ -111,9 +155,12 @@ internal fun LibrarySavedControls(
                     options = typeOptions,
                     enabled = typeOptions.size > 1,
                     onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
+                    fillWidth = fillWidth,
                 )
             }
+        }
 
+        FacetSlot(fillWidth) {
             NuvioDropdownChip(
                 title = stringResource(Res.string.library_filter_sort),
                 label = librarySortOptionLabel(sortOption),
@@ -127,56 +174,55 @@ internal fun LibrarySavedControls(
                         .firstOrNull { it.name == option.key }
                         ?.let(onSortSelected)
                 },
+                fillWidth = fillWidth,
             )
         }
+    }
 
-        if (layoutMode == LibraryLayoutMode.VERTICAL) {
-            LibraryFilterRow {
-                if (verticalProjection.availableGenres.isNotEmpty()) {
-                    val genreTitle = stringResource(Res.string.library_filter_genre)
-                    Box(propagateMinConstraints = true) {
-                        NuvioDropdownChip(
-                            title = genreTitle,
-                            label = "$genreTitle: ${verticalProjection.selectedGenre ?: allLabel}",
-                            selectedKey = verticalProjection.selectedGenre.orEmpty(),
-                            options = libraryFacetOptions(allLabel, verticalProjection.availableGenres),
-                            onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
-                            fillWidth = true,
-                        )
-                    }
+    val chipCount = (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2 +
+        (if (verticalProjection.availableGenres.isNotEmpty()) 1 else 0) +
+        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) + 1
+
+    BoxWithConstraints(modifier = modifier) {
+        val available = minOf(maxWidth, CompactFilterRowMaxWidth)
+        val singleRow = layoutMode == LibraryLayoutMode.VERTICAL &&
+            CompactFilterMinChipWidth * chipCount + FilterChipSpacing * (chipCount - 1) <= available
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (singleRow) {
+                LibraryFilterRow(modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth), shrinkToFit = true) {
+                    leadingChips(true)
+                    facetChips(true)
                 }
-                if (verticalProjection.availableYears.isNotEmpty()) {
-                    val yearTitle = stringResource(Res.string.library_filter_year)
-                    Box(propagateMinConstraints = true) {
-                        NuvioDropdownChip(
-                            title = yearTitle,
-                            label = "$yearTitle: ${verticalProjection.selectedYear ?: allLabel}",
-                            selectedKey = verticalProjection.selectedYear.orEmpty(),
-                            options = libraryFacetOptions(allLabel, verticalProjection.availableYears),
-                            onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
-                            fillWidth = true,
-                        )
-                    }
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    leadingChips(false)
                 }
-                val watchedTitle = stringResource(Res.string.library_filter_watched)
-                Box(propagateMinConstraints = true) {
-                    NuvioDropdownChip(
-                        title = watchedTitle,
-                        label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
-                        selectedKey = watchedFilter.name,
-                        options = LibraryWatchedFilter.entries.map { filter ->
-                            NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
-                        },
-                        onSelected = { option ->
-                            LibraryWatchedFilter.entries
-                                .firstOrNull { it.name == option.key }
-                                ?.let(onWatchedFilterSelected)
-                        },
-                        fillWidth = true,
-                    )
+            }
+
+            if (layoutMode == LibraryLayoutMode.VERTICAL && !singleRow) {
+                LibraryFilterRow {
+                    facetChips(true)
                 }
             }
         }
+    }
+}
+
+private val CompactFilterRowMaxWidth = 960.dp
+private val CompactFilterMinChipWidth = 112.dp
+private val FilterChipSpacing = 8.dp
+
+@Composable
+private fun FacetSlot(fillWidth: Boolean, content: @Composable () -> Unit) {
+    if (fillWidth) {
+        Box(propagateMinConstraints = true) { content() }
+    } else {
+        content()
     }
 }
 
@@ -189,6 +235,8 @@ internal fun LazyListScope.libraryVerticalContent(
     posterPattern: String,
     onPosterClick: ((LibraryItem) -> Unit)?,
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
+    activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
+    onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
 ) {
     items(
         items = projection.entries.chunked(columns),
@@ -198,29 +246,44 @@ internal fun LazyListScope.libraryVerticalContent(
         },
         contentType = { "library_poster_row" },
     ) { rowEntries ->
+        // Not remembered: whether a row has an active download changes as downloads progress,
+        // while the row's entries stay the same.
+        val activeDownloads = rowEntries.map { activeDownloadItemFor?.invoke(it.item) }
         val resolvedItems = remember(rowEntries, posterPattern, releaseInfoFor) {
             rowEntries.map { entry ->
-                entry.item.toMetaPreview()
-                    .copy(releaseInfo = releaseInfoFor(entry.item))
-                    .let { if (posterPattern.isNotBlank()) it.withCustomPosterUrl(posterPattern) else it }
+                entry.item.toPosterPreview(releaseInfoFor, posterPattern)
             }
         }
-        PosterGridRow(
-            items = resolvedItems,
-            columns = columns,
-            modifier = libraryContentTransitionModifier()
-                .padding(horizontal = 16.dp),
-            watchedKeys = watchedKeys,
-            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-            onPosterClick = onPosterClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
-            },
-            onPosterLongClick = onPosterLongClick?.let { callback ->
-                { preview ->
-                    rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) }
-                }
-            },
-        )
+        CompositionLocalProvider(LocalLibraryMembershipLookup provides LibraryMembershipLookup.NONE) {
+            PosterGridRow(
+                items = resolvedItems,
+                columns = columns,
+                modifier = libraryContentTransitionModifier().padding(horizontal = 16.dp),
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                onPosterClick = onPosterClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
+                },
+                onPosterLongClick = onPosterLongClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) } }
+                },
+                cellOverride = { index, cellModifier ->
+                    val activeDownload = activeDownloads[index]
+                    activeDownload?.let { download ->
+                        @Composable {
+                            ActiveDownloadPosterCard(
+                                item = download,
+                                posterPattern = posterPattern,
+                                onClick = { onPosterClick?.invoke(rowEntries[index].item) },
+                                onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(download) } },
+                                modifier = cellModifier,
+                                fillMaxWidth = true,
+                            )
+                        }
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -246,7 +309,7 @@ internal fun LazyItemScope.libraryContentTransitionModifier(): Modifier =
     )
 
 @Composable
-private fun librarySortOptionLabel(option: LibrarySortOption): String =
+internal fun librarySortOptionLabel(option: LibrarySortOption): String =
     when (option) {
         LibrarySortOption.DEFAULT -> stringResource(Res.string.library_sort_provider_order)
         LibrarySortOption.MDBLIST_SAVED_ORDER -> stringResource(Res.string.library_sort_mdblist_saved_order)
@@ -268,6 +331,7 @@ private fun libraryFacetOptions(
 @Composable
 private fun LibraryFilterRow(
     modifier: Modifier = Modifier,
+    shrinkToFit: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -282,6 +346,8 @@ private fun LibraryFilterRow(
             val naturalWidths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
             val naturalTotal = naturalWidths.sum() + totalSpacing
             val equalShare = if (count > 0) (viewportWidth - totalSpacing) / count else 0
+            val minChip = CompactFilterMinChipWidth.roundToPx()
+            val available = viewportWidth - totalSpacing
             val widths = when {
                 count == 0 -> emptyList()
                 naturalWidths.all { it <= equalShare } -> List(count) { index ->
@@ -291,6 +357,23 @@ private fun LibraryFilterRow(
                     val extra = (viewportWidth - naturalTotal) / count
                     naturalWidths.mapIndexed { index, width ->
                         width + extra + if (index == count - 1) (viewportWidth - naturalTotal) - extra * count else 0
+                    }
+                }
+                shrinkToFit && minChip * count <= available -> {
+                    val shrunk = naturalWidths.map { width ->
+                        (width.toLong() * available / (naturalTotal - totalSpacing)).toInt().coerceAtLeast(minChip)
+                    }
+                    val overflow = shrunk.sum() - available
+                    if (overflow <= 0) {
+                        shrunk.mapIndexed { index, width -> if (index == count - 1) width - overflow else width }
+                    } else {
+                        val shrinkable = shrunk.sumOf { (it - minChip).coerceAtLeast(0) }.coerceAtLeast(1)
+                        val adjusted = shrunk.map { width ->
+                            width - ((width - minChip).coerceAtLeast(0).toLong() * overflow / shrinkable).toInt()
+                        }
+                        adjusted.mapIndexed { index, width ->
+                            if (index == count - 1) width + (available - adjusted.sum()) else width
+                        }
                     }
                 }
                 else -> naturalWidths
@@ -312,7 +395,7 @@ private fun LibraryFilterRow(
 }
 
 @Composable
-private fun libraryWatchedFilterLabel(filter: LibraryWatchedFilter): String =
+internal fun libraryWatchedFilterLabel(filter: LibraryWatchedFilter): String =
     when (filter) {
         LibraryWatchedFilter.ALL -> stringResource(Res.string.library_watched_filter_all)
         LibraryWatchedFilter.WATCHED -> stringResource(Res.string.library_watched_filter_watched)
@@ -321,3 +404,11 @@ private fun libraryWatchedFilterLabel(filter: LibraryWatchedFilter): String =
 
 private fun List<LibraryVerticalEntry>.findEntry(preview: MetaPreview): LibraryVerticalEntry? =
     firstOrNull { entry -> entry.item.id == preview.id && entry.item.type == preview.type }
+
+/** The poster preview for [this] item, with its release info and the user's custom poster pattern. */
+internal fun LibraryItem.toPosterPreview(
+    releaseInfoFor: (LibraryItem) -> String,
+    posterPattern: String,
+): MetaPreview = toMetaPreview()
+    .copy(releaseInfo = releaseInfoFor(this))
+    .let { if (posterPattern.isNotBlank()) it.withCustomPosterUrl(posterPattern) else it }

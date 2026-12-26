@@ -30,6 +30,7 @@ import coil3.compose.AsyncImage
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
@@ -71,6 +72,7 @@ internal fun PosterGridRow(
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    cellOverride: (@Composable (index: Int, modifier: Modifier) -> (@Composable () -> Unit)?)? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
 
@@ -79,12 +81,16 @@ internal fun PosterGridRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        items.forEach { item ->
-            PosterGridTile(
+        items.forEachIndexed { index, item ->
+            val cellModifier = Modifier.weight(1f)
+            val overrideContent = cellOverride?.invoke(index, cellModifier)
+            if (overrideContent != null) {
+                overrideContent()
+            } else PosterGridTile(
                 item = item,
                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                 hideLabels = posterCardStyle.hideLabelsEnabled,
-                modifier = Modifier.weight(1f),
+                modifier = cellModifier,
                 isWatched = WatchingState.isPosterWatched(
                     watchedKeys = watchedKeys,
                     item = item,
@@ -175,7 +181,10 @@ private fun PosterGridTile(
                     contentScale = ContentScale.Crop,
                 )
             }
-            NuvioPosterWatchedOverlay(isWatched = isWatched)
+            NuvioPosterWatchedOverlay(
+                isWatched = isWatched,
+                isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),
+            )
         }
         if (!hideLabels) {
             Text(

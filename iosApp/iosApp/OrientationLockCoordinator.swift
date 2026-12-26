@@ -12,6 +12,7 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        IosLiveTvRecordingWakeups.shared.install()
         OrientationLockCoordinator.shared.start()
         DownloadsLiveActivityManager.shared.start()
         UNUserNotificationCenter.current().delegate = self
@@ -37,7 +38,13 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        IosLiveTvRecordingWakeups.shared.didEnterBackground()
         DownloadsPlatformDownloader_iosKt.pauseDownloadsForAppBackground()
+    }
+
+    func applicationWillEnterForeground(_ application: UIApplication) {
+        IosLiveTvRecordingWakeups.shared.willEnterForeground()
+        DownloadsPlatformDownloader_iosKt.resumeDownloadsForAppForeground()
     }
 
     func userNotificationCenter(
@@ -45,7 +52,12 @@ final class OrientationLockAppDelegate: NSObject, UIApplicationDelegate, UNUserN
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        if notification.request.identifier.hasPrefix("streambridge.live-tv.") {
+            // The in-app programme reminder offers Watch with the active profile's PIN gate.
+            completionHandler([])
+        } else {
+            completionHandler([.banner, .list, .sound])
+        }
     }
 
     func userNotificationCenter(

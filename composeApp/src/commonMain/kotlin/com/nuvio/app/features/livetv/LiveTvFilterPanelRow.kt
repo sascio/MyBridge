@@ -60,104 +60,14 @@ import nuvio.composeapp.generated.resources.live_tv_no_matching_categories
 import nuvio.composeapp.generated.resources.live_tv_search_categories_placeholder
 import org.jetbrains.compose.resources.stringResource
 
-@Composable
-internal fun LiveTvFilterPanelRow(
-    groups: List<String>,
-    selectedGroup: String?,
-    favoritesOnly: Boolean,
-    allLabel: String,
-    favoritesLabel: String,
-    categoryLabel: String,
-    onAllSelected: () -> Unit,
-    onFavoritesSelected: () -> Unit,
-    onGroupSelected: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LiveTvPanelFilterChip(
-            label = allLabel,
-            selected = selectedGroup.isNullOrBlank() && !favoritesOnly,
-            onClick = onAllSelected,
-        )
-        LiveTvPanelFilterChip(
-            label = favoritesLabel,
-            selected = favoritesOnly,
-            onClick = onFavoritesSelected,
-        )
-        if (groups.isNotEmpty()) {
-            LiveTvCategoryPanelChip(
-                label = selectedGroup?.takeIf { it.isNotBlank() && !favoritesOnly } ?: categoryLabel,
-                selectedGroup = selectedGroup?.takeIf { it.isNotBlank() && !favoritesOnly },
-                favoritesOnly = favoritesOnly,
-                groups = groups,
-                categoryTitle = categoryLabel,
-                allLabel = allLabel,
-                favoritesLabel = favoritesLabel,
-                onAllSelected = onAllSelected,
-                onFavoritesSelected = onFavoritesSelected,
-                onGroupSelected = onGroupSelected,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun LiveTvPanelFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    count: Int? = null,
-) {
-    val tokens = MaterialTheme.nuvio
-    Row(
-        modifier = Modifier
-            .clip(tokens.shapes.chip)
-            .background(if (selected) tokens.colors.overlaySelected else tokens.colors.surface)
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.border(
-                        width = NuvioTokens.Border.thin,
-                        color = tokens.colors.borderSubtle,
-                        shape = tokens.shapes.chip,
-                    )
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) tokens.colors.accent else tokens.colors.textSecondary,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (count != null) {
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) tokens.colors.accent.copy(alpha = 0.75f) else tokens.colors.textMuted,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LiveTvCategoryPanelChip(
+internal fun LiveTvCategoryPanelChip(
     label: String,
     selectedGroup: String?,
     favoritesOnly: Boolean,
+    allSelected: Boolean,
+    showFavorites: Boolean,
     groups: List<String>,
     categoryTitle: String,
     allLabel: String,
@@ -175,6 +85,7 @@ private fun LiveTvCategoryPanelChip(
 
     Row(
         modifier = Modifier
+            .widthIn(max = 240.dp)
             .clip(shape)
             .background(if (selected) tokens.colors.overlaySelected else tokens.colors.surface)
             .border(
@@ -209,6 +120,8 @@ private fun LiveTvCategoryPanelChip(
             groups = groups,
             selectedGroup = selectedGroup,
             favoritesOnly = favoritesOnly,
+            allSelected = allSelected,
+            showFavorites = showFavorites,
             allLabel = allLabel,
             favoritesLabel = favoritesLabel,
             sheetState = sheetState,
@@ -258,6 +171,8 @@ private fun LiveTvCategoryOptionsSheet(
     groups: List<String>,
     selectedGroup: String?,
     favoritesOnly: Boolean,
+    allSelected: Boolean,
+    showFavorites: Boolean,
     allLabel: String,
     favoritesLabel: String,
     sheetState: SheetState,
@@ -278,6 +193,7 @@ private fun LiveTvCategoryOptionsSheet(
         }
     }
     NuvioModalBottomSheet(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -347,12 +263,12 @@ private fun LiveTvCategoryOptionsSheet(
                     LiveTvFilterSheetRow(
                         title = allLabel,
                         icon = Icons.Rounded.Tv,
-                        selected = selectedGroup.isNullOrBlank() && !favoritesOnly,
+                        selected = allSelected,
                         onClick = onAllSelected,
                     )
                     LiveTvFilterSheetDivider()
                 }
-                item(key = "live_tv_filter_favorites") {
+                if (showFavorites) item(key = "live_tv_filter_favorites") {
                     LiveTvFilterSheetRow(
                         title = favoritesLabel,
                         icon = Icons.Rounded.Star,
@@ -394,7 +310,7 @@ private fun LiveTvCategoryOptionsSheet(
             ) { group ->
                 LiveTvFilterSheetRow(
                     title = group,
-                    selected = group == selectedGroup,
+                    selected = group.equals(selectedGroup, ignoreCase = true),
                     onClick = { onGroupSelected(group) },
                 )
                 if (group != filteredGroups.lastOrNull()) {

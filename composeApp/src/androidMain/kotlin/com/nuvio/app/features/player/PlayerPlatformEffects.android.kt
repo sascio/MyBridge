@@ -8,6 +8,7 @@ import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import android.os.Build
 import android.provider.Settings
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +29,9 @@ import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.nuvio.app.features.livetv.player.LiveDisplayMode
+import com.nuvio.app.features.livetv.player.LiveFrameRateStabilizer
+import com.nuvio.app.features.livetv.player.chooseDisplayMode
 import kotlin.math.roundToInt
 
 @Composable
@@ -78,14 +82,22 @@ actual fun HidePlayerSystemBars() {
     val window = (view.parent as? DialogWindowProvider)?.window ?: activity.window
 
     DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val decorView = window.decorView
+        val controller = WindowCompat.getInsetsController(window, decorView)
         val previousBehavior = controller.systemBarsBehavior
+        val observer = decorView.viewTreeObserver
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
 
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        observer.addOnWindowFocusChangeListener(focusListener)
 
         onDispose {
+            val activeObserver = if (observer.isAlive) observer else decorView.viewTreeObserver
+            activeObserver.removeOnWindowFocusChangeListener(focusListener)
             controller.show(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = previousBehavior
         }
@@ -239,4 +251,61 @@ private class AndroidPlayerGestureController(
         }.getOrDefault(127)
             .coerceIn(0, 255)
             .toFloat() / 255f
+}
+
+/**
+ * Match the panel's refresh rate to the stream, then put the viewer's own mode back.
+ *
+ * TV panels that can be driven at 24/25/30/50/60 Hz expose those as display modes; phones
+ * mostly expose one mode or none, and `preferredDisplayModeId` needs API 23. Everything here
+ * is therefore guarded and best-effort: a refusal leaves the screen alone, which is exactly
+ * what the caller already treats as an acceptable outcome.
+ *
+ * The previous mode is remembered per activity and restored on leaving the player, so a
+ * switched panel does not stay switched for the rest of the app.
+ */
+@Composable
+internal actual fun ApplyDisplayRefreshRate(framesPerSecond: Float) {
+    if (!framesPerSecond.isFinite() || framesPerSecond <= 0f) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val activity = LocalContext.current.findActivity() ?: return
+    val requested = remember(framesPerSecond) {
+        // Quantised so a flickering measurement does not thrash the mode.
+        LiveFrameRateStabilizer.standardRate(framesPerSecond)
+    }
+    DisposableEffect(activity, requested) {
+        if (requested <= 0f) return@DisposableEffect onDispose {}
+        val display = activity.window?.decorView?.display ?: return@DisposableEffect onDispose {}
+        val previousModeId = runCatching { display.mode?.modeId }.getOrNull()
+        val modes = runCatching {
+            display.supportedModes.map { mode ->
+                LiveDisplayMode(
+                    modeId = mode.modeId,
+                    refreshRate = mode.refreshRate,
+                    isCurrent = mode.modeId == display.mode?.modeId,
+                )
+            }
+        }.getOrDefault(emptyList())
+        val chosen = chooseDisplayMode(requested, modes)
+        val switched = chosen != null && chosen != previousModeId
+        if (switched) {
+            runCatching {
+                val window = activity.window ?: return@runCatching
+                val attributes = window.attributes
+                attributes.preferredDisplayModeId = chosen ?: return@runCatching
+                window.attributes = attributes
+            }
+        }
+        onDispose {
+            // Restore only what this composable changed.
+            if (switched && previousModeId != null) {
+                runCatching {
+                    val window = activity.window ?: return@runCatching
+                    val attributes = window.attributes
+                    attributes.preferredDisplayModeId = previousModeId
+                    window.attributes = attributes
+                }
+            }
+        }
+    }
 }

@@ -31,14 +31,17 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             subclass(EntityBrowseRoute::class, EntityBrowseRoute.serializer())
             subclass(SettingsPageRoute::class, SettingsPageRoute.serializer())
             subclass(HomescreenSettingsRoute::class, HomescreenSettingsRoute.serializer())
+            subclass(CatalogsSettingsRoute::class, CatalogsSettingsRoute.serializer())
             subclass(MetaScreenSettingsRoute::class, MetaScreenSettingsRoute.serializer())
             subclass(ContinueWatchingSettingsRoute::class, ContinueWatchingSettingsRoute.serializer())
             subclass(DownloadsRoute::class, DownloadsRoute.serializer())
+            subclass(DownloadsSettingsRoute::class, DownloadsSettingsRoute.serializer())
             subclass(PartyRoute::class, PartyRoute.serializer())
             subclass(DownloadShowRoute::class, DownloadShowRoute.serializer())
             subclass(AddonsSettingsRoute::class, AddonsSettingsRoute.serializer())
             subclass(PluginsSettingsRoute::class, PluginsSettingsRoute.serializer())
             subclass(CloudStreamSettingsRoute::class, CloudStreamSettingsRoute.serializer())
+            subclass(PluginProviderTestRoute::class, PluginProviderTestRoute.serializer())
             subclass(AccountSettingsRoute::class, AccountSettingsRoute.serializer())
             subclass(ProfileEditRoute::class, ProfileEditRoute.serializer())
             subclass(SupportersContributorsSettingsRoute::class, SupportersContributorsSettingsRoute.serializer())
@@ -52,6 +55,12 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             subclass(StreamRoute::class, StreamRoute.serializer())
             subclass(CatalogRoute::class, CatalogRoute.serializer())
             subclass(PlayerRoute::class, PlayerRoute.serializer())
+            // Live TV sub-screens: without these, dying while a recording list or a
+            // multiview grid is open restores a route the saved-state module cannot
+            // resolve, which crashes instead of returning to Live TV.
+            subclass(LiveTvRecordingsRoute::class, LiveTvRecordingsRoute.serializer())
+            subclass(LiveTvMultiviewRoute::class, LiveTvMultiviewRoute.serializer())
+            subclass(LiveTvSportsRoute::class, LiveTvSportsRoute.serializer())
         }
     }
 }

@@ -59,10 +59,13 @@ import com.nuvio.app.features.streams.StreamBadgeImportResult
 import com.nuvio.app.features.streams.StreamBadgePlacement
 import com.nuvio.app.features.streams.StreamBadgeRules
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
+import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.StreamBackgroundMode
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.settings_smart_sorting_description
+import nuvio.composeapp.generated.resources.settings_smart_sorting_title
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_import
@@ -188,6 +191,16 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                     isTablet = isTablet,
                     onCheckedChange = StreamBadgeSettingsRepository::setShowAddonLogo,
                 )
+                val smartSettings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_smart_sorting_title),
+                    description = stringResource(Res.string.settings_smart_sorting_description),
+                    checked = smartSettings.smartSorting,
+                    isTablet = isTablet,
+                    onCheckedChange = { enabled ->
+                        SmartStreamSettingsRepository.update { it.copy(smartSorting = enabled) }
+                    },
+                )
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_stream_search_title),
                     description = stringResource(Res.string.settings_stream_search_description),
@@ -265,6 +278,7 @@ private fun StreamBackgroundModeDialog(
 ) {
     val tokens = MaterialTheme.nuvio
     DialogSurface(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_stream_background_title),
     ) {
@@ -315,6 +329,7 @@ private fun PlayerBadgesDialog(
     val imports = rules.normalized().imports
     val selected = imports.firstOrNull { it.sourceUrl.equals(selectedSource, ignoreCase = true) }?.sourceUrl.orEmpty()
     DialogSurface(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_stream_player_badges_title),
         message = stringResource(Res.string.settings_stream_player_badges_description),
@@ -364,6 +379,7 @@ private fun StreamBadgePositionDialog(
 ) {
     val tokens = MaterialTheme.nuvio
     DialogSurface(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_stream_badge_position_dialog_title),
     ) {
@@ -413,6 +429,7 @@ private fun BadgeUrlManagerDialog(
     var previewImport by remember { mutableStateOf<StreamBadgeImport?>(null) }
 
     DialogSurface(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_stream_badge_urls_title),
     ) {
@@ -644,6 +661,7 @@ private fun BadgePreviewDialog(
     val badgeCount = sections.sumOf { it.filters.size }
 
     DialogSurface(
+        scrollContent = false,
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_fusion_badge_preview_title),
     ) {

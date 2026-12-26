@@ -32,6 +32,21 @@ on:
       - 'scripts/tests/telegram-*.py'
   workflow_dispatch:
     inputs:
+      fast_arm64_test:
+        description: Build only the debug-signed ARM64 phone-test APK (not release CI)
+        type: boolean
+        required: false
+        default: false
+      live_tv_emulator:
+        description: Run the isolated Live TV emulator fixture instead of the full build
+        required: false
+        type: boolean
+        default: false
+      live_tv_provider_url:
+        description: Optional public HTTPS address for a separate Live TV import and playback test (no credentials)
+        required: false
+        type: string
+        default: ''
       upload_artifacts:
         description: Upload CI reports/APKs and allow CI issue updates
         required: false
@@ -74,9 +89,42 @@ env:
         (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '<!-- ci:no-upload -->')) }}
 
 jobs:
+  fast-arm64-test:
+    # Explicit opt-in on review branches only; main and pull requests always
+    # retain the normal full validation. Manual dispatch works via this
+    # already-registered workflow without merging the new helper to main.
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.fast_arm64_test == true &&
+           inputs.upload_artifacts == true && startsWith(github.ref, 'refs/heads/arena/') &&
+           inputs.live_tv_emulator != true && inputs.telegram_readiness != true &&
+           inputs.telegram_state_verification != true &&
+           (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == '')) ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/arena/') &&
+           contains(github.event.head_commit.message, '[fast test]') &&
+           !contains(github.event.head_commit.message, '[ci no-upload]')) }}
+    uses: ./.github/workflows/fast-arm64-test.yml
+    secrets: inherit
+
+  live-tv-emulator:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_tv_emulator == true
+    uses: ./.github/workflows/live-tv-emulator.yml
+    with:
+      upload_evidence: ${{ inputs.upload_artifacts == true }}
+      provider_url: ${{ inputs.live_tv_provider_url }}
+    secrets:
+      NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+
   build:
     name: Nuvio-core full Android APK
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: >-
+      ${{ (github.event_name == 'pull_request') ||
+          (github.event_name == 'push' && !(startsWith(github.ref, 'refs/heads/arena/') &&
+           contains(github.event.head_commit.message, '[fast test]') &&
+           !contains(github.event.head_commit.message, '[ci no-upload]'))) ||
+          (github.event_name == 'workflow_dispatch' && inputs.fast_arm64_test != true &&
+           inputs.live_tv_emulator != true && inputs.telegram_readiness != true &&
+           inputs.telegram_state_verification != true &&
+           (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == '')) }}
     runs-on: ubuntu-latest
     # Without a cap a wedged Gradle daemon holds the job open indefinitely: one run
     # sat in "assemble" for five hours while the same build finished in twenty
@@ -179,7 +227,32 @@ jobs:
           # composeApp uses the new androidKotlinMultiplatformLibrary plugin with
           # withHostTest {}, so there is no testFooDebugUnitTest task; :check runs
           # the host test suite (allTests).
-          ./gradlew :composeApp:check --continue --stacktrace 2>&1 | tee -a gradle-build.log
+          unit_log="${RUNNER_TEMP}/android-host-test.log"
+          if ./gradlew :composeApp:check --continue --stacktrace 2>&1 | tee "$unit_log"; then
+            cat "$unit_log" >> gradle-build.log
+          else
+            cat "$unit_log" >> gradle-build.log
+            python3 - "$unit_log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          def annotate(title, text):
+              escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title={title}::{escaped[:6500]}")
+          for i, line in enumerate(lines):
+              if line.startswith("* What went wrong:"):
+                  block = []
+                  for detail in lines[i + 1:i + 25]:
+                      if detail.startswith("* "):
+                          break
+                      block.append(detail)
+                  annotate("Android host-test task failure", "\n".join(block).strip())
+          failures = [line for line in lines if re.search(r"^e: file:| HTTP 429|status code 429|^> Task .* FAILED$| > .* FAILED$", line)]
+          if failures:
+              annotate("Android host-test diagnostics", "\n".join(failures[:15]))
+          PY
+            exit 1
+          fi
 
       - name: Surface failing unit tests as annotations
         # Emit each failing test
@@ -188,6 +261,19 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          # Where the results actually landed, and how many, so a run that reports
+          # "no failures" while the test task said otherwise can be told apart from
+          # a genuinely green suite. Without this the two look identical.
+          found=$(find composeApp/build/test-results -name 'TEST-*.xml' 2>/dev/null | wc -l || true)
+          {
+            echo "## Unit test result files"
+            echo ""
+            echo "TEST-*.xml files found: ${found}"
+            echo ""
+            echo "Directories under composeApp/build/test-results:"
+            echo ""
+            find composeApp/build/test-results -maxdepth 4 -type d 2>/dev/null | head -40 || true
+          } >> "$GITHUB_STEP_SUMMARY"
           python3 .github/report-failing-tests.py composeApp/build/test-results
 
       - name: Upload unit test report
@@ -211,7 +297,54 @@ jobs:
         run: |
           echo "::add-matcher::.github/problem-matchers.json"
           set -o pipefail
-          ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
+          # Stamped into About so an installed APK can be matched to this run.
+          # A CI APK and a published release share versionName/versionCode, so
+          # without this a test build cannot be told apart on the device.
+          # Short sha keeps the About footer readable; the run id makes it unique.
+          export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
+          # Runs 51764369465, 51862028200, and 51867000707 all stalled indefinitely
+          # when :androidApp:packageFullDebug overlapped with release R8/L8/packaging
+          # in the same Gradle daemon. Run each variant sequentially in a fresh
+          # JVM with a bounded watchdog (and thread dump on hang) so a stall fails
+          # fast with diagnostics instead of burning the 240-minute job timeout.
+          run_gradle_variant() {
+            local task="$1"
+            local limit_secs="$2"
+            local log_tmp
+            log_tmp="$(mktemp)"
+            echo "::group::Gradle ${task}"
+            ./gradlew "${task}" --no-daemon --max-workers=2 --console=plain --stacktrace >"${log_tmp}" 2>&1 &
+            local gpid=$!
+            local elapsed=0
+            local status=0
+            while kill -0 "${gpid}" 2>/dev/null; do
+              if [ "${elapsed}" -ge "${limit_secs}" ]; then
+                echo "::error::${task} exceeded ${limit_secs}s; dumping JVM threads and terminating."
+                cat "${log_tmp}" | tee -a gradle-build.log
+                for jpid in $(pgrep -x java || true); do
+                  echo "=== jstack ${jpid} ==="
+                  jstack "${jpid}" 2>&1 | head -n 120 || true
+                done
+                kill -TERM "${gpid}" 2>/dev/null || true
+                sleep 10
+                kill -KILL "${gpid}" 2>/dev/null || true
+                rm -f "${log_tmp}"
+                echo "::endgroup::"
+                return 124
+              fi
+              sleep 15
+              elapsed=$((elapsed + 15))
+            done
+            wait "${gpid}" || status=$?
+            cat "${log_tmp}" | tee -a gradle-build.log
+            rm -f "${log_tmp}"
+            echo "::endgroup::"
+            return "${status}"
+          }
+          ./gradlew --stop >/dev/null 2>&1 || true
+          run_gradle_variant :androidApp:assembleFullDebug 1500
+          run_gradle_variant :androidApp:assembleFullRelease 2100
 
       # Fail before uploading anything if a credential leaked into the build tree.
       # local.properties is gitignored and no artifact step uploads the repo root,
@@ -438,8 +571,49 @@ jobs:
             signing-status/CI-NOT-PRODUCTION.txt
           if-no-files-found: error
 
+      # A verification-only run (the default for a manual dispatch) deliberately
+      # publishes no issue, no artifact and no log, which leaves a failure with no
+      # readable evidence anywhere except the check annotation. Read the JUnit XML
+      # and emit the failing tests as annotations, which the API can read back.
+      - name: Surface failing unit tests as annotations (verification runs)
+        if: ${{ always() && env.CI_VERIFICATION_ONLY == 'true' }}
+        run: |
+          set -uo pipefail
+          python3 .github/report-failing-tests.py composeApp/build/test-results || true
+
+      - name: Surface compile errors as annotations (verification runs)
+        if: ${{ always() && env.CI_VERIFICATION_ONLY == 'true' }}
+        run: |
+          # No `pipefail`: `grep ... | head` closes the pipe early and grep exits on
+          # SIGPIPE, which would fail this step and hide the very output it exists
+          # to publish.
+          set -u
+          # A compile failure leaves no test XML at all, so the annotations above
+          # would be empty. The `e: ` lines carry the file, line and reason.
+          found=0
+          for log in gradle-build.log composeApp/gradle-build.log; do
+            [ -f "$log" ] || continue
+            found=1
+            # Kotlin errors first: they carry file, line and reason.
+            grep -E '^e: ' "$log" | head -10 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            # Then anything Gradle-level, which produces no `e:` line at all and is
+            # otherwise invisible in a verification-only run. Annotations are capped,
+            # so these are the last ten matching lines before the final tail.
+            grep -nE 'FAILURE:|What went wrong|Caused by|error:|^> Task .* FAILED|Could not|Unable to' "$log" \
+              | tail -10 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            # Finally, the literal end of the log: whatever it was, it is in there.
+            tail -12 "$log" | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          done
+          [ "$found" = 1 ] || echo "::error::No gradle-build.log found; compile errors unavailable."
+
       - name: Close resolved CI-failure issues
-        if: ${{ success() && (env.CI_VERIFICATION_ONLY != 'true') }}
+        if: ${{ success() && github.ref == 'refs/heads/main' && (env.CI_VERIFICATION_ONLY != 'true') }}
         uses: actions/github-script@v8
         with:
           script: |
@@ -534,7 +708,7 @@ jobs:
   # or malformed. Only presence is printed; values are never echoed.
   tracking-config-check:
     name: Tracking credential pipeline check
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: github.event_name != 'workflow_dispatch' || (inputs.live_tv_emulator != true && inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
 
     steps:
@@ -708,7 +882,7 @@ jobs:
   # properties and the release workflow.
   script-tests:
     name: Script tests (release lookup, store source, version wiring)
-    if: github.event_name != 'workflow_dispatch' || (inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
+    if: github.event_name != 'workflow_dispatch' || (inputs.live_tv_emulator != true && inputs.telegram_readiness != true && inputs.telegram_state_verification != true && (inputs.telegram_cutover_mode == 'none' || inputs.telegram_cutover_mode == ''))
     runs-on: ubuntu-latest
 
     steps:

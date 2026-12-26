@@ -147,13 +147,10 @@ internal fun playerHorizontalSafePadding(): Dp {
 }
 
 @Composable
-internal fun playerTextCutoutPadding(metrics: PlayerLayoutMetrics): Dp {
-    val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout.asPaddingValues()
-    val left = cutout.calculateLeftPadding(layoutDirection)
-    val right = cutout.calculateRightPadding(layoutDirection)
-    val widest = if (left > right) left else right
-    return (widest - metrics.horizontalPadding).coerceAtLeast(0.dp)
+internal fun playerControlsHorizontalPadding(metrics: PlayerLayoutMetrics): Dp {
+    if (!LocalPlayerAvoidDisplayCutout.current) return metrics.horizontalPadding
+    val safe = playerHorizontalSafePadding()
+    return if (safe > metrics.horizontalPadding) safe else metrics.horizontalPadding
 }
 
 @Composable

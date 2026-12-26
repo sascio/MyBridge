@@ -20,6 +20,8 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.runner.RunWith
@@ -31,6 +33,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -63,6 +66,86 @@ class HomeCatalogSettingsRepositoryTest {
         HomeCatalogSettingsRepository.clearLocalState()
         CollectionRepository.clearLocalState()
         HomeRepository.clear()
+    }
+
+    @Test
+    fun pinTopAndBottomPlacementPersistsAndControlsHomeOrder() {
+        val addons = listOf(addon(listOf("popular", "latest", "trending")))
+        HomeCatalogSettingsRepository.syncCatalogs(addons)
+        val topKey = "test:movie:latest"
+        val bottomKey = "test:movie:trending"
+        HomeCatalogSettingsRepository.setRowPlacement(topKey, HomeCatalogRowPlacement.PINNED_TOP)
+        HomeCatalogSettingsRepository.setRowPlacement(bottomKey, HomeCatalogRowPlacement.PINNED_BOTTOM)
+        assertEquals(listOf(topKey, "test:movie:popular", bottomKey), HomeCatalogSettingsRepository.uiState.value.items.map { it.key })
+        HomeCatalogSettingsRepository.clearLocalState()
+        HomeCatalogSettingsRepository.syncCatalogs(addons)
+        assertEquals(listOf(topKey, "test:movie:popular", bottomKey), HomeCatalogSettingsRepository.uiState.value.items.map { it.key })
+    }
+
+    @Test
+    fun hiddenRowsCanBeReorderedWithoutChangingVisibleRowsOrVisibility() {
+        HomeCatalogSettingsRepository.syncCatalogs(
+            listOf(addon(listOf("popular", "latest", "trending"))),
+        )
+        val initialKeys = HomeCatalogSettingsRepository.uiState.value.items.map { it.key }
+        val firstHiddenKey = initialKeys[0]
+        val secondHiddenKey = initialKeys[1]
+        HomeCatalogSettingsRepository.setEnabled(firstHiddenKey, false)
+        HomeCatalogSettingsRepository.setEnabled(secondHiddenKey, false)
+
+        val visibleBefore = HomeCatalogSettingsRepository.uiState.value.items
+            .filter { it.enabled }
+            .map { it.key }
+        val hiddenBefore = HomeCatalogSettingsRepository.uiState.value.items
+            .filterNot { it.enabled }
+            .map { it.key }
+
+        HomeCatalogSettingsRepository.moveByVisibilityIndex(
+            fromIndex = 0,
+            toIndex = 1,
+            visible = false,
+        )
+
+        val after = HomeCatalogSettingsRepository.uiState.value.items
+        assertEquals(visibleBefore, after.filter { it.enabled }.map { it.key })
+        assertEquals(hiddenBefore.reversed(), after.filterNot { it.enabled }.map { it.key })
+        assertTrue(after.filter { it.key == firstHiddenKey || it.key == secondHiddenKey }.all { !it.enabled })
+    }
+
+    @Test
+    fun rowPlacementIsExcludedFromProfileSyncPayload() {
+        HomeCatalogSettingsRepository.syncCatalogs(listOf(addon()))
+        HomeCatalogSettingsRepository.setRowPlacement("test:movie:popular", HomeCatalogRowPlacement.PINNED_BOTTOM)
+
+        val payload = HomeCatalogSettingsRepository.exportToSyncPayload()
+        val serialized = Json.encodeToString(SyncHomeCatalogPayload.serializer(), payload)
+
+        assertTrue("\"row_placement\"" !in serialized)
+    }
+
+    @Test
+    fun applyingRemoteSettingsPreservesLocalRowPlacement() {
+        HomeCatalogSettingsRepository.syncCatalogs(listOf(addon()))
+        HomeCatalogSettingsRepository.setRowPlacement("test:movie:popular", HomeCatalogRowPlacement.PINNED_BOTTOM)
+
+        HomeCatalogSettingsRepository.applyFromRemote(
+            SyncHomeCatalogPayload(
+                items = listOf(
+                    SyncCatalogItem(
+                        addonId = "test",
+                        type = "movie",
+                        catalogId = "popular",
+                        enabled = false,
+                        order = 0,
+                        key = "test:movie:popular",
+                    ),
+                ),
+            ),
+        )
+
+        val item = HomeCatalogSettingsRepository.uiState.value.items.single()
+        assertEquals(HomeCatalogRowPlacement.PINNED_BOTTOM, item.rowPlacement)
+        assertEquals(false, item.enabled)
     }
 
     @Test
@@ -228,8 +311,92 @@ class HomeCatalogSettingsRepositoryTest {
         assertEquals(settings, HomeCatalogSettingsRepository.uiState.value)
     }
 
-    private fun addon() = ManagedAddon(
-        manifestUrl = "https://example.com/manifest.json",
+    @Test
+    fun followAddonsOrderShowsTheAddonOrderAndKeepsTheCustomOrder() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        assertEquals(listOf("b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+        assertTrue(HomeCatalogSettingsRepository.uiState.value.items.none { it.canReorder })
+        assertEquals(
+            listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"),
+            HomeCatalogSettingsRepository.snapshot().preferences.entries.sortedBy { it.value.order }.map { it.key },
+        )
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(false)
+
+        assertEquals(listOf("b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+    }
+
+    @Test
+    fun followAddonsOrderMovesACollectionOverAWholeAddon() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.syncCollections(listOf(collection()))
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1", "collection_favorites"), itemKeys())
+
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 3, toIndex = 2)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "collection_favorites", "b:movie:b1"), itemKeys())
+
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 1)
+        assertEquals(listOf("collection_favorites", "a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+    }
+
+    @Test
+    fun followAddonsOrderIsRestoredFromStorage() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+
+        HomeCatalogSettingsRepository.onProfileChanged()
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+
+        assertTrue(HomeCatalogSettingsRepository.uiState.value.followAddonsOrder)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+    }
+
+    @Test
+    fun moveByKeyMovesACatalogButNotAPinnedCollection() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.syncCollections(listOf(collection().copy(pinToTop = true)))
+        assertEquals(listOf("collection_favorites", "a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+
+        assertTrue(HomeCatalogSettingsRepository.moveByKey("b:movie:b1", "a:movie:a1"))
+        assertEquals(listOf("collection_favorites", "b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+
+        assertFalse(HomeCatalogSettingsRepository.moveByKey("b:movie:b1", "collection_favorites"))
+        assertFalse(HomeCatalogSettingsRepository.moveByKey("collection_favorites", "a:movie:a1"))
+        assertEquals(listOf("collection_favorites", "b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+    }
+
+    private fun itemKeys() = HomeCatalogSettingsRepository.uiState.value.items.map { it.key }
+
+    private fun twoAddons() = listOf(
+        catalogAddon(id = "a", catalogIds = listOf("a1", "a2")),
+        catalogAddon(id = "b", catalogIds = listOf("b1")),
+    )
+
+    private fun catalogAddon(id: String, catalogIds: List<String>) = ManagedAddon(
+        manifestUrl = "https://$id.example.com/manifest.json",
+        manifest = AddonManifest(
+            id = id,
+            name = id,
+            description = "",
+            version = "1",
+            resources = emptyList(),
+            types = listOf("movie"),
+            catalogs = catalogIds.map { AddonCatalog(type = "movie", id = it, name = it) },
+            transportUrl = "https://$id.example.com",
+        ),
+    )
+
+    private fun addon(catalogIds: List<String> = listOf("popular")) = ManagedAddon(
+        manifestUrl = "https://test.example.com/manifest.json",
         manifest = AddonManifest(
             id = "test",
             name = "Catalogs",
@@ -237,8 +404,8 @@ class HomeCatalogSettingsRepositoryTest {
             version = "1",
             resources = emptyList(),
             types = listOf("movie"),
-            catalogs = listOf(AddonCatalog(type = "movie", id = "popular", name = "Popular")),
-            transportUrl = "https://example.com",
+            catalogs = catalogIds.map { AddonCatalog(type = "movie", id = it, name = it) },
+            transportUrl = "https://test.example.com",
         ),
     )
 

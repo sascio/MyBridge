@@ -1,5 +1,40 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.core.ui.NuvioToastController
+import nuvio.composeapp.generated.resources.live_tv_refresh_channels_done
+import nuvio.composeapp.generated.resources.live_tv_refresh_done
+import nuvio.composeapp.generated.resources.live_tv_refresh_failed
+import org.jetbrains.compose.resources.getString
+import com.nuvio.app.features.livetv.filter.LiveTvGroupTags
+import com.nuvio.app.features.livetv.recording.liveTvRecordingId
+import com.nuvio.app.features.livetv.recording.liveTvArchiveRecordingId
+import com.nuvio.app.features.livetv.recording.liveTvSeriesTitle
+import com.nuvio.app.features.livetv.sports.LiveTvSportsMatcher
+import com.nuvio.app.features.livetv.sports.LiveTvSportsScoreDelay
+import com.nuvio.app.features.livetv.sports.SportsEvent
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
+import nuvio.composeapp.generated.resources.live_tv_guide_range
+import nuvio.composeapp.generated.resources.live_tv_guide_load_failed
+import com.nuvio.app.features.livetv.filter.LiveTvVisibilityRules
+import com.nuvio.app.features.livetv.filter.LiveTvChannelSort
+import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
+import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
+import com.nuvio.app.features.livetv.filter.liveTvCustomGroupChannels
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.livetv.filter.sortLiveTvChannels
+
 import com.nuvio.app.core.ui.nuvioScreenSideBleed
 import androidx.compose.ui.input.pointer.pointerInput
 import com.nuvio.app.core.ui.background.appBackgroundCover
@@ -9,6 +44,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,14 +66,19 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tv
@@ -47,6 +88,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,11 +108,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
+import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioScreen
@@ -79,17 +123,22 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_addon_unavailable_channels
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.live_tv_button_continue
+import nuvio.composeapp.generated.resources.live_tv_button_play
 import nuvio.composeapp.generated.resources.live_tv_categories
 import nuvio.composeapp.generated.resources.live_tv_category_channel_count
 import nuvio.composeapp.generated.resources.live_tv_empty_message
 import nuvio.composeapp.generated.resources.live_tv_empty_title
 import nuvio.composeapp.generated.resources.live_tv_filter_choose_category
+import nuvio.composeapp.generated.resources.live_tv_custom_groups
 import nuvio.composeapp.generated.resources.live_tv_filter_favorites
 import nuvio.composeapp.generated.resources.live_tv_group_all_channels
 import nuvio.composeapp.generated.resources.live_tv_group_uncategorized
@@ -99,9 +148,13 @@ import nuvio.composeapp.generated.resources.live_tv_no_matching_channels_message
 import nuvio.composeapp.generated.resources.live_tv_no_matching_channels_title
 import nuvio.composeapp.generated.resources.live_tv_no_playlist_message
 import nuvio.composeapp.generated.resources.live_tv_no_playlist_title
+import nuvio.composeapp.generated.resources.live_tv_show_hidden_channels
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
 import nuvio.composeapp.generated.resources.live_tv_title
 import nuvio.composeapp.generated.resources.live_tv_action_clear_recents
+import androidx.compose.material.icons.rounded.MoreVert
+import nuvio.composeapp.generated.resources.live_tv_epg_next
+import nuvio.composeapp.generated.resources.live_tv_open_channel_guide
 import nuvio.composeapp.generated.resources.live_tv_action_search
 import nuvio.composeapp.generated.resources.live_tv_action_grid_view
 import nuvio.composeapp.generated.resources.live_tv_action_list_view
@@ -137,6 +190,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
+import nuvio.composeapp.generated.resources.live_tv_multiview_open
+import nuvio.composeapp.generated.resources.live_tv_recordings_title
+import nuvio.composeapp.generated.resources.live_tv_more_actions
+import nuvio.composeapp.generated.resources.live_tv_open_sports_hub
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -154,9 +211,21 @@ fun LiveTvScreen(
      * player. Defaulted so existing call sites keep compiling.
      */
     onCatchupClick: (LiveTvChannel, LiveTvEpgProgram, String) -> Unit = { _, _, _ -> },
+    /**
+     * Adds a channel to the multiview grid, or starts one with it. Null hides the
+     * affordance on hosts that cannot decode several streams at once.
+     */
+    onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
+    /** Opens the grid once it has at least two channels. */
+    onOpenMultiview: (() -> Unit)? = null,
+    /** Opens recordings management. Null hides the action on hosts without it. */
+    onOpenRecordings: (() -> Unit)? = null,
+    onOpenSports: (() -> Unit)? = null,
+    onSportsEventClick: (MetaPreview) -> Unit = {},
 ) {
     val uiState by remember {
         LiveTvRepository.ensureChannelsLoaded()
+        LiveTvParentalAndRemindersRepository.ensureLoaded()
         LiveTvRepository.uiState
     }.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -165,16 +234,29 @@ fun LiveTvScreen(
     var section by rememberSaveable { mutableStateOf(LiveTvSection.Channels) }
     var filterMode by rememberSaveable { mutableStateOf(LiveTvChannelFilterMode.All) }
     var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
-    var guideChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    var customGroupId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var customGroupsOpen by remember(profileState.activeProfile?.profileIndex) { mutableStateOf(false) }
+    var programmeDetails by remember(profileState.activeProfile?.profileIndex) { mutableStateOf<Pair<String, LiveTvEpgProgram>?>(null) }
+    val activeCustomGroup = uiState.customGroups.firstOrNull { it.id == customGroupId }
+    val visibility = remember(uiState.hiddenGroupIds, uiState.hiddenChannelIds, uiState.hiddenPlaylistIds,
+        uiState.hiddenGroupTags, uiState.keptChannelIds, uiState.favoriteChannelIds, uiState.customGroups,
+        uiState.channelSort, uiState.displayOverrides, uiState.nameCleaning) { uiState.visibilityRules() }
+    var guideChannelId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var epgAssignmentChannelId by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
+    var copyChannelId by remember(profileState.activeProfile?.profileIndex) { mutableStateOf<String?>(null) }
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val guideScrollState = rememberScrollState()
     val guideDensity = LocalDensity.current
-    val guideWindowStart = remember(epgNowMillis / LIVE_TV_GUIDE_SLOT_MILLIS) { liveTvGuideWindowStart(epgNowMillis) }
+    var guideAnchor by rememberSaveable(profileState.activeProfile?.profileIndex) { mutableStateOf<Long?>(null) }
+    var guideJump by remember { mutableStateOf(0) }
+    val guideWindowStart = guideAnchor ?: liveTvGuideWindowStart(epgNowMillis)
     var sportsFilter by rememberSaveable { mutableStateOf(LIVE_TV_SPORTS_FILTER_ALL) }
     var vodKind by rememberSaveable { mutableStateOf(LiveTvVodKind.Movies) }
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var seriesSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
+    val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
     val onDemandState by LiveTvOnDemandRepository.uiState.collectAsStateWithLifecycle()
 
     val allChannelsLabel = stringResource(Res.string.live_tv_group_all_channels)
@@ -182,37 +264,34 @@ fun LiveTvScreen(
     val uncategorizedLabel = stringResource(Res.string.live_tv_group_uncategorized)
     val chooseCategoryLabel = stringResource(Res.string.live_tv_filter_choose_category)
 
-    val categoryOptions = remember(
-        uiState.channels,
-        allChannelsLabel,
-        favoritesLabel,
-        uncategorizedLabel,
-    ) {
+    // Derive categories from the same visibility and display-name rules as the
+    // channel list. Otherwise hidden groups remain selectable and renamed groups
+    // cannot be opened from the category chips.
+    val categoryChannels = remember(uiState.channels, visibility) {
+        val shown = liveTvChannelVisibility(uiState.channels, visibility).visible
+        applyChannelDisplayOverrides(shown, uiState.displayOverrides, uiState.nameCleaning)
+    }
+    val categoryOptions = remember(categoryChannels, allChannelsLabel, favoritesLabel, uncategorizedLabel) {
         buildLiveTvCategoryFilterOptions(
-            channels = uiState.channels,
+            channels = categoryChannels,
             allChannelsLabel = allChannelsLabel,
             favoritesLabel = favoritesLabel,
             uncategorizedLabel = uncategorizedLabel,
         )
     }
 
-    val visibleChannels = remember(
-        uiState.channels,
-        uiState.favoriteChannelIds,
-        uiState.recentChannelIds,
-        filterMode,
-        selectedCategoryName,
-        searchQuery,
-        uncategorizedLabel,
-    ) {
+    val visibleChannels = remember(uiState.channels, uiState.favoriteChannelIds, uiState.recentChannelIds,
+        filterMode, selectedCategoryName, searchQuery, uncategorizedLabel, visibility, activeCustomGroup) {
+        val groupChannels = activeCustomGroup?.let { group -> liveTvCustomGroupChannels(group, uiState.channels, visibility) }
         filterLiveTvChannels(
-            channels = uiState.channels,
+            channels = groupChannels ?: uiState.channels,
             favoriteChannelIds = uiState.favoriteChannelIds,
             recentChannelIds = uiState.recentChannelIds,
-            filterMode = filterMode,
+            filterMode = if (groupChannels != null) LiveTvChannelFilterMode.All else filterMode,
             selectedCategoryName = selectedCategoryName,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            rules = if (groupChannels != null) visibility.copy(hiddenGroups = emptySet()) else visibility,
         )
     }
 
@@ -230,8 +309,8 @@ fun LiveTvScreen(
         uiState.favoriteChannelIds.isNotEmpty() &&
             uiState.channels.any { it.id in uiState.favoriteChannelIds }
     }
-    val categoryChips = remember(categoryOptions, uiState.channels, uncategorizedLabel) {
-        val hasUncategorized = uiState.channels.any { it.group.isNullOrBlank() }
+    val categoryChips = remember(categoryOptions, categoryChannels, uncategorizedLabel) {
+        val hasUncategorized = categoryChannels.any { it.group.isNullOrBlank() }
         categoryOptions
             .filter { it.mode == LiveTvChannelFilterMode.Category }
             .filter { hasUncategorized || it.categoryName != uncategorizedLabel }
@@ -253,6 +332,7 @@ fun LiveTvScreen(
         uiState.recentChannelIds,
         searchQuery,
         uncategorizedLabel,
+        visibility,
     ) {
         val searched = filterLiveTvChannels(
             channels = uiState.channels,
@@ -262,6 +342,7 @@ fun LiveTvScreen(
             selectedCategoryName = null,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            rules = visibility,
         )
         val recentIds = uiState.recentChannelIds.toSet()
         LiveTvChannelChipCounts(
@@ -274,9 +355,9 @@ fun LiveTvScreen(
         )
     }
 
-    val matchingCategories = remember(categoryChips, searchQuery, channelChipCounts) {
+    val matchingCategories = remember(categoryChips, searchQuery, channelChipCounts, activeCustomGroup) {
         val normalizedQuery = searchQuery.trim().lowercase()
-        if (normalizedQuery.isBlank()) {
+        if (normalizedQuery.isBlank() || activeCustomGroup != null) {
             emptyList()
         } else {
             categoryChips
@@ -286,63 +367,191 @@ fun LiveTvScreen(
         }
     }
 
-    val playChannel: (LiveTvChannel) -> Unit = { channel ->
+    // Parental controls -----------------------------------------------------------------------
+    val parentalSettings by LiveTvParentalAndRemindersRepository.parentalSettings.collectAsStateWithLifecycle()
+    val unlockedGroups by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    val visibleEpg = remember(uiState.epgPrograms, uiState.channels, parentalSettings, unlockedGroups) {
+        if (!parentalSettings.isEnabled) uiState.epgPrograms else {
+            val hidden = uiState.channels.asSequence().filter { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+                .mapTo(hashSetOf()) { it.id }
+            uiState.epgPrograms.filterKeys { it !in hidden }
+        }
+    }
+    val reminders by LiveTvParentalAndRemindersRepository.reminders.collectAsStateWithLifecycle()
+    val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
+    val seriesRules by LiveTvRecorder.seriesRules.collectAsStateWithLifecycle()
+    val recordedKeys = remember(recordings) { recordings.filter { it.isInProgress || it.isPlayable }.mapTo(hashSetOf()) { it.id } }
+    val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
+    // Display-name overrides must never change the group used for parental checks.
+    var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+    var pendingLockedGroup by remember { mutableStateOf("") }
+    var pendingLockedAction by remember { mutableStateOf<((LiveTvChannel) -> Unit)?>(null) }
+    var pendingLockedProfile by remember { mutableStateOf<Int?>(null) }
+    val playUnlocked: (LiveTvChannel) -> Unit = { channel ->
         LiveTvRepository.markChannelWatched(channel)
         onChannelClick(channel)
     }
+    val gatedChannel: (LiveTvChannel, (LiveTvChannel) -> Unit) -> Unit = { channel, action ->
+        val originalGroup = uiState.channels.firstOrNull { it.id == channel.id }?.group ?: channel.group
+        if (liveTvGroupIsLocked(originalGroup, parentalSettings, unlockedGroups)) {
+            pendingLockedGroup = originalGroup.orEmpty()
+            pendingLockedAction = action
+            pendingLockedProfile = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
+            pendingLockedChannel = channel
+        } else {
+            action(channel)
+        }
+    }
+    val playChannel: (LiveTvChannel) -> Unit = { channel -> gatedChannel(channel, playUnlocked) }
+    val openChannelDetails: (LiveTvChannel) -> Unit = { channel ->
+        gatedChannel(channel) { guideChannelId = it.id }
+    }
+    val addToMultiview: ((LiveTvChannel) -> Unit)? = onAddToMultiview?.let { add ->
+        { channel -> gatedChannel(channel, add) }
+    }
+
+    pendingLockedChannel?.let { locked ->
+        LiveTvPinDialog(
+            groupName = pendingLockedGroup,
+            settings = parentalSettings,
+            onUnlocked = {
+                val action = pendingLockedAction
+                val owner = pendingLockedProfile
+                pendingLockedChannel = null
+                pendingLockedAction = null
+                pendingLockedProfile = null
+                val state = LiveTvRepository.uiState.value
+                val rules = state.visibilityRules()
+                val group = state.customGroups.firstOrNull { it.id == customGroupId }
+                val allowed = if (group == null) liveTvChannelVisibility(state.channels, rules).visible
+                    else liveTvCustomGroupChannels(group, state.channels, rules)
+                val current = allowed.firstOrNull { it.id == locked.id }
+                val settings = LiveTvParentalAndRemindersRepository.parentalSettings.value
+                val unlocked = LiveTvParentalGate.unlockedGroups.value
+                if (owner == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId && current != null &&
+                    !liveTvGroupIsLocked(current.group, settings, unlocked)) action?.invoke(current)
+            },
+            onDismiss = { pendingLockedChannel = null; pendingLockedAction = null; pendingLockedProfile = null },
+        )
+    }
 
     // Guide ------------------------------------------------------------------------------------
-    val guideChannels = remember(visibleChannels, uiState.epgPrograms, guideWindowStart, uiState.favoriteChannelIds) {
-        visibleChannels
-            .filter { liveTvGuideHasPrograms(uiState.epgPrograms[it.id], guideWindowStart) }
-            .sortedByDescending { it.id in uiState.favoriteChannelIds }
+    val guideChannels = remember(visibleChannels, uiState.favoriteChannelIds, activeCustomGroup, filterMode) {
+        if (activeCustomGroup != null || filterMode == LiveTvChannelFilterMode.Recents) visibleChannels
+        else visibleChannels.sortedByDescending { it.id in uiState.favoriteChannelIds }
     }
-    LaunchedEffect(section, guideWindowStart, guideChannels.isNotEmpty()) {
-        if (section != LiveTvSection.Guide || guideChannels.isEmpty()) return@LaunchedEffect
+    val guideListingBounds = remember(guideChannels, uiState.epgPrograms) {
+        var first = Long.MAX_VALUE
+        var last = Long.MIN_VALUE
+        guideChannels.forEach { channel ->
+            uiState.epgPrograms[channel.id].orEmpty().forEach { listing ->
+                first = minOf(first, listing.startMillis)
+                last = maxOf(last, listing.endMillis)
+            }
+        }
+        first to last
+    }
+    val earliestArchiveTime = remember(guideChannels, epgNowMillis) {
+        guideChannels.minOfOrNull { liveTvGuideEarliestArchive(it, epgNowMillis) ?: Long.MAX_VALUE } ?: Long.MAX_VALUE
+    }
+    val earliestGuideTime = minOf(guideListingBounds.first, earliestArchiveTime)
+    LaunchedEffect(section, epgNowMillis) {
+        if (section == LiveTvSection.Guide && guideAnchor == null) guideAnchor = liveTvGuideWindowStart(epgNowMillis)
+    }
+    LaunchedEffect(section, guideAnchor, guideJump, guideChannels.isNotEmpty()) {
+        if (section != LiveTvSection.Guide || guideChannels.isEmpty() || guideAnchor == null) return@LaunchedEffect
         withTimeoutOrNull(3_000L) {
             snapshotFlow { guideScrollState.maxValue }.first { it in 1 until Int.MAX_VALUE }
         }
-        val minutesBeforeNow = ((epgNowMillis - guideWindowStart) / 60_000L - 15L).coerceAtLeast(0L)
+        val minutesBeforeNow = if (epgNowMillis in guideWindowStart until guideWindowStart + 2 * LIVE_TV_GUIDE_SLOT_MILLIS) {
+            ((epgNowMillis - guideWindowStart) / 60_000L - 15L).coerceAtLeast(0L)
+        } else 0L
         val target = with(guideDensity) { (LiveTvGuideDpPerMinute * minutesBeforeNow.toFloat()).roundToPx() }
         guideScrollState.scrollTo(target)
     }
 
     // Sports -----------------------------------------------------------------------------------
-    LaunchedEffect(section) {
-        if (section != LiveTvSection.Sports) return@LaunchedEffect
+    ScreenActivityEffect(section) { active ->
+        if (!active || section != LiveTvSection.Sports) return@ScreenActivityEffect
         while (true) {
             LiveTvSportsRepository.refreshIfStale()
+            LiveTvSportsAddonRepository.refreshIfStale()
             delay(30_000L)
         }
     }
+    val sportsSettings by LiveTvSportsRepository.settings.collectAsStateWithLifecycle()
+    val scoreDelay = remember(profileState.activeProfile?.profileIndex) { LiveTvSportsScoreDelay() }
+    val rawSportsEvents = sportsState.detailedEvents
+    val delayedSportsEvents by produceState(emptyList<SportsEvent>(), rawSportsEvents, sportsSettings.scoreDelaySeconds, scoreDelay) {
+        do {
+            val nowMillis = Clock.System.now().toEpochMilliseconds()
+            value = scoreDelay.apply(rawSportsEvents, sportsSettings.scoreDelaySeconds.coerceIn(0, 300) * 1000L, nowMillis)
+            val due = scoreDelay.nextChangeAt.value ?: break
+            delay((due - nowMillis).coerceAtLeast(1))
+        } while (true)
+    }
+    val displayedSports = remember(delayedSportsEvents) {
+        delayedSportsEvents.mapNotNull { it.toLegacyEvent() }.sortedWith(liveTvSportsEventOrder)
+    }
     val sportsMatches by produceState(
-        initialValue = emptyMap<String, List<LiveTvChannel>>(),
-        sportsState.events,
-        uiState.channels,
+        initialValue = emptyMap<String, List<LiveTvSportsMatcher.Match>>(),
+        rawSportsEvents,
+        categoryChannels,
+        visibleEpg,
+        sportsSettings,
         section == LiveTvSection.Sports,
     ) {
-        if (section != LiveTvSection.Sports) return@produceState
+        if (section != LiveTvSection.Sports) {
+            value = emptyMap()
+            return@produceState
+        }
+        value = LiveTvSportsRepository.matchOffline(
+            events = rawSportsEvents,
+            channels = categoryChannels,
+            guide = visibleEpg,
+            now = Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+    val sportsAddonMatches by produceState(
+        initialValue = emptyMap<String, List<LiveTvSportsAddonEvent>>(),
+        sportsState.events,
+        sportsAddonState.events,
+        section == LiveTvSection.Sports,
+    ) {
+        if (section != LiveTvSection.Sports || sportsAddonState.events.isEmpty()) {
+            value = emptyMap()
+            return@produceState
+        }
         value = withContext(Dispatchers.Default) {
-            val normalized = uiState.channels.map { it to normalizeSportsName(it.name) }
             sportsState.events.associate { event ->
-                "${event.league.id}:${event.id}" to matchSportsChannels(event, normalized)
+                "${event.league.id}:${event.id}" to matchSportsAddonEvents(event, sportsAddonState.events)
             }
         }
     }
-    val sportsLeagues = remember(sportsState.events) {
-        val present = sportsState.events.map { it.league.id }.toSet()
-        liveTvSportsLeagues.filter { it.id in present }
+    val openSportsAddonEvent: (LiveTvSportsAddonEvent) -> Unit = { addonEvent ->
+        onSportsEventClick(
+            MetaPreview(
+                id = addonEvent.id,
+                type = addonEvent.type,
+                name = addonEvent.name,
+                poster = addonEvent.poster,
+                posterShape = if (addonEvent.landscape) PosterShape.Landscape else PosterShape.Poster,
+            ),
+        )
     }
-    val sportsChipCounts = remember(sportsState.events) {
+    val sportsLeagues = remember(displayedSports) {
+        displayedSports.map { it.league }.distinctBy { it.id }
+    }
+    val sportsChipCounts = remember(displayedSports) {
         buildMap {
-            put(LIVE_TV_SPORTS_FILTER_ALL, sportsState.events.size)
-            put(LIVE_TV_SPORTS_FILTER_LIVE, sportsState.events.count { it.state == LiveTvSportsState.Live })
-            sportsState.events.groupingBy { it.league.id }.eachCount().forEach { (id, count) -> put(id, count) }
+            put(LIVE_TV_SPORTS_FILTER_ALL, displayedSports.size)
+            put(LIVE_TV_SPORTS_FILTER_LIVE, displayedSports.count { it.state == LiveTvSportsState.Live })
+            displayedSports.groupingBy { it.league.id }.eachCount().forEach { (id, count) -> put(id, count) }
         }
     }
-    val hasLiveSports = sportsState.events.any { it.state == LiveTvSportsState.Live }
-    val visibleSports = remember(sportsState.events, sportsFilter) {
-        sportsState.events.filter { event ->
+    val hasLiveSports = displayedSports.any { it.state == LiveTvSportsState.Live }
+    val visibleSports = remember(displayedSports, sportsFilter) {
+        displayedSports.filter { event ->
             when (sportsFilter) {
                 LIVE_TV_SPORTS_FILTER_ALL -> true
                 LIVE_TV_SPORTS_FILTER_LIVE -> event.state == LiveTvSportsState.Live
@@ -363,6 +572,52 @@ fun LiveTvScreen(
         if (section == LiveTvSection.OnDemand && hasVodProvider) LiveTvOnDemandRepository.ensureLoaded(vodKind)
     }
     val vodCatalog = onDemandState.catalog(vodKind)
+    val isSectionRefreshing = when (section) {
+        LiveTvSection.Channels -> uiState.isLoading
+        LiveTvSection.Guide -> uiState.isEpgLoading
+        LiveTvSection.Sports -> sportsState.isLoading
+        LiveTvSection.OnDemand -> vodCatalog.isLoading
+    }
+    val sectionRefreshError = when (section) {
+        LiveTvSection.Channels -> uiState.errorMessage
+        LiveTvSection.Guide -> uiState.epgErrorMessage
+        LiveTvSection.Sports -> sportsState.errorMessage
+        LiveTvSection.OnDemand -> vodCatalog.errorMessage
+    }
+    var pendingRefreshSection by remember { mutableStateOf<LiveTvSection?>(null) }
+    var sawRefreshLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(section) {
+        if (pendingRefreshSection != section) pendingRefreshSection = null
+    }
+    LaunchedEffect(pendingRefreshSection, isSectionRefreshing) {
+        if (pendingRefreshSection == null) return@LaunchedEffect
+        if (isSectionRefreshing) {
+            sawRefreshLoading = true
+            return@LaunchedEffect
+        }
+        if (!sawRefreshLoading) return@LaunchedEffect
+        pendingRefreshSection = null
+        sawRefreshLoading = false
+        val message = when {
+            !sectionRefreshError.isNullOrBlank() -> getString(Res.string.live_tv_refresh_failed, sectionRefreshError)
+            section == LiveTvSection.Channels -> getString(Res.string.live_tv_refresh_channels_done, uiState.channels.size)
+            else -> getString(Res.string.live_tv_refresh_done)
+        }
+        NuvioToastController.show(message)
+    }
+    val refreshSpin = remember { Animatable(0f) }
+    LaunchedEffect(isSectionRefreshing) {
+        if (isSectionRefreshing) {
+            refreshSpin.snapTo(0f)
+            refreshSpin.animateTo(
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
+            )
+        } else {
+            refreshSpin.snapTo(0f)
+        }
+    }
+    val refreshRotation: () -> Float = { refreshSpin.value }
     val vodChipCounts = remember(vodCatalog.catalog.items, searchQuery) {
         val searched = filterLiveTvVodItems(vodCatalog.catalog.items, null, searchQuery)
         searched.groupingBy { it.categoryId.orEmpty() }.eachCount() + (LIVE_TV_VOD_COUNT_ALL to searched.size)
@@ -377,7 +632,7 @@ fun LiveTvScreen(
         }
     }
 
-    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, section, vodKind, vodCategoryId, sportsFilter) {
+    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, customGroupId, section, vodKind, vodCategoryId, sportsFilter) {
         listState.scrollToItem(0)
     }
 
@@ -484,14 +739,30 @@ fun LiveTvScreen(
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(Res.string.action_retry),
+                                    modifier = Modifier.graphicsLayer { rotationZ = refreshRotation() },
                                     onClick = {
+                                        if (isSectionRefreshing) return@NuvioIconActionButton
+                                        pendingRefreshSection = section
+                                        sawRefreshLoading = false
                                         when (section) {
                                             LiveTvSection.Channels -> LiveTvRepository.refresh()
                                             LiveTvSection.Guide -> LiveTvRepository.reloadEpg()
-                                            LiveTvSection.Sports -> LiveTvSportsRepository.refresh()
+                                            LiveTvSection.Sports -> {
+                                                LiveTvSportsRepository.refresh()
+                                                LiveTvSportsAddonRepository.refresh()
+                                            }
                                             LiveTvSection.OnDemand -> LiveTvOnDemandRepository.refresh(vodKind)
                                         }
                                     },
+                                )
+                            }
+                            val openGrid = onOpenMultiview?.takeIf { multiview.tiles.size >= 2 }
+                            val openSportsHub = onOpenSports?.takeIf { section == LiveTvSection.Sports }
+                            if (openGrid != null || onOpenRecordings != null || openSportsHub != null) {
+                                LiveTvMoreActions(
+                                    onOpenMultiview = openGrid,
+                                    onOpenRecordings = onOpenRecordings,
+                                    onOpenSports = openSportsHub,
                                 )
                             }
                         },
@@ -506,6 +777,8 @@ fun LiveTvScreen(
                                     section = selected
                                 }
                             },
+                            onOpenRecordings = onOpenRecordings,
+                            hasActiveRecording = recordings.any { it.isInProgress },
                         )
                     }
                     if (showChannelControls &&
@@ -523,26 +796,53 @@ fun LiveTvScreen(
                             showFavorites = hasFavorites,
                             categories = categoryChips,
                             counts = channelChipCounts,
+                            customGroups = uiState.customGroups,
+                            selectedCustomGroup = activeCustomGroup?.id,
+                            onManageCustomGroups = { customGroupsOpen = true },
+                            onCustomGroupSelected = { group ->
+                                customGroupId = group
+                                filterMode = LiveTvChannelFilterMode.All
+                                selectedCategoryName = null
+                            },
                             onAllSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.All
                                 selectedCategoryName = null
                             },
                             onRecentsSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Recents
                                 selectedCategoryName = null
                             },
                             onClearRecents = LiveTvRepository::clearRecentChannels,
                             onFavoritesSelected = {
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Favorites
                                 selectedCategoryName = null
                             },
                             onGroupSelected = { category ->
+                                customGroupId = null
                                 filterMode = LiveTvChannelFilterMode.Category
                                 selectedCategoryName = category
                             },
                         )
                     }
                     if (section == LiveTvSection.Guide && guideChannels.isNotEmpty()) {
+                        val zone = TimeZone.currentSystemDefault()
+                        val start = Instant.fromEpochMilliseconds(guideWindowStart).toLocalDateTime(zone)
+                        val endMillis = guideWindowStart + LIVE_TV_GUIDE_WINDOW_MILLIS
+                        val end = Instant.fromEpochMilliseconds(endMillis).toLocalDateTime(zone)
+                        val endLabel = if (start.date == end.date) formatLiveTvEpgTime(endMillis)
+                            else "${end.date} ${formatLiveTvEpgTime(endMillis)}"
+                        LiveTvGuideNavigation(
+                            range = stringResource(Res.string.live_tv_guide_range, start.date.toString(), formatLiveTvEpgTime(guideWindowStart), endLabel),
+                            canGoEarlier = guideWindowStart > earliestGuideTime,
+                            canGoLater = endMillis < maxOf(epgNowMillis, guideListingBounds.second),
+                            onEarlier = { guideAnchor = guideWindowStart - LIVE_TV_GUIDE_WINDOW_MILLIS },
+                            onLater = { guideAnchor = endMillis },
+                            onNow = { guideAnchor = liveTvGuideWindowStart(epgNowMillis); guideJump++ },
+                        )
+                        if (uiState.isEpgLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         LiveTvGuideTimeRuler(
                             scrollState = guideScrollState,
                             windowStart = guideWindowStart,
@@ -590,14 +890,31 @@ fun LiveTvScreen(
             }
 
             if (uiState.hasPlaylist && section == LiveTvSection.Guide && uiState.channels.isNotEmpty()) {
+                uiState.epgErrorMessage?.let { error ->
+                    item(key = "guide:load-error") {
+                        Column {
+                            HomeEmptyStateCard(title = stringResource(Res.string.live_tv_guide_load_failed), message = error)
+                            TextButton(onClick = LiveTvRepository::reloadEpg) { Text(stringResource(Res.string.action_retry)) }
+                        }
+                    }
+                }
                 when {
                     guideChannels.isNotEmpty() -> liveTvGuideRows(
                         channels = guideChannels,
-                        epgPrograms = uiState.epgPrograms,
+                        epgPrograms = visibleEpg,
                         scrollState = guideScrollState,
                         windowStart = guideWindowStart,
                         nowMillis = epgNowMillis,
                         onChannelClick = playChannel,
+                        onChannelDetails = openChannelDetails,
+                        onArchiveClick = { channel, programme ->
+                            val now = Clock.System.now().toEpochMilliseconds()
+                            buildLiveTvCatchupUrl(channel, programme, now)?.let { archiveUrl ->
+                                gatedChannel(channel) { approved -> onCatchupClick(approved, programme, archiveUrl) }
+                            }
+                        },
+                        recordingIds = recordedKeys,
+                        onProgramDetails = { channel, program -> programmeDetails = channel.id to program },
                         onProgramClick = { channel, program ->
                             // A finished programme replays from the provider's archive
                             // when the playlist offers one; without an archive there
@@ -612,8 +929,10 @@ fun LiveTvScreen(
                             }
                             when {
                                 program.isAiringAt(epgNowMillis) -> playChannel(channel)
-                                catchupUrl != null -> onCatchupClick(channel, program, catchupUrl)
-                                else -> guideChannelId = channel.id
+                                catchupUrl != null -> gatedChannel(channel) { approved ->
+                                    onCatchupClick(approved, program, catchupUrl)
+                                }
+                                else -> programmeDetails = channel.id to program
                             }
                         },
                     )
@@ -654,8 +973,11 @@ fun LiveTvScreen(
                     else -> liveTvSportsList(
                         events = visibleSports,
                         matchedChannels = sportsMatches,
+                        matchedAddonEvents = sportsAddonMatches,
                         nowMillis = epgNowMillis,
+                        hideScores = sportsSettings.hideScores,
                         onChannelClick = playChannel,
+                        onAddonEventClick = openSportsAddonEvent,
                     )
                 }
             } else if (uiState.hasPlaylist && section == LiveTvSection.OnDemand) {
@@ -698,6 +1020,16 @@ fun LiveTvScreen(
                     )
                 }
             } else when {
+                uiState.channels.isEmpty() && uiState.addonChannelErrors.isNotEmpty() -> {
+                    item {
+                        HomeEmptyStateCard(
+                            title = stringResource(Res.string.live_tv_load_failed),
+                            message = uiState.addonChannelErrors.take(3).joinToString("\n"),
+                            actionLabel = stringResource(Res.string.action_retry),
+                            onActionClick = LiveTvRepository::refresh,
+                        )
+                    }
+                }
                 uiState.isLoading && uiState.channels.isEmpty() -> {
                     item {
                         Box(
@@ -746,6 +1078,23 @@ fun LiveTvScreen(
                 }
 
                 else -> {
+                    if (uiState.addonChannelErrors.isNotEmpty() || uiState.vanishedAddonChannelNames.isNotEmpty()) {
+                        item(key = "addon-channel-status") {
+                            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                uiState.addonChannelErrors.take(3).forEach { error ->
+                                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (uiState.vanishedAddonChannelNames.isNotEmpty()) {
+                                    Text(stringResource(Res.string.live_tv_addon_unavailable_channels,
+                                        uiState.vanishedAddonChannelNames.take(3).joinToString(", ")),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (uiState.addonChannelErrors.isNotEmpty()) {
+                                    TextButton(onClick = LiveTvRepository::refresh) { Text(stringResource(Res.string.action_retry)) }
+                                }
+                            }
+                        }
+                    }
                     if (matchingCategories.isNotEmpty()) {
                         liveTvCategorySearchResults(
                             categories = matchingCategories,
@@ -760,43 +1109,273 @@ fun LiveTvScreen(
                     }
                     if (visibleChannels.isEmpty()) {
                         if (matchingCategories.isEmpty()) {
+                            val hiddenCount = uiState.hiddenChannelIds.size + uiState.hiddenGroupIds.size +
+                                uiState.hiddenPlaylistIds.size + uiState.hiddenGroupTags.size
                             item {
                                 HomeEmptyStateCard(
                                     title = stringResource(Res.string.live_tv_no_matching_channels_title),
                                     message = stringResource(Res.string.live_tv_no_matching_channels_message),
+                                    // A grid that looks empty because the viewer hid things
+                                    // needs a way back: hiding without a restore is a trap.
+                                    actionLabel = if (hiddenCount > 0) {
+                                        stringResource(Res.string.live_tv_show_hidden_channels)
+                                    } else {
+                                        null
+                                    },
+                                    onActionClick = if (hiddenCount > 0) {
+                                        { LiveTvRepository.showAllHiddenChannels() }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
-                    } else if (uiState.isChannelGridEnabled) {
-                        liveTvChannelGrid(
-                            channels = visibleChannels,
-                            columns = gridColumns,
-                            favoriteChannelIds = uiState.favoriteChannelIds,
-                            onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
-                            onPlayClick = playChannel,
-                            epgPrograms = uiState.epgPrograms,
-                            nowMillis = epgNowMillis,
-                        )
                     } else {
-                        liveTvChannelList(
-                            channels = visibleChannels,
-                            favoriteChannelIds = uiState.favoriteChannelIds,
-                            uncategorizedGroupName = uncategorizedLabel,
-                            onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
-                            onPlayClick = playChannel,
-                            epgPrograms = uiState.epgPrograms,
-                            nowMillis = epgNowMillis,
-                            onGuideClick = { channel -> guideChannelId = channel.id },
-                        )
+                        if (searchQuery.isBlank() && visibleChannels.isNotEmpty()) {
+                            val heroChannel = lastWatchedChannel?.let { last ->
+                                visibleChannels.firstOrNull { it.id == last.id }
+                            } ?: visibleChannels.first()
+                            val heroProgram = visibleEpg[heroChannel.id]?.currentProgram(epgNowMillis)
+                            item(key = "live-tv-now-next-hero:${heroChannel.id}") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LiveTvNowNextHero(
+                                        channel = heroChannel,
+                                        program = heroProgram,
+                                        categoryName = categoryNameForChannel(heroChannel, uncategorizedLabel),
+                                        nowMillis = epgNowMillis,
+                                        isFavorite = heroChannel.id in uiState.favoriteChannelIds,
+                                        onWatch = { playChannel(heroChannel) },
+                                        onToggleFavorite = { LiveTvRepository.toggleFavoriteChannel(heroChannel.id) },
+                                        onOpenGuide = {
+                                            searchQuery = ""
+                                            isSearchVisible = false
+                                            section = LiveTvSection.Guide
+                                        },
+                                        onMultiview = if (onOpenMultiview != null && multiview.tiles.size >= 2) {
+                                            onOpenMultiview
+                                        } else if (addToMultiview != null) {
+                                            { addToMultiview(heroChannel) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(Res.string.live_tv_section_channels),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.colors.accent,
+                                        )
+                                        Text(
+                                            text = visibleChannels.size.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.colors.textMuted,
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = if (uiState.isChannelGridEnabled) {
+                                                stringResource(Res.string.live_tv_action_list_view)
+                                            } else {
+                                                stringResource(Res.string.live_tv_action_grid_view)
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = tokens.colors.textSecondary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(tokens.colors.surface)
+                                                .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    LiveTvRepository.setChannelGridEnabled(!uiState.isChannelGridEnabled)
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (uiState.isChannelGridEnabled) {
+                            liveTvChannelGrid(
+                                channels = visibleChannels,
+                                columns = gridColumns,
+                                favoriteChannelIds = uiState.favoriteChannelIds,
+                                onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
+                                onPlayClick = playChannel,
+                                onGuideClick = openChannelDetails,
+                                epgPrograms = visibleEpg,
+                                nowMillis = epgNowMillis,
+                            )
+                        } else {
+                            liveTvChannelList(
+                                channels = visibleChannels,
+                                favoriteChannelIds = uiState.favoriteChannelIds,
+                                uncategorizedGroupName = uncategorizedLabel,
+                                onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
+                                onPlayClick = playChannel,
+                                epgPrograms = visibleEpg,
+                                nowMillis = epgNowMillis,
+                                onGuideClick = openChannelDetails,
+                            )
+                        }
                     }
                 }
             }
         }
 
+        if (showChannelControls &&
+            section == LiveTvSection.Channels &&
+            ((onOpenMultiview != null && multiview.tiles.size >= 2) || addToMultiview != null)
+        ) {
+            SmallFloatingActionButton(
+                onClick = {
+                    val openGrid = onOpenMultiview?.takeIf { multiview.tiles.size >= 2 }
+                    if (openGrid != null) {
+                        openGrid()
+                    } else {
+                        val fallback = lastWatchedChannel?.let { last ->
+                            visibleChannels.firstOrNull { it.id == last.id }
+                        } ?: visibleChannels.firstOrNull()
+                        if (fallback != null) addToMultiview?.invoke(fallback)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 104.dp),
+                shape = RoundedCornerShape(14.dp),
+                containerColor = tokens.colors.accent,
+                contentColor = Color.White,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = stringResource(Res.string.live_tv_multiview_open),
+                )
+            }
+        }
+
+        if (customGroupsOpen) {
+            val owner = ProfileRepository.activeProfileId
+            val eligible = remember(uiState.channels, visibility, parentalSettings, unlockedGroups) {
+                // A copy may bring back a hidden group/tag, but never a hidden playlist or channel.
+                val source = liveTvChannelVisibility(uiState.channels, visibility.copy(groupTagFilters = emptySet())).notHidden
+                    .filterNot { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+                applyChannelDisplayOverrides(source, visibility.overrides, visibility.cleaning)
+            }
+            LiveTvCustomGroupsDialog(uiState.customGroups, eligible,
+                onSave = { id, name, members ->
+                    if (ProfileRepository.activeProfileId == owner) {
+                        LiveTvRepository.saveCustomGroup(id, name, members)?.let {
+                            customGroupId = it
+                            filterMode = LiveTvChannelFilterMode.All
+                            selectedCategoryName = null
+                            searchQuery = ""
+                            customGroupsOpen = false
+                        }
+                    }
+                },
+                onRemove = { id ->
+                    if (ProfileRepository.activeProfileId == owner) {
+                        LiveTvRepository.removeCustomGroup(id)
+                        if (customGroupId == id) customGroupId = null
+                    }
+                },
+                onMove = { id, direction ->
+                    if (ProfileRepository.activeProfileId == owner) LiveTvRepository.moveCustomGroup(id, direction)
+                },
+                onDismiss = { customGroupsOpen = false },
+            )
+        }
+
+        val copySource = visibleChannels.firstOrNull { it.id == copyChannelId }
+        if (copySource != null) {
+            val owner = ProfileRepository.activeProfileId
+            fun copyToGroup(action: (LiveTvChannel) -> String?) {
+                copyChannelId = null
+                if (ProfileRepository.activeProfileId == owner) gatedChannel(copySource) { approved ->
+                    action(approved)?.let { groupId ->
+                        customGroupId = groupId
+                        filterMode = LiveTvChannelFilterMode.All
+                        selectedCategoryName = null
+                        searchQuery = ""
+                    }
+                }
+            }
+            LiveTvCopyChannelDialog(copySource, uiState.customGroups,
+                onCopy = { groupId -> copyToGroup { if (LiveTvRepository.addToCustomGroup(groupId, it.id)) groupId else null } },
+                onCreate = { name -> copyToGroup { LiveTvRepository.saveCustomGroup(null, name, listOf(it.id)) } },
+                onDismiss = { copyChannelId = null },
+            )
+        }
+
+        programmeDetails?.let { (channelId, selection) ->
+            val channel = visibleChannels.firstOrNull { it.id == channelId }
+            val program = uiState.epgPrograms[channelId]?.firstOrNull { it.startMillis == selection.startMillis } ?: selection
+            val sourceGroup = uiState.channels.firstOrNull { it.id == channelId }?.group
+            if (channel != null && !liveTvGroupIsLocked(sourceGroup, parentalSettings, unlockedGroups)) {
+                val isAiring = program.isAiringAt(epgNowMillis)
+                val archive = if (isAiring) null else runCatching { buildLiveTvCatchupUrl(channel, program, epgNowMillis) }.getOrNull()
+                val isUpcoming = program.startMillis > epgNowMillis
+                val recordable = program.endMillis > epgNowMillis
+                val series = seriesRules.firstOrNull { it.channel.key == channelId && it.norm == liveTvSeriesTitle(program.title) }
+                LiveTvProgrammeActionsDialog(
+                    channel = channel, program = program, isArchive = archive != null,
+                    hasRecording = (if (archive == null) liveTvRecordingId(channelId, program.startMillis)
+                        else liveTvArchiveRecordingId(channelId, program.startMillis)) in recordedKeys,
+                    hasReminder = reminders.any { it.channelId == channelId && it.startMillis == program.startMillis },
+                    series = series,
+                    onPlay = when {
+                        isAiring -> ({ programmeDetails = null; playChannel(channel) })
+                        archive != null -> ({ programmeDetails = null; gatedChannel(channel) { onCatchupClick(it, program, archive) } })
+                        else -> null
+                    },
+                    onRecord = when {
+                        recordable -> ({ programmeDetails = null; gatedChannel(channel) { LiveTvRecorder.schedule(it, program) } })
+                        archive != null -> ({ programmeDetails = null; gatedChannel(channel) { LiveTvRecorder.saveArchive(it, program) } })
+                        else -> null
+                    },
+                    onSaveSeries = { newOnly, keep ->
+                        programmeDetails = null
+                        gatedChannel(channel) { LiveTvRecorder.scheduleSeries(it, program, newOnly, keep) }
+                    },
+                    onReminder = if (isUpcoming) ({
+                        programmeDetails = null
+                        gatedChannel(channel) { LiveTvParentalAndRemindersRepository.toggleReminder(it, program) }
+                    }) else null,
+                    onDismiss = { programmeDetails = null },
+                )
+            }
+        }
+
+        val assignChannel = uiState.channels.firstOrNull { it.id == epgAssignmentChannelId }
+            ?.takeUnless { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
+        if (assignChannel != null) {
+            val owner = ProfileRepository.activeProfileId
+            LiveTvEpgAssignmentDialog(
+                channel = assignChannel,
+                choices = uiState.epgChoices,
+                currentId = uiState.displayOverrides.channelEpgAssignments[assignChannel.id],
+                loading = uiState.isEpgLoading,
+                onReload = { LiveTvRepository.refreshEpg(force = true, includeChoices = true) },
+                onSelect = { choice ->
+                    if (owner == ProfileRepository.activeProfileId) {
+                        LiveTvRepository.setChannelEpgAssignment(assignChannel.id, choice)
+                        epgAssignmentChannelId = null
+                        guideChannelId = assignChannel.id
+                    }
+                },
+                onDismiss = { epgAssignmentChannelId = null; guideChannelId = assignChannel.id },
+            )
+        }
+
         val guideChannel = guideChannelId?.let { channelId -> uiState.channels.firstOrNull { it.id == channelId } }
+            ?.takeUnless { liveTvGroupIsLocked(it.group, parentalSettings, unlockedGroups) }
         if (guideChannel != null) {
             LiveTvEpgGuideSheet(
-                channel = guideChannel,
+                channel = guideChannel.copy(logoUrl = uiState.displayOverrides.channelLogos[guideChannel.id] ?: guideChannel.logoUrl),
                 programs = uiState.epgPrograms[guideChannel.id].orEmpty(),
                 nowMillis = epgNowMillis,
                 onPlayClick = {
@@ -804,6 +1383,54 @@ fun LiveTvScreen(
                     playChannel(guideChannel)
                 },
                 onDismiss = { guideChannelId = null },
+                reminderKeys = reminders.map { it.key }.toSet(),
+                onToggleReminder = { program ->
+                    LiveTvParentalAndRemindersRepository.toggleReminder(guideChannel, program)
+                },
+                recordedKeys = recordedKeys,
+                onProgrammeDetails = { program ->
+                    guideChannelId = null
+                    programmeDetails = guideChannel.id to program
+                },
+                onRecord = { program ->
+                    gatedChannel(guideChannel) { channel -> LiveTvRecorder.schedule(channel, program) }
+                },
+                onHideChannel = {
+                    guideChannelId = null
+                    LiveTvRepository.setChannelHidden(guideChannel.id, hidden = true)
+                },
+                onHideGroup = { group ->
+                    guideChannelId = null
+                    LiveTvRepository.setGroupHidden(group, hidden = true)
+                },
+                // Rename and renumber keep the sheet open: the viewer is editing the
+                // channel they are looking at, and closing it would lose their place.
+                onRenameChannel = { name ->
+                    LiveTvRepository.setChannelNameOverride(guideChannel.id, name)
+                },
+                onRenumberChannel = { number ->
+                    LiveTvRepository.setChannelNumberOverride(guideChannel.id, number)
+                },
+                onAssignEpg = {
+                    epgAssignmentChannelId = guideChannel.id
+                    guideChannelId = null
+                    if (uiState.epgChoices.isEmpty()) LiveTvRepository.refreshEpg(force = false, includeChoices = true)
+                },
+                onLogo = { logo -> LiveTvRepository.setChannelLogoOverride(guideChannel.id, logo) },
+                onAddToMultiview = addToMultiview?.let { add -> {
+                    guideChannelId = null
+                    add(guideChannel)
+                } },
+                onCopyToGroup = {
+                    guideChannelId = null
+                    copyChannelId = guideChannel.id
+                },
+                onRenameGroup = { name ->
+                    LiveTvRepository.setGroupNameOverride(
+                        LiveTvGroupTags.groupIdOf(guideChannel),
+                        name,
+                    )
+                },
             )
         }
 
@@ -859,6 +1486,7 @@ private fun LazyListScope.liveTvChannelGrid(
     favoriteChannelIds: Set<String>,
     onFavoriteClick: (LiveTvChannel) -> Unit,
     onPlayClick: (LiveTvChannel) -> Unit,
+    onGuideClick: (LiveTvChannel) -> Unit,
     epgPrograms: Map<String, List<LiveTvEpgProgram>>,
     nowMillis: Long,
 ) {
@@ -876,11 +1504,14 @@ private fun LazyListScope.liveTvChannelGrid(
                 LiveTvChannelGridCell(
                     channel = channel,
                     isFavorite = channel.id in favoriteChannelIds,
+                    // The full title the guide shows: the show plus its sub-title
+                    // ("College Football : Texas at LSU"), with LIVE/NEW stripped out.
                     currentProgramTitle = epgPrograms[channel.id]
                         ?.firstOrNull { it.isAiringAt(nowMillis) }
-                        ?.title,
+                        ?.let(::liveTvProgramDisplayTitle),
                     onFavoriteClick = { onFavoriteClick(channel) },
                     onPlayClick = { onPlayClick(channel) },
+                    onGuideClick = { onGuideClick(channel) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -891,6 +1522,7 @@ private fun LazyListScope.liveTvChannelGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvChannelGridCell(
     channel: LiveTvChannel,
@@ -898,55 +1530,89 @@ private fun LiveTvChannelGridCell(
     currentProgramTitle: String?,
     onFavoriteClick: () -> Unit,
     onPlayClick: () -> Unit,
+    onGuideClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    val quality = remember(channel.name) { liveTvQualityBadge(channel.name) }
+    val shape = RoundedCornerShape(14.dp)
     Surface(
-        modifier = modifier,
-        onClick = onPlayClick,
+        modifier = modifier
+            .clip(shape)
+            .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, shape)
+            .combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick),
         color = tokens.colors.surface,
-        shape = tokens.shapes.compactCard,
+        shape = shape,
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box {
-                ChannelLogo(
+                LiveTvMonogramLogo(
                     channel = channel,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f),
+                        .aspectRatio(16f / 10f),
+                    shape = RoundedCornerShape(9.dp),
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
                         .clickable(onClick = onFavoriteClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         tint = if (isFavorite) tokens.colors.warning else Color.White,
                     )
                 }
+                if (quality != null) {
+                    Text(
+                        text = quality,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (channel.channelNumber != null) {
+                    Text(
+                        text = channel.channelNumber.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Text(
-                text = channel.name,
-                style = MaterialTheme.typography.labelLarge,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = currentProgramTitle.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
+                text = currentProgramTitle ?: channel.group.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
                 color = tokens.colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -956,42 +1622,105 @@ private fun LiveTvChannelGridCell(
 }
 
 @Composable
+private fun LiveTvMoreActions(
+    onOpenMultiview: (() -> Unit)?,
+    onOpenRecordings: (() -> Unit)?,
+    onOpenSports: (() -> Unit)?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        NuvioIconActionButton(
+            icon = Icons.Rounded.MoreVert,
+            contentDescription = stringResource(Res.string.live_tv_more_actions),
+            onClick = { expanded = true },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            onOpenRecordings?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_recordings_title)) },
+                    onClick = { expanded = false; open() })
+            }
+            onOpenMultiview?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_multiview_open)) },
+                    onClick = { expanded = false; open() })
+            }
+            onOpenSports?.let { open ->
+                DropdownMenuItem(text = { Text(stringResource(Res.string.live_tv_open_sports_hub)) },
+                    onClick = { expanded = false; open() })
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveTvSectionTabs(
     selected: LiveTvSection,
     onSelected: (LiveTvSection) -> Unit,
+    onOpenRecordings: (() -> Unit)? = null,
+    hasActiveRecording: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(top = 4.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LiveTvSection.entries.forEach { item ->
             val isSelected = item == selected
-            Column(
+            val icon = when (item) {
+                LiveTvSection.Channels -> Icons.Rounded.LiveTv
+                LiveTvSection.Guide -> Icons.AutoMirrored.Rounded.ViewList
+                LiveTvSection.Sports -> Icons.Rounded.SportsSoccer
+                LiveTvSection.OnDemand -> Icons.Rounded.PlayCircleOutline
+            }
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(shape)
+                    .background(if (isSelected) tokens.colors.accent else Color.Transparent)
+                    .border(
+                        width = NuvioTokens.Border.thin,
+                        color = if (isSelected) tokens.colors.accent else tokens.colors.borderSubtle,
+                        shape = shape,
+                    )
+                    .testTag("live-tv-section:${item.name.lowercase()}")
                     .clickable { onSelected(item) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (isSelected) Color.White else tokens.colors.accent,
+                )
                 Text(
                     text = stringResource(item.label),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isSelected) tokens.colors.textPrimary else tokens.colors.textMuted,
+                    color = if (isSelected) Color.White else tokens.colors.textSecondary,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .width(24.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (isSelected) tokens.colors.accent else Color.Transparent),
+            }
+        }
+        if (onOpenRecordings != null) {
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .border(NuvioTokens.Border.thin, tokens.colors.borderSubtle, shape)
+                    .testTag("live-tv-section:recordings")
+                    .clickable(onClick = onOpenRecordings)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FiberManualRecord,
+                    contentDescription = "Open ${stringResource(Res.string.live_tv_recordings_title)}",
+                    modifier = Modifier.size(16.dp),
+                    tint = if (hasActiveRecording) Color(0xFFE53935) else tokens.colors.accent,
                 )
             }
         }
@@ -1011,6 +1740,10 @@ private fun LiveTvChannelControls(
     showFavorites: Boolean,
     categories: List<String>,
     counts: LiveTvChannelChipCounts,
+    customGroups: List<LiveTvCustomGroup>,
+    selectedCustomGroup: String?,
+    onCustomGroupSelected: (String) -> Unit,
+    onManageCustomGroups: () -> Unit,
     onAllSelected: () -> Unit,
     onRecentsSelected: () -> Unit,
     onClearRecents: () -> Unit,
@@ -1043,7 +1776,7 @@ private fun LiveTvChannelControls(
             ) {
                 LiveTvPanelFilterChip(
                     label = allLabel,
-                    selected = filterMode == LiveTvChannelFilterMode.All,
+                    selected = filterMode == LiveTvChannelFilterMode.All && selectedCustomGroup == null,
                     onClick = onAllSelected,
                     count = counts.all,
                 )
@@ -1074,9 +1807,35 @@ private fun LiveTvChannelControls(
                     LiveTvPanelFilterChip(
                         label = category,
                         selected = filterMode == LiveTvChannelFilterMode.Category &&
+                            selectedCustomGroup == null &&
                             selectedCategoryName.equals(category, ignoreCase = true),
                         onClick = { onGroupSelected(category) },
                         count = counts.categories[category.lowercase()] ?: 0,
+                        modifier = Modifier.testTag("live-tv-category:${category.lowercase()}"),
+                    )
+                }
+                customGroups.forEach { group ->
+                    LiveTvPanelFilterChip(label = group.name, selected = selectedCustomGroup == group.id,
+                        onClick = { onCustomGroupSelected(group.id) })
+                }
+                LiveTvPanelFilterChip(label = stringResource(Res.string.live_tv_custom_groups), selected = false,
+                    onClick = onManageCustomGroups)
+                if (categories.isNotEmpty()) {
+                    val selected = selectedCategoryName.takeIf { filterMode == LiveTvChannelFilterMode.Category }
+                    val title = stringResource(Res.string.live_tv_categories)
+                    LiveTvCategoryPanelChip(
+                        label = selected ?: title,
+                        selectedGroup = selected,
+                        favoritesOnly = filterMode == LiveTvChannelFilterMode.Favorites,
+                        allSelected = filterMode == LiveTvChannelFilterMode.All && selectedCustomGroup == null,
+                        showFavorites = showFavorites,
+                        groups = categories.distinct(),
+                        categoryTitle = title,
+                        allLabel = allLabel,
+                        favoritesLabel = favoritesLabel,
+                        onAllSelected = onAllSelected,
+                        onFavoritesSelected = onFavoritesSelected,
+                        onGroupSelected = onGroupSelected,
                     )
                 }
             }
@@ -1463,6 +2222,7 @@ private fun LazyListScope.liveTvChannelList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvChannelCard(
     channel: LiveTvChannel,
@@ -1476,59 +2236,159 @@ private fun LiveTvChannelCard(
     onGuideClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(12.dp)
+    val current = remember(programs, nowMillis) { programs.currentProgram(nowMillis) }
+    val next = remember(programs, nowMillis) { programs.nextProgram(nowMillis) }
+    val quality = remember(channel.name) { liveTvQualityBadge(channel.name) }
+
+    // Nuvio-One style: flat dark row, no card chrome; separation comes from
+    // spacing and the logo tile, like the TV guide list.
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        onClick = onPlayClick,
-        color = tokens.colors.surface,
-        shape = tokens.shapes.compactCard,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape),
+        color = Color.Transparent,
+        shape = shape,
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ChannelLogo(channel = channel)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .testTag("live-tv-tune:${channel.id}")
+                    .combinedClickable(onClick = onPlayClick, onLongClick = onGuideClick)
+                    .padding(end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                LiveTvMonogramLogo(
+                    channel = channel,
+                    modifier = Modifier.width(76.dp).height(52.dp),
+                    shape = RoundedCornerShape(10.dp),
                 )
-                LiveTvCategoryLine(categoryName = categoryName)
-                if (programs.isNotEmpty()) {
-                    LiveTvEpgNowNext(
-                        programs = programs,
-                        nowMillis = nowMillis,
-                        onClick = onGuideClick,
-                    )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (channel.channelNumber != null) {
+                            Text(
+                                text = channel.channelNumber.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.colors.textMuted,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = tokens.colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (current != null) {
+                            Text(
+                                text = "LIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFE53935))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (quality != null) {
+                            Text(
+                                text = quality,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.colors.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(tokens.colors.accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (channel.catchup != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = tokens.colors.textMuted,
+                            )
+                        }
+                    }
+                    if (current != null) {
+                        Text(
+                            text = liveTvProgramDisplayTitle(current),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        LiveTvEpgProgressBar(
+                            progress = current.progressAt(nowMillis).coerceIn(0f, 1f),
+                            trackColor = tokens.colors.borderSubtle,
+                            progressColor = tokens.colors.accent,
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                        )
+                        if (next != null) {
+                            Text(
+                                text = "${stringResource(Res.string.live_tv_epg_next)}: ${liveTvProgramDisplayTitle(next)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else if (next != null) {
+                        Text(
+                            text = "${stringResource(Res.string.live_tv_epg_next)}: ${liveTvProgramDisplayTitle(next)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        LiveTvCategoryLine(categoryName = categoryName)
+                    }
                 }
             }
-            IconButton(onClick = onFavoriteClick) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = null,
-                    tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(tokens.shapes.avatar)
-                    .background(tokens.colors.overlaySelected)
-                    .clickable(onClick = onPlayClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = tokens.colors.accent,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onFavoriteClick,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (isFavorite) tokens.colors.warning else tokens.colors.textMuted,
+                    )
+                }
+                IconButton(
+                    onClick = onGuideClick,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(Res.string.live_tv_open_channel_guide, channel.name),
+                        modifier = Modifier.size(20.dp),
+                        tint = tokens.colors.textMuted,
+                    )
+                }
             }
         }
     }
@@ -1619,7 +2479,7 @@ private data class LiveTvChannelChipCounts(
     val categories: Map<String, Int>,
 )
 
-private enum class LiveTvChannelFilterMode {
+internal enum class LiveTvChannelFilterMode {
     All,
     Recents,
     Favorites,
@@ -1658,7 +2518,25 @@ private fun buildLiveTvCategoryFilterOptions(
     }
 }
 
-private fun filterLiveTvChannels(
+/**
+ * The hiding and naming rules this state implies.
+ *
+ * Parental lock groups are not folded in here: they are enforced at playback, and a locked
+ * group must remain *visible with a lock* in the guide rather than silently disappearing,
+ * which is what a viewer would read as the channel being broken.
+ */
+internal fun LiveTvUiState.visibilityRules(): LiveTvVisibilityRules = LiveTvVisibilityRules(
+    hiddenPlaylists = hiddenPlaylistIds,
+    hiddenChannels = hiddenChannelIds,
+    hiddenGroups = hiddenGroupIds,
+    groupTagFilters = hiddenGroupTags,
+    keptChannelIds = keptChannelIds + favoriteChannelIds + customGroups.flatMap { it.channelIds },
+    channelSort = channelSort,
+    overrides = displayOverrides,
+    cleaning = nameCleaning,
+)
+
+internal fun filterLiveTvChannels(
     channels: List<LiveTvChannel>,
     favoriteChannelIds: Set<String>,
     recentChannelIds: List<String>,
@@ -1666,10 +2544,15 @@ private fun filterLiveTvChannels(
     selectedCategoryName: String?,
     searchQuery: String,
     uncategorizedGroupName: String,
+    rules: LiveTvVisibilityRules = LiveTvVisibilityRules(),
 ): List<LiveTvChannel> {
+    // Visibility is keyed by provider group identity, not its display override.
+    // Apply display names after filtering but before searching and sorting.
+    val allowed = liveTvChannelVisibility(channels, rules).visible
+    val visible = applyChannelDisplayOverrides(allowed, rules.overrides, rules.cleaning)
     val normalizedQuery = searchQuery.trim().lowercase()
     val recentOrder = recentChannelIds.withIndex().associate { (index, id) -> id to index }
-    val filtered = channels
+    val filtered = visible
         .asSequence()
         .filter { channel ->
             when (filterMode) {
@@ -1689,7 +2572,7 @@ private fun filterLiveTvChannels(
     return if (filterMode == LiveTvChannelFilterMode.Recents) {
         filtered.sortedBy { recentOrder[it.id] ?: Int.MAX_VALUE }.toList()
     } else {
-        filtered.sortedBy { it.name.lowercase() }.toList()
+        sortLiveTvChannels(filtered.toList(), rules.channelSort)
     }
 }
 

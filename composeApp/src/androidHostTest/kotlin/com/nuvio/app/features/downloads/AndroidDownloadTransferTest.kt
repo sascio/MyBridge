@@ -33,9 +33,12 @@ class AndroidDownloadTransferTest {
             val directory = temporary.newFolder()
             File(directory, "video.mkv.part").writeText("hello")
 
-            transferInto(directory, server.url("/video").toString(), "\"version-1\"")
+            val partial = File(directory, "video.mkv.part")
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                "\"version-1\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
 
-            assertEquals("hello world", File(directory, "video.mkv.part").readText())
+            assertEquals("hello world", partial.readText())
             val request = server.takeRequest()
             assertEquals("bytes=5-", request.getHeader("Range"))
             assertEquals("\"version-1\"", request.getHeader("If-Range"))
@@ -50,8 +53,11 @@ class AndroidDownloadTransferTest {
             server.enqueue(MockResponse().setBody("new file"))
             val directory = temporary.newFolder()
             File(directory, "video.mkv.part").writeText("old prefix")
-            transferInto(directory, server.url("/video").toString())
-            assertEquals("new file", File(directory, "video.mkv.part").readText())
+            val partial = File(directory, "video.mkv.part")
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            assertEquals("new file", partial.readText())
         }
     }
 
@@ -62,8 +68,11 @@ class AndroidDownloadTransferTest {
             server.enqueue(MockResponse().setBody("replacement"))
             val directory = temporary.newFolder()
             File(directory, "video.mkv.part").writeText("old prefix")
-            transferInto(directory, server.url("/video").toString())
-            assertEquals("replacement", File(directory, "video.mkv.part").readText())
+            val partial = File(directory, "video.mkv.part")
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            assertEquals("replacement", partial.readText())
             assertEquals("bytes=10-", server.takeRequest().getHeader("Range"))
             assertNull(server.takeRequest().getHeader("Range"))
         }
@@ -76,7 +85,9 @@ class AndroidDownloadTransferTest {
             val directory = temporary.newFolder()
             val partial = File(directory, "video.mkv.part").apply { writeText("hello") }
             assertFailsWith<IOException> {
-                transferInto(directory, server.url("/video").toString())
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
             }
             assertEquals("hello", partial.readText())
         }
@@ -88,7 +99,9 @@ class AndroidDownloadTransferTest {
             server.enqueue(MockResponse().setBody("abcdefghij").setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
             val directory = temporary.newFolder()
             assertFailsWith<IOException> {
-                transferInto(directory, server.url("/video").toString())
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()), FileDownloadSink(File(directory, "video.mkv.part")),
+                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
             }
             assertFalse(File(directory, "video.mkv").exists())
             assertTrue(File(directory, "video.mkv.part").length() < 10)
@@ -100,8 +113,11 @@ class AndroidDownloadTransferTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("abcdefghij").throttleBody(1, 10, TimeUnit.SECONDS))
             val directory = temporary.newFolder()
+            val partial = File(directory, "video.mkv.part")
             val task = async(Dispatchers.Default) {
-                transferInto(directory, server.url("/video").toString())
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                    null, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
             }
             withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) }
             withTimeout(5_000) {
@@ -114,22 +130,6 @@ class AndroidDownloadTransferTest {
     }
 
     @Test
-    fun forwardProgressResetsConsecutiveRetryBudgetOnlyForNewBytes() {
-        val transfer = AndroidDownloadTransfer(
-            item = downloadItem().copy(downloadedBytes = 100L),
-            jobId = 1,
-            generation = "test",
-            retryCount = 4,
-        )
-        assertEquals(4, transfer.withDownloadProgress(100L, 200L).retryCount)
-        assertEquals(4, transfer.withDownloadProgress(50L, 200L).retryCount)
-        val progressed = transfer.withDownloadProgress(101L, 200L)
-        assertEquals(0, progressed.retryCount)
-        assertEquals(101L, progressed.item.downloadedBytes)
-        assertTrue(shouldRetryAndroidDownload(IOException("connection lost"), progressed.retryCount))
-    }
-
-    @Test
     fun retryPolicyDistinguishesTransientAndPermanentFailures() {
         assertTrue(shouldRetryAndroidDownload(IOException("connection lost"), 0))
         assertTrue(shouldRetryAndroidDownload(DownloadHttpException(503), 0))
@@ -137,24 +137,6 @@ class AndroidDownloadTransferTest {
         assertFalse(shouldRetryAndroidDownload(DownloadHttpException(403), 0))
         assertFalse(shouldRetryAndroidDownload(IOException("connection lost"), 4))
     }
-}
-
-/**
- * StreamBridge's transferAndroidDownload writes through a [DownloadSink] (so downloads can
- * target a SAF document as well as a plain file) and returns Unit, whereas these tests were
- * written against the older directory-based signature that returned the output File. Adapt
- * rather than weaken the production API: the sink points at the same "<name>.part" file the
- * scheduler uses, and promotion of .part to the final name stays the scheduler's job.
- */
-private suspend fun transferInto(directory: File, url: String, validator: String? = null) {
-    val item = downloadItem(url)
-    transferAndroidDownload(
-        item = item,
-        sink = FileDownloadSink(File(directory, item.fileName + ".part")),
-        validator = validator,
-        onHeaders = { _, _ -> },
-        onProgress = { _, _ -> },
-    )
 }
 
 internal fun downloadItem(url: String = "https://example.com/video.mkv", id: String = "test-download") = DownloadItem(

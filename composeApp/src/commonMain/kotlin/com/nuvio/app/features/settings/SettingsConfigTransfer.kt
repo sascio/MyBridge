@@ -105,8 +105,11 @@ import nuvio.composeapp.generated.resources.settings_backup_import_failed
 import nuvio.composeapp.generated.resources.settings_backup_import_partial
 import org.jetbrains.compose.resources.getString
 import kotlin.time.Clock
+import com.nuvio.app.features.downloads.DownloadConcurrencyLimit
+import com.nuvio.app.features.downloads.DownloadPreferredResolution
 
 internal object SettingsConfigTransfer {
+    private const val PREFERRED_DOWNLOAD_RESOLUTION_KEY = "preferred_download_resolution"
     private const val FORMAT = "nuvio_settings_config"
     private const val VERSION = 1
     private const val KEY_SETTINGS = "settings"
@@ -457,6 +460,14 @@ internal object SettingsConfigTransfer {
         put("episode_release_alerts_enabled", EpisodeReleaseNotificationsRepository.uiState.value.isEnabled)
         put("allow_mobile_data_downloads", DownloadsSettingsRepository.allowMobileDataDownloads.value)
         put("show_download_button", DownloadsSettingsRepository.showDownloadButton.value)
+        put("smart_downloads_enabled", DownloadsSettingsRepository.smartDownloadsPreferences.value.enabled)
+        put("smart_downloads_auto_delete_watched", DownloadsSettingsRepository.smartDownloadsPreferences.value.autoDeleteWatched)
+        put("smart_downloads_auto_download_next", DownloadsSettingsRepository.smartDownloadsPreferences.value.autoDownloadNext)
+        put("smart_downloads_auto_download_trigger_percent", DownloadsSettingsRepository.smartDownloadsPreferences.value.autoDownloadTriggerPercent)
+        put(PREFERRED_DOWNLOAD_RESOLUTION_KEY, DownloadsSettingsRepository.preferredResolution.value.name)
+        DownloadConcurrencyLimit.entries.forEach { limit ->
+            put(limit.storageKey, DownloadsSettingsRepository.concurrencyLimit(limit))
+        }
         put("search_history_enabled", SearchHistoryRepository.enabled.value)
         if (DnsSettingsRepository.isSupported) {
             put("dns_provider", DnsSettingsRepository.provider.value.storageId)
@@ -470,6 +481,16 @@ internal object SettingsConfigTransfer {
         payload.boolean("episode_release_alerts_enabled")?.let(EpisodeReleaseNotificationsRepository::applyFromSyncEnabled)
         payload.boolean("allow_mobile_data_downloads")?.let(DownloadsSettingsRepository::setAllowMobileDataDownloads)
         payload.boolean("show_download_button")?.let(DownloadsSettingsRepository::setShowDownloadButton)
+        payload.boolean("smart_downloads_enabled")?.let(DownloadsSettingsRepository::setSmartDownloadsEnabled)
+        payload.boolean("smart_downloads_auto_delete_watched")?.let(DownloadsSettingsRepository::setSmartAutoDeleteWatched)
+        payload.boolean("smart_downloads_auto_download_next")?.let(DownloadsSettingsRepository::setSmartAutoDownloadNext)
+        payload.int("smart_downloads_auto_download_trigger_percent")?.let(DownloadsSettingsRepository::setSmartAutoDownloadTriggerPercent)
+        payload.string(PREFERRED_DOWNLOAD_RESOLUTION_KEY)?.let {
+            DownloadsSettingsRepository.setPreferredResolution(DownloadPreferredResolution.fromStorage(it))
+        }
+        DownloadConcurrencyLimit.entries.forEach { limit ->
+            payload.int(limit.storageKey)?.let { DownloadsSettingsRepository.setConcurrencyLimit(limit, it) }
+        }
         payload.boolean("search_history_enabled")?.let(SearchHistoryRepository::setEnabled)
         if (DnsSettingsRepository.isSupported) {
             payload.string("dns_provider")?.let { DnsSettingsRepository.setProvider(DnsProvider.fromStorage(it)) }
@@ -589,6 +610,7 @@ internal object SettingsConfigTransfer {
                 when (type) {
                     LiveTvPlaylistType.Url -> LiveTvRepository.addPlaylistUrl(name, source)
                     LiveTvPlaylistType.LocalFile -> LiveTvRepository.addLocalPlaylist(name, null, source)
+                    LiveTvPlaylistType.DirectStream -> LiveTvRepository.addDirectStream(name, source)
                 }
             }
             val enabled = item.boolean("enabled") ?: true
@@ -720,6 +742,7 @@ internal object SettingsConfigTransfer {
         PlayerSettingsStorage.loadTouchGesturesEnabled()?.let { put("touch_gestures_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadSwipeToSeekEnabled()?.let { put("swipe_to_seek_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadSeekPreviewEnabled()?.let { put("seek_preview_enabled", encodeSyncBoolean(it)) }
+        PlayerSettingsStorage.loadSeekPreviewMobileDataEnabled()?.let { put("seek_preview_mobile_data_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadMovieRecommendationsEnabled()?.let { put("movie_recommendations_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAutoShowSubtitlesOnRewindEnabled()?.let { put("auto_show_subtitles_on_rewind_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAutoShowSubtitlesOnMuteEnabled()?.let { put("auto_show_subtitles_on_mute_enabled", encodeSyncBoolean(it)) }
@@ -858,6 +881,7 @@ internal object SettingsConfigTransfer {
         payload.decodeSyncBoolean("touch_gestures_enabled")?.let { PlayerSettingsStorage.saveTouchGesturesEnabled(it) }
         payload.decodeSyncBoolean("swipe_to_seek_enabled")?.let { PlayerSettingsStorage.saveSwipeToSeekEnabled(it) }
         payload.decodeSyncBoolean("seek_preview_enabled")?.let { PlayerSettingsStorage.saveSeekPreviewEnabled(it) }
+        payload.decodeSyncBoolean("seek_preview_mobile_data_enabled")?.let { PlayerSettingsStorage.saveSeekPreviewMobileDataEnabled(it) }
         payload.decodeSyncBoolean("movie_recommendations_enabled")?.let { PlayerSettingsStorage.saveMovieRecommendationsEnabled(it) }
         payload.decodeSyncBoolean("auto_show_subtitles_on_rewind_enabled")?.let { PlayerSettingsStorage.saveAutoShowSubtitlesOnRewindEnabled(it) }
         payload.decodeSyncBoolean("auto_show_subtitles_on_mute_enabled")?.let { PlayerSettingsStorage.saveAutoShowSubtitlesOnMuteEnabled(it) }

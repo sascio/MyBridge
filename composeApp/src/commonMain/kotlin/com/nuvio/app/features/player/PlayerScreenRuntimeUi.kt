@@ -1,5 +1,10 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.player.skip.creditsStartSeconds
+import androidx.compose.runtime.setValue
+import com.nuvio.app.features.tracking.TrackingScrobbleCoordinator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -7,7 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
@@ -31,25 +37,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onSizeChanged
+import com.nuvio.app.features.player.seekpreview.doneReason
+import com.nuvio.app.features.player.seekpreview.landingFor
 import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewController
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.core.logging.InAppLogger
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.party.PartyRepository
-import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
-import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
 import kotlinx.coroutines.launch
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
@@ -58,8 +64,12 @@ import com.nuvio.app.features.ratings.rememberCanRate
 import com.nuvio.app.features.ratings.rememberUserRating
 import com.nuvio.app.features.ratings.toUserRatingTarget
 import com.nuvio.app.features.tracking.TrackingRatingTarget
+import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.recording.LiveTvRecorder
+import com.nuvio.app.features.livetv.nextProgram
 import com.nuvio.app.features.livetv.currentProgram
+import com.nuvio.app.features.livetv.player.liveFrameRateForSession
 import com.nuvio.app.features.livetv.rememberLiveTvEpgNowMillis
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -157,6 +167,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     }
     val gestureCallbacks = rememberSurfaceGestureCallbacks()
     val onPinchZoom = rememberUpdatedState<(Float) -> Unit> { factor -> pinchVideoZoom(factor) }
+    val releaseZoomKey = videoZoomReleaseKey()
+    LaunchedEffect(releaseZoomKey) {
+        restoreVideoZoomForRelease()
+    }
     LaunchedEffect(playerController) {
         if (videoZoom != 1f) playerController?.setVideoZoom(videoZoom)
     }
@@ -173,7 +187,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvingTorrentInfoHash = activeTorrentInfoHash
 
         selectedPlayerQualityId = null
-        val shouldInspectHls = activeTorrentInfoHash == null &&
+        val shouldInspectHls = activePlaybackDrm == null && activeTorrentInfoHash == null &&
             activeSourceAudioUrl == null &&
             activeSourceUrl.contains(".m3u8", ignoreCase = true)
         val waitForQuality = shouldInspectHls && !isLiveTvPlayback
@@ -315,15 +329,39 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 contentTitle = title,
                 genres = playerMeta?.genres.orEmpty(),
                 country = playerMeta?.country,
+                sourceUrl = playerSurfaceSourceUrl,
+                isLiveTv = isLiveTvPlayback,
+                hasPlaybackDrm = activePlaybackDrm != null,
             )
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
-        if (playerSurfaceSourceUrl != null) {
+        var trackersPrepared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val media = currentTrackingMedia()
+            if (media.hasResolvableIdentity) {
+                TrackingScrobbleCoordinator.preparePlayback(
+                    media = media,
+                    progressPercent = ((initialProgressFraction ?: 0f) * 100f).toDouble(),
+                )
+            }
+            trackersPrepared = true
+        }
+
+        if (playerSurfaceSourceUrl != null && trackersPrepared) {
             key(playbackKey) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {
-                    onDispose { active.value = false }
+                    InAppLogger.info(
+                        "Player",
+                        "Surface attached runtime=${this@RenderPlayerRuntimeUi.hashCode()} " +
+                            "video=${playbackKey.videoId} s=${playbackKey.seasonNumber} e=${playbackKey.episodeNumber} " +
+                            "engine=${playbackKey.playbackEngine} source=${playbackKey.sourceIdentity.hashCode()}",
+                    )
+                    onDispose {
+                        active.value = false
+                        InAppLogger.info("Player", "Surface detached runtime=${this@RenderPlayerRuntimeUi.hashCode()}")
+                    }
                 }
                 val animeContentState = remember { mutableStateOf(false) }
                 if (isAnimePlayback && !animeContentState.value) animeContentState.value = true
@@ -332,17 +370,22 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     sourceAudioUrl = activeSourceAudioUrl,
                     sourceHeaders = activeSourceHeaders,
                     sourceResponseHeaders = activeSourceResponseHeaders,
+                    clearKeys = activeStream?.behaviorHints?.clearKeys,
                     externalSubtitles = externalSubtitles,
                     streamType = activeStreamType,
                     modifier = videoModifier,
                     playWhenReady = shouldPlay,
                     initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
+                    initialProgressFraction = activeInitialProgressFraction,
                     initialPositionRequestKey = initialPositionRequestKey,
                     resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
                     playbackEngine = playbackEngineOverride ?: resolvedAutoEngine,
                     animeContent = animeContentState.value,
                     discPlaybackEnabled = !isLiveTvPlayback && !parentMetaType.equals("live", ignoreCase = true),
                     liveStream = isLiveTvPlayback,
+                    playbackDrm = activePlaybackDrm,
+                    controlsVisible = playerSettingsUiState.liftSubtitlesWithControls &&
+                        controlsVisible && !playerControlsLocked && !isInPip && fold == null,
                     onInitialPositionHandled = { key, handled ->
                         if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
                             initialSeekApplied = handled
@@ -359,6 +402,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         checkAutoSubtitleRewindWatermark(snapshot.positionMs)
                         refreshAudioTracksIfChanged()
                         if (!snapshot.isLoading) initialLoadCompleted = true
+                        if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
                         if (snapshot.isEnded) {
                             shouldPlay = false
                             controlsVisible = !playerControlsLocked
@@ -366,7 +410,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                        // Cheapest first: an alternative archive request the launch
+                        // already carries needs no network re-resolution at all.
+                        if (message != null && tryFallbackUrlAfterError()) {
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
+                            return@PlatformPlayerSurface
+                        }
+                        if (message != null && tryNextUsenetReleaseAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
                         if (message != null && tryFallbackToNextSourceAfterError(message)) {
@@ -415,6 +467,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             modifier = panelModifier,
         )
         Box(modifier = videoModifier) {
+            PlayerPinnedScores(profileId, visible = !controlsVisible && !isInPip && initialLoadCompleted && errorMessage == null,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp))
             RenderPlaybackOverlays(
                 runtime = runtime,
                 currentGestureFeedback = currentGestureFeedback,
@@ -473,8 +527,11 @@ private val PlayerScreenRuntime.activeAddonLogo: String?
     }
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
-    val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
-    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
+    val positionMs = activeInitialPositionMs.takeIf { it > 0L }
+    val start = positionMs?.toString()
+        ?: activeInitialProgressFraction?.takeIf { it > 0f }?.let { "f$it" }
+        ?: return null
+    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$start"
 }
 
 @Composable
@@ -491,10 +548,31 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 activeTorrentInfoHash == null
         },
         headers = activeSourceHeaders,
+        // Whole-movie seek-bar pictures live as long as this movie/episode's remembered link.
+        contentKey = activeVideoId?.let { videoId ->
+            com.nuvio.app.features.streams.StreamLinkCacheRepository.contentKey(
+                type = contentType ?: parentMetaType,
+                videoId = videoId,
+                parentMetaId = parentMetaId,
+                season = activeSeasonNumber,
+                episode = activeEpisodeNumber,
+            )
+        },
     )
+    // The background pictures pause while the app isn't in front.
+    val seekPreviewLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val seekPreviewLifecycleState by seekPreviewLifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(seekPreview, seekPreviewLifecycleState) {
+        seekPreview?.appActive = seekPreviewLifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    }
     val seekPreviewHasDuration by remember(seekPreview) { derivedStateOf { playbackSnapshot.durationMs > 0L } }
     LaunchedEffect(seekPreview, seekPreviewHasDuration) {
         if (seekPreviewHasDuration) seekPreview?.warmUpFeed(playbackSnapshot.positionMs, playbackSnapshot.durationMs)
+    }
+    // Re-centre the background pictures when playback moves (resume, a jump, or watching on).
+    val seekPreviewPlayingHalfMinute by remember(seekPreview) { derivedStateOf { playbackSnapshot.positionMs / 30_000L } }
+    LaunchedEffect(seekPreview, seekPreviewPlayingHalfMinute) {
+        seekPreview?.playingAt(playbackSnapshot.positionMs)
     }
     LaunchedEffect(seekPreview, playbackSnapshot.isLoading) {
         seekPreview?.playbackBuffering = playbackSnapshot.isLoading
@@ -504,19 +582,51 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val userRating = rememberUserRating(userRatingTarget.takeIf { canRate })
     val liveTvEpgNowMillis = rememberLiveTvEpgNowMillis()
     LaunchedEffect(isLiveTvPlayback) {
-        if (isLiveTvPlayback) LiveTvRepository.ensureChannelsLoaded()
+        if (isLiveTvPlayback) {
+            LiveTvRepository.ensureChannelsLoaded()
+            LiveTvRecorder.ensureLoaded()
+        }
     }
     val liveTvEpgState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
-    val liveTvNowProgramTitle = if (isLiveTvPlayback) {
-        activeVideoId?.let { channelId -> liveTvEpgState.epgPrograms[channelId] }
-            ?.currentProgram(liveTvEpgNowMillis)
-            ?.title
-    } else {
-        null
+    val liveChannel = activeVideoId?.takeIf { isLiveTvPlayback }?.let { id ->
+        liveTvEpgState.channels.firstOrNull { it.id == id } ?: LiveTvChannel(id, activeStreamTitle, activeSourceUrl,
+            logoUrl = activeLogo, group = activeStreamSubtitle, drm = activePlaybackDrm)
+    }
+    val liveListings = liveChannel?.let { liveTvEpgState.epgPrograms[it.id] }.orEmpty()
+    val liveTvNowProgram = liveListings.currentProgram(liveTvEpgNowMillis)
+    val liveTvNowProgramTitle = liveTvNowProgram?.title
+    val liveSport = rememberPlayerLiveSportsEvent(profileId, liveChannel, liveListings, liveTvEpgNowMillis)
+    var showLiveProgramme by remember(liveChannel?.id) { mutableStateOf(false) }
+    if (showLiveProgramme && liveChannel != null && !isInPip) {
+        PlayerLiveProgrammeDialog(activeStreamTitle.ifBlank { liveChannel.name }, liveTvNowProgram,
+            liveListings.nextProgram(liveTvEpgNowMillis), liveTvEpgNowMillis,
+            onDismiss = { showLiveProgramme = false; controlsVisible = true; controlsActivityTick += 1 })
     }
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
     val playerBadges = rememberPlayerBadges()
+    // Match the panel to a live channel's real rate. Film and episodes already carry a rate
+    // the player is happy to leave the screen on; a live channel does not, and its 25 or 50
+    // fps content on a 60 Hz panel judders for the whole programme. The measured rate wins
+    // over the declared one, and "no opinion" (negative) leaves the screen untouched.
+    ControlledDisplayRefreshRate(
+        framesPerSecond = if (isLiveTvPlayback) {
+            liveFrameRateForSession(
+                active = !playbackSnapshot.isLoading,
+                measured = -1f,
+                metadata = streamMediaInfo.videoFrameRate ?: -1f,
+            )
+        } else {
+            -1f
+        },
+        // Only asked for when a rate is actually wanted, so ordinary playback never pays for
+        // a call into the engine.
+        // `suspend { }` is required: `getMediaInfo` suspends, and a plain lambda here would
+        // be inferred as a non-suspending type and fail to compile.
+        measure = playerController?.let { controller ->
+            suspend { controller.getMediaInfo().videoFrameRate }
+        },
+    )
     // Live TV channel artwork is not a title logo; retain the program title text instead.
     val playerTitleLogo = if (isLiveTvPlayback) null else logo
     val showPlayerTitleLogo = playerSettingsUiState.showPlayerTitleLogo && !isLiveTvPlayback
@@ -526,6 +636,36 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             showParentalGuide = false
         }
     }
+    // After letting go of the seek bar, the chosen picture covers the old frame until the video
+    // has really got there (the stream can take a second or two to load the new spot).
+    var seekLanding by remember(seekPreview) {
+        mutableStateOf<com.nuvio.app.features.player.seekpreview.SeekLanding?>(null)
+    }
+    LaunchedEffect(seekLanding) {
+        val landing = seekLanding ?: return@LaunchedEffect
+        var sawLoading = false
+        while (true) {
+            delay(50)
+            if (isScrubbingTimeline || errorMessage != null) {
+                InAppLogger.info("Player/SeekPreview", "landing cover removed: ${if (errorMessage != null) "playback error" else "dragging again"}")
+                break
+            }
+            val snapshot = playbackSnapshot
+            if (snapshot.isLoading) sawLoading = true
+            val reason = landing.doneReason(snapshot.positionMs, snapshot.isPlaying, snapshot.isLoading, sawLoading)
+            if (reason != null) {
+                InAppLogger.info(
+                    "Player/SeekPreview",
+                    "landing cover removed after ${landing.started.elapsedNow().inWholeMilliseconds} ms at " +
+                        "${snapshot.positionMs / 1000}s (asked ${landing.targetMs / 1000}s): $reason" +
+                        if (sawLoading) ", stream was loading" else "",
+                )
+                break
+            }
+        }
+        if (seekLanding === landing) seekLanding = null
+    }
+    com.nuvio.app.features.player.seekpreview.SeekPreviewLandingCover(seekLanding, Modifier.fillMaxSize())
     AnimatedVisibility(
         visible = (controlsVisible || folded || showParentalGuide) && !playerControlsLocked && !isInPip &&
             !(folded && isPanelOpen),
@@ -537,6 +677,19 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         val shownBeforeExit = remember { booleanArrayOf(controlsVisible) }
         if (!controlsFadingOut) shownBeforeExit[0] = controlsVisible
         val displayedPositionMs = scrubbingPositionMs ?: playbackSnapshot.positionMs
+        // The video dims a little while you drag the bar, so the preview stands out.
+        val scrubDim by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (isScrubbingTimeline && seekPreview != null) 0.25f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(180),
+            label = "scrubDim",
+        )
+        if (scrubDim > 0f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = scrubDim)),
+            )
+        }
         val orientationToggleSupported = rememberPlayerOrientationToggleSupported()
         val portraitPlayback by PlayerOrientationPreference.portrait.collectAsStateWithLifecycle()
         val pipAvailable = isIos && playerSettingsUiState.miniPlayerEnabled &&
@@ -572,8 +725,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 if (playerControlsLocked) unlockPlayerControls() else lockPlayerControls()
             },
             onBack = {
-                flushWatchProgress()
-                args.onBack()
+                exitPlayer()
             },
             onPartyClick = if (PartyRepository.available.collectAsStateWithLifecycle().value) {
                 { openPartyPanel() }
@@ -586,7 +738,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekForward = { seekBy(skipStepMs(PlayerSeekDirection.Forward)) },
             skipBackwardSeconds = playerSettingsUiState.skipBackwardSeconds,
             skipForwardSeconds = playerSettingsUiState.skipForwardSeconds,
-            showSkipButtons = playerSettingsUiState.showSkipButtons,
+            showSkipButtons = playerSettingsUiState.showSkipButtons && !isLiveTvPlayback,
             onResizeModeClick = { cycleResizeMode() },
             onSpeedClick = if (!isLiveTvPlayback) {
                 {
@@ -615,6 +767,12 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 {
                     refreshTracks()
                     showSubtitleModal = true
+                }
+            } else null,
+            onSubtitleLongClick = if (!isLiveTvPlayback) {
+                {
+                    clearAutoSubtitleState()
+                    toggleSubtitlesFromControls()
                 }
             } else null,
             onAudioClick = {
@@ -671,7 +829,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
-            onSourcesClick = if (!isLiveTvPlayback && activeVideoId != null) {
+            onSourcesClick = if (!isLiveTvPlayback && !parentMetaType.equals("live", ignoreCase = true) && activeVideoId != null) {
                 {
                     openSourcesPanel()
                 }
@@ -692,17 +850,28 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     openDiscTitlesPanel()
                 }
             } else null,
-            onLiveChannelsClick = if (isLiveTvPlayback) {
-                {
-                    showLiveChannelsPanel = true
-                }
-            } else null,
+            onLiveChannelsClick = if (isLiveTvPlayback && liveChannel == null) ({ showLiveChannelsPanel = true }) else null,
+            liveTvControls = if (liveChannel != null) ({
+                if (liveSport != null) PlayerPinnableLiveScoreTag(profileId, liveSport)
+                PlayerLiveProgrammeControls(
+                    liveChannel.copy(name = activeStreamTitle.ifBlank { liveChannel.name }, streamUrl = activeSourceUrl,
+                        headers = activeSourceHeaders, streamType = activeStreamType, drm = activePlaybackDrm),
+                    liveTvNowProgram, profileId,
+                    onChannels = { showLiveChannelsPanel = true },
+                    onProgramme = { showLiveProgramme = true },
+                    onInteraction = { controlsActivityTick += 1 },
+                )
+            }) else null,
             qualityLabel = playerQualityControlLabel(),
             onQualityClick = {
                 openQualityPanel()
             },
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
+                ?.takeUnless {
+                    activePlaybackDrm != null ||
+                        ServerStreams.isServerSourceId(activeProviderAddonId) ||
+                        activeStream?.behaviorHints?.clearKeys != null
+                }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles
@@ -731,6 +900,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                             season = activeSeasonNumber,
                             episode = activeEpisodeNumber,
                             episodeTitle = activeEpisodeTitle,
+                            contentEndSeconds = contentEndMarkerIntervals().creditsStartSeconds(),
                         ),
                     )
                 }
@@ -756,6 +926,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
+            onCustomizeToolbarClick = {
+                showToolbarCustomizer = true
+                controlsActivityTick += 1
+            },
             onStreamInfoClick = { openStreamInfo() },
             parentalWarnings = parentalWarnings,
             showParentalGuide = showParentalGuide,
@@ -770,9 +944,19 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     isScrubbingTimeline = false
                     scrubbingPositionMs = null
                 } else {
+                    seekLanding = seekPreview?.landingFor(targetMs).also { landing ->
+                        InAppLogger.info(
+                            "Player/SeekPreview",
+                            "let go at ${targetMs / 1000}s: " + if (landing != null) {
+                                "showing the chosen picture until the video gets there"
+                            } else {
+                                "no picture close enough to show while it loads"
+                            },
+                        )
+                    }
                     finishTimelineScrub(targetMs)
                     playerController?.seekTo(targetMs)
-                    scheduleProgressSyncAfterSeek()
+                    scheduleProgressSyncAfterSeek(targetMs)
                     publishPartyPlayback(positionMs = targetMs)
                 }
             },
@@ -850,8 +1034,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         logo = if (isLiveTvPlayback) activeLogo else logo,
         title = if (isLiveTvPlayback) activeStreamTitle else title,
         onBackWithProgress = {
-            flushWatchProgress()
-            args.onBack()
+            exitPlayer()
         },
         openingLoadingMessage = if (playerSettingsUiState.showPlayerLoadingStatus) {
             p2pInitialLoadingMessage ?: playerLoadingStatusMessage(
@@ -887,7 +1070,7 @@ private fun BoxScope.RenderPlaybackOverlays(
                             "startSec=${interval.startTime} endSec=${interval.endTime}",
                     )
                     playerController?.seekTo(seekMs)
-                    scheduleProgressSyncAfterSeek()
+                    scheduleProgressSyncAfterSeek(seekMs)
                     publishPartyPlayback(positionMs = seekMs)
                     skipIntervalDismissed = true
                 }
@@ -939,10 +1122,12 @@ private fun BoxScope.RenderPlaybackOverlays(
             )
             showMovieRecommendationCard = false
         },
+        stillWatchingCountdown = stillWatchingCountdown,
+        onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
+        onExitStillWatching = { exitFromStillWatching() },
         errorMessage = errorMessage,
             onDismissError = {
-                flushWatchProgress()
-                args.onBack()
+                exitPlayer()
             },
         )
     }
@@ -991,7 +1176,7 @@ private fun PlayerScreenRuntime.playbackResolutionLabel(forButton: Boolean): Str
 
 @Composable
 private fun PlayerScreenRuntime.RenderPlayerModals() {
-    val displayedPositionMs = if (showChaptersPanel || showSubmitIntroModal) {
+    val displayedPositionMs = if (showChaptersPanel || showSubmitIntroModal || subtitleSyncPanel != null) {
         scrubbingPositionMs ?: playbackSnapshot.positionMs
     } else {
         Snapshot.withoutReadObservation { scrubbingPositionMs ?: playbackSnapshot.positionMs }
@@ -1075,36 +1260,13 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         subtitleAutoSyncState = subtitleAutoSyncState,
         onBuiltInSubtitleTrackSelected = { index ->
             clearAutoSubtitleState()
-            if (serverSubtitleTracks.isNotEmpty() && index >= 0) {
-                selectServerSubtitleTrack(index)
-            } else {
-                val wasCustom = useCustomSubtitles
-                isUserExplicitSubtitleSelection = true
-                preferredSubtitleSelectionApplied = true
-                selectedSubtitleIndex = index
-                selectedAddonSubtitleId = null
-                useCustomSubtitles = false
-                persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
-                if (wasCustom) {
-                    playerController?.clearExternalSubtitleAndSelect(index)
-                } else {
-                    playerController?.selectSubtitleTrack(index)
-                }
-                if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
-            }
+            selectBuiltInSubtitleByUser(index)
         },
         onAddonSubtitleSelected = { addon ->
             clearAutoSubtitleState()
-            isUserExplicitSubtitleSelection = true
-            selectedAddonSubtitleId = addon.selectionKey
-            selectedSubtitleIndex = -1
-            useCustomSubtitles = true
-            preferredSubtitleSelectionApplied = true
-            persistAddonSubtitlePreference(addon)
-            attachSelectedAddonSubtitleWithAutoSync(addon.url) // AutoSync hook
-            if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
+            selectAddonSubtitleByUser(addon)
         },
-        onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem() },
+        onAddonSubtitleLongPress = { addon -> openSubtitleSyncPanel(addon) },
         onSubtitleStyleChanged = PlayerSettingsRepository::setSubtitleStyle,
         onSubtitleDelayChanged = { delayMs -> setSubtitleDelay(delayMs) },
         onSubtitleDelayReset = { setSubtitleDelay(0) },
@@ -1112,7 +1274,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         onAutoSyncCapture = { captureSubtitleAutoSyncTime() },
         onAutoSyncCueSelected = { cue -> applySubtitleAutoSyncCue(cue) },
         onAutoSyncReload = { loadSubtitleAutoSyncCues(force = true) },
-        onSubtitleModalDismissed = { showSubtitleModal = false },
+        onSubtitleModalDismissed = {
+            subtitleSyncPanel = null
+            showSubtitleModal = false
+        },
         showVideoSettingsModal = showVideoSettingsModal,
         playerSettings = playerSettingsUiState,
         onVideoSettingsChanged = {
@@ -1280,6 +1445,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             )
         }
     }
+    LaunchedEffect(showSubtitleModal) {
+        if (!showSubtitleModal) subtitleSyncPanel = null
+    }
+    SubtitleSyncPanel(
+        panel = subtitleSyncPanel.takeIf { showSubtitleModal },
+        positionMs = displayedPositionMs,
+        userDelayMs = subtitleDelayMs,
+        onAction = { action -> applySubtitleSyncAction(action) },
+        onDismiss = { subtitleSyncPanel = null },
+    )
     StreamInfoOverlay(
         visible = showStreamInfo,
         addonName = activeProviderName,
@@ -1307,6 +1482,27 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
                 switchPlaybackEngine()
             },
             onDismiss = { showSwitchEngineConfirm = false },
+        )
+    }
+    val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    val onToolbarCustomizerDismiss = {
+        showToolbarCustomizer = false
+        controlsVisible = true
+        controlsActivityTick += 1
+    }
+    if (playerSettings.useLegacyPlayerLayout) {
+        LegacyPlayerButtonsSidePanel(
+            visible = showToolbarCustomizer,
+            topLayout = playerSettings.legacyTopButtons,
+            bottomLayout = playerSettings.legacyBottomButtons,
+            onDismiss = onToolbarCustomizerDismiss,
+        )
+    } else {
+        PlayerToolbarSidePanel(
+            visible = showToolbarCustomizer,
+            layout = playerSettings.toolbarLayout,
+            onLayoutChange = PlayerSettingsRepository::setToolbarLayout,
+            onDismiss = onToolbarCustomizerDismiss,
         )
     }
 }

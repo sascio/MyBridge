@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -36,23 +35,33 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.LocalNuvioListItemSpacing
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioBackButton
+import com.nuvio.app.core.ui.NuvioDragHandle
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.gradientMask
@@ -60,6 +69,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
+import com.nuvio.app.features.home.HomeCatalogRowPlacement
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_homescreen_collection_with_addon
 import nuvio.composeapp.generated.resources.settings_homescreen_display_name
@@ -68,6 +78,11 @@ import nuvio.composeapp.generated.resources.settings_homescreen_hidden
 import nuvio.composeapp.generated.resources.settings_homescreen_not_in_hero
 import nuvio.composeapp.generated.resources.settings_homescreen_pinned
 import nuvio.composeapp.generated.resources.settings_homescreen_pinned_to_top
+import nuvio.composeapp.generated.resources.settings_homescreen_pinned_to_bottom
+import nuvio.composeapp.generated.resources.settings_homescreen_home_placement
+import nuvio.composeapp.generated.resources.settings_homescreen_placement_default
+import nuvio.composeapp.generated.resources.settings_homescreen_pin_top
+import nuvio.composeapp.generated.resources.settings_homescreen_pin_bottom
 import nuvio.composeapp.generated.resources.settings_homescreen_reorder
 import nuvio.composeapp.generated.resources.settings_homescreen_visible
 import org.jetbrains.compose.resources.stringResource
@@ -105,6 +120,64 @@ internal fun SettingsGroup(
     ) {
         Column(content = content)
     }
+}
+
+@Composable
+internal fun Modifier.settingsCardSegment(
+    isFirst: Boolean,
+    isLast: Boolean,
+    isLifted: Boolean = false,
+): Modifier {
+    val tokens = MaterialTheme.nuvio
+    val gap = LocalNuvioListItemSpacing.current ?: tokens.spacing.listGap
+    val radius = NuvioTokens.Radius.card
+    val surfaceColor = tokens.colors.surface
+    val borderColor = tokens.colors.borderSubtle
+    val borderWidth = tokens.borders.hairline
+    val roundTop = isFirst || isLifted
+    val roundBottom = isLast || isLifted
+    val shape = RoundedCornerShape(
+        topStart = if (roundTop) radius else 0.dp,
+        topEnd = if (roundTop) radius else 0.dp,
+        bottomStart = if (roundBottom) radius else 0.dp,
+        bottomEnd = if (roundBottom) radius else 0.dp,
+    )
+    return this
+        .then(
+            if (isLast) {
+                Modifier
+            } else {
+                Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, (placeable.height - gap.roundToPx()).coerceAtLeast(0)) {
+                        placeable.place(0, 0)
+                    }
+                }
+            },
+        )
+        .shadow(elevation = if (isLifted) NuvioTokens.Space.s8 else 0.dp, shape = shape, clip = false)
+        .drawBehind {
+            val cornerRadius = radius.toPx()
+            val top = if (roundTop) 0f else -2 * cornerRadius
+            val bottom = if (roundBottom) size.height else size.height + 2 * cornerRadius
+            val stroke = borderWidth.toPx()
+            clipRect {
+                drawRoundRect(
+                    color = surfaceColor,
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, bottom - top),
+                    cornerRadius = CornerRadius(cornerRadius),
+                )
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(stroke / 2, top + stroke / 2),
+                    size = Size(size.width - stroke, bottom - top - stroke),
+                    cornerRadius = CornerRadius(cornerRadius),
+                    style = Stroke(stroke),
+                )
+            }
+        }
+        .clip(shape)
 }
 
 @Composable
@@ -468,13 +541,13 @@ internal fun HomescreenCatalogRow(
     onExpandedChange: (Boolean) -> Unit,
     onTitleChange: (String) -> Unit,
     onEnabledChange: (Boolean) -> Unit,
-    dragHandleScope: ReorderableCollectionItemScope,
+    onRowPlacementChange: (HomeCatalogRowPlacement) -> Unit,
+    dragHandleScope: ReorderableCollectionItemScope?,
     onPinnedDragAttempt: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
     val verticalPadding = if (isTablet) 18.dp else 16.dp
-    val hapticFeedback = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
@@ -521,12 +594,17 @@ internal fun HomescreenCatalogRow(
                                 stringResource(Res.string.settings_homescreen_hidden)
                             },
                         )
-                        if (item.isCollection) {
-                            if (item.isPinnedToTop) {
+                        when {
+                            item.isPinnedToTop || item.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP -> {
                                 append(" • ")
                                 append(stringResource(Res.string.settings_homescreen_pinned_to_top))
                             }
-                        } else {
+                            item.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM -> {
+                                append(" • ")
+                                append(stringResource(Res.string.settings_homescreen_pinned_to_bottom))
+                            }
+                        }
+                        if (!item.isCollection) {
                             append(" • ")
                             append(
                                 if (item.heroSourceEnabled) {
@@ -565,22 +643,9 @@ internal fun HomescreenCatalogRow(
                             tint = tokens.colors.textMuted.copy(alpha = tokens.opacity.medium),
                         )
                     }
-                } else {
-                    IconButton(
-                        modifier = with(dragHandleScope) {
-                            Modifier.draggableHandle(
-                                onDragStarted = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onDragStopped = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                            )
-                        },
-                        onClick = {},
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
+                } else if (item.canReorder && dragHandleScope != null) {
+                    with(dragHandleScope) {
+                        NuvioDragHandle(
                             contentDescription = stringResource(Res.string.settings_homescreen_reorder),
                             tint = tokens.colors.textMuted,
                         )
@@ -589,25 +654,50 @@ internal fun HomescreenCatalogRow(
             }
         }
 
-        AnimatedVisibility(visible = expanded && !item.isCollection) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = item.customTitle,
-                    onValueChange = onTitleChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(Res.string.settings_homescreen_display_name)) },
-                    placeholder = { Text(item.defaultTitle) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = tokens.colors.borderFocus.copy(alpha = tokens.opacity.strong),
-                        unfocusedBorderColor = tokens.colors.borderDefault.copy(alpha = tokens.opacity.medium),
-                        focusedContainerColor = tokens.colors.surface,
-                        unfocusedContainerColor = tokens.colors.surface,
-                        disabledContainerColor = tokens.colors.surface,
-                    ),
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!item.isCollection) {
+                    OutlinedTextField(
+                        value = item.customTitle, onValueChange = onTitleChange,
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(Res.string.settings_homescreen_display_name)) },
+                        placeholder = { Text(item.defaultTitle) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = tokens.colors.borderFocus.copy(alpha = tokens.opacity.strong),
+                            unfocusedBorderColor = tokens.colors.borderDefault.copy(alpha = tokens.opacity.medium),
+                            focusedContainerColor = tokens.colors.surface, unfocusedContainerColor = tokens.colors.surface,
+                            disabledContainerColor = tokens.colors.surface,
+                        ),
+                    )
+                }
+                Text(
+                    stringResource(Res.string.settings_homescreen_home_placement),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.colors.textMuted,
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { onRowPlacementChange(HomeCatalogRowPlacement.NORMAL) },
+                        enabled = item.rowPlacement != HomeCatalogRowPlacement.NORMAL,
+                    ) {
+                        Text(stringResource(Res.string.settings_homescreen_placement_default))
+                    }
+                    TextButton(
+                        onClick = { onRowPlacementChange(HomeCatalogRowPlacement.PINNED_TOP) },
+                        enabled = item.rowPlacement != HomeCatalogRowPlacement.PINNED_TOP && !item.isPinnedToTop,
+                    ) {
+                        Text(stringResource(Res.string.settings_homescreen_pin_top))
+                    }
+                    TextButton(
+                        onClick = { onRowPlacementChange(HomeCatalogRowPlacement.PINNED_BOTTOM) },
+                        enabled = item.rowPlacement != HomeCatalogRowPlacement.PINNED_BOTTOM && !item.isPinnedToTop,
+                    ) {
+                        Text(stringResource(Res.string.settings_homescreen_pin_bottom))
+                    }
+                }
             }
         }
     }

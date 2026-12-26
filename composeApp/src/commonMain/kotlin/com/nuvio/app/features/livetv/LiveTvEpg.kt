@@ -1,52 +1,21 @@
 package com.nuvio.app.features.livetv
 
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
-import com.nuvio.app.features.addons.httpRequestRaw
-
-internal const val LIVE_TV_EPG_PAST_WINDOW_MILLIS = 3L * 60L * 60L * 1000L
+internal const val LIVE_TV_EPG_PAST_WINDOW_MILLIS = 24L * 60L * 60L * 1000L
 internal const val LIVE_TV_EPG_FUTURE_WINDOW_MILLIS = 48L * 60L * 60L * 1000L
 private const val LIVE_TV_EPG_DEFAULT_DURATION_MILLIS = 60L * 60L * 1000L
-private const val LIVE_TV_EPG_MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
-private const val LIVE_TV_EPG_MAX_XML_BYTES = 160 * 1024 * 1024
-
-private val epgRequestHeaders = mapOf(
-    "Accept" to "application/xml, text/xml, application/gzip, application/octet-stream, */*",
-    "User-Agent" to "Nuvio/1.0",
-)
 
 internal data class LiveTvEpgGuide(
     val programsByEpgKey: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val epgKeysByName: Map<String, String> = emptyMap(),
     val programsByChannelId: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
-)
-
-internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGuide {
-    val xml = downloadXmltv(url)
-    return parseXmltvGuide(
-        xml = xml,
-        windowStartMillis = nowMillis - LIVE_TV_EPG_PAST_WINDOW_MILLIS,
-        windowEndMillis = nowMillis + LIVE_TV_EPG_FUTURE_WINDOW_MILLIS,
-    )
-}
-
-private suspend fun downloadXmltv(url: String): String {
-    val path = url.substringBefore('#').substringBefore('?')
-    if (!path.endsWith(".gz", ignoreCase = true)) {
-        val text = httpGetTextWithHeaders(url, epgRequestHeaders)
-        if (!text.startsWith('\u001F')) return text
+    val channelNamesByEpgKey: Map<String, String> = emptyMap(),
+    val sourceKey: String? = null,
+    val sourceLabel: String = "",
+) {
+    fun choices(): List<LiveTvEpgChoice> {
+        val source = sourceKey ?: return emptyList()
+        return channelNamesByEpgKey.map { (key, name) -> LiveTvEpgChoice("$source|$key", name, key, sourceLabel) }
     }
-    val response = httpRequestRaw(
-        method = "GET",
-        url = url,
-        headers = epgRequestHeaders,
-        body = "",
-        maxResponseBodyBytes = LIVE_TV_EPG_MAX_DOWNLOAD_BYTES,
-    )
-    require(response.status in 200..299) { "Guide request failed with HTTP ${response.status}" }
-    val bytes = response.bodyBytes
-    val isGzip = bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
-    val xmlBytes = if (isGzip) liveTvGunzip(bytes, LIVE_TV_EPG_MAX_XML_BYTES) else bytes
-    return xmlBytes.decodeToString()
 }
 
 internal fun parseXmltvGuide(
@@ -55,6 +24,7 @@ internal fun parseXmltvGuide(
     windowEndMillis: Long,
 ): LiveTvEpgGuide {
     val keysByName = HashMap<String, String>()
+    val channelNames = LinkedHashMap<String, String>()
     val idKeysByName = HashMap<String, String>()
     var index = 0
     while (true) {
@@ -72,10 +42,10 @@ internal fun parseXmltvGuide(
         index = close + 1
         val id = readXmlAttribute(openTag, "id")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotBlank) ?: continue
         val key = liveTvEpgKey(id)
-        if (!selfClosing) {
-            readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name").forEach { name ->
-                normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
-            }
+        val names = if (selfClosing) emptyList() else readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name")
+        channelNames.getOrPut(key) { names.firstOrNull { it.isNotBlank() } ?: id }
+        names.forEach { name ->
+            normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
         }
         epgIdNameCandidates(id).forEach { candidate -> idKeysByName.getOrPut(candidate) { key } }
     }
@@ -102,13 +72,20 @@ internal fun parseXmltvGuide(
         if (startMillis > windowEndMillis) continue
         if (stopMillis != null && stopMillis < windowStartMillis) continue
         val body = xml.substring(tagEnd + 1, close)
-        val title = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: continue
+        val rawTitle = readXmlElementTexts(body, "title", limit = 1).firstOrNull() ?: continue
+        val isNew = hasXmlElement(body, "new")
+        // `<new/>` is carried in the title as " (New)", exactly as the reference does, so the
+        // one NEW rule in the guide covers both the tag and guides that only write it in text.
+        val title = if (isNew && !liveTvTitleSaysNew(rawTitle)) "$rawTitle (New)" else rawTitle
         programs.getOrPut(liveTvEpgKey(channel)) { mutableListOf() } += LiveTvEpgProgram(
             title = title,
             startMillis = startMillis,
             endMillis = stopMillis ?: -1L,
             description = readXmlElementTexts(body, "desc", limit = 1).firstOrNull(),
             category = readXmlElementTexts(body, "category", limit = 1).firstOrNull(),
+            subTitle = readXmlElementTexts(body, "sub-title", limit = 1).firstOrNull(),
+            episode = readEpisodeLabel(body),
+            isNew = isNew,
         )
     }
 
@@ -119,6 +96,7 @@ internal fun parseXmltvGuide(
     return LiveTvEpgGuide(
         programsByEpgKey = finalized,
         epgKeysByName = keysByName.filterValues { it in finalized },
+        channelNamesByEpgKey = channelNames + finalized.keys.filterNot { it in channelNames }.associateWith { it },
     )
 }
 
@@ -140,10 +118,20 @@ internal fun finalizeEpgPrograms(
 internal fun matchEpgToChannels(
     channels: List<LiveTvChannel>,
     guides: List<LiveTvEpgGuide>,
+    assignments: Map<String, String> = emptyMap(),
 ): Map<String, List<LiveTvEpgProgram>> {
     if (guides.isEmpty() || channels.isEmpty()) return emptyMap()
     val result = HashMap<String, List<LiveTvEpgProgram>>()
     channels.forEach { channel ->
+        val assignment = assignments[channel.id]
+        if (assignment != null) {
+            val source = assignment.substringBefore('|')
+            val key = assignment.substringAfter('|', missingDelimiterValue = "")
+            guides.firstOrNull { it.sourceKey == source }?.programsByEpgKey?.get(key)
+                ?.takeIf { it.isNotEmpty() }?.let { result[channel.id] = it }
+            // A stale or unavailable manual mapping must not attach the wrong automatic guide.
+            return@forEach
+        }
         val epgKey = channel.epgId?.trim()?.takeIf(String::isNotBlank)?.let(::liveTvEpgKey)
         val nameKey = normalizeEpgChannelName(channel.name)
         val programs = guides.firstNotNullOfOrNull { guide ->
@@ -318,6 +306,54 @@ private fun readXmlElementTexts(
         index = end + close.length
     }
     return results
+}
+
+/**
+ * Picks the one `<episode-num>` worth showing, with the reference's exact rule:
+ * walk the tags in document order and apply `if (system == "onscreen" || episode == null)
+ * episode = format(...)`. An on-screen label therefore replaces anything already taken,
+ * while a tag that formats to nothing leaves the slot open for the next one.
+ */
+private fun readEpisodeLabel(body: String): String? {
+    val open = "<episode-num"
+    var index = 0
+    var episode: String? = null
+    while (true) {
+        val start = body.indexOf(open, index)
+        if (start < 0) break
+        if (!isXmlTagBoundary(body.getOrNull(start + open.length))) {
+            index = start + open.length
+            continue
+        }
+        val tagEnd = body.indexOf('>', start)
+        if (tagEnd < 0) break
+        if (body[tagEnd - 1] == '/') {
+            index = tagEnd + 1
+            continue
+        }
+        val end = body.indexOf("</episode-num>", tagEnd)
+        if (end < 0) break
+        index = end + 1
+        val openTag = body.substring(start, tagEnd)
+        val system = readXmlAttribute(openTag, "system")?.let(::decodeXmlEntities)?.trim()?.takeIf(String::isNotEmpty)
+        val label = LiveTvEpisodeLabel.fromXmltv(system, decodeXmlText(body.substring(tagEnd + 1, end)))
+        if (system == "onscreen" || episode == null) episode = label
+    }
+    return episode
+}
+
+/** True when the body contains a bare element such as `<new/>` or `<new></new>`. */
+private fun hasXmlElement(body: String, name: String): Boolean {
+    val open = "<$name"
+    var index = 0
+    while (true) {
+        val start = body.indexOf(open, index)
+        if (start < 0) return false
+        index = start + open.length
+        if (!isXmlTagBoundary(body.getOrNull(index))) continue
+        val rest = body.substring(index).trimStart()
+        return rest.startsWith("/>") || rest.startsWith(">")
+    }
 }
 
 private fun decodeXmlText(raw: String): String {

@@ -18,12 +18,11 @@ internal actual fun rememberLiveTvPlaylistFilePicker(
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
             val content = context.contentResolver.openInputStream(uri)
-                ?.bufferedReader()
-                ?.use { it.readText() }
+                ?.use { decodeLiveTvPlaylistBytes(it.readBytes(), context.contentResolver.getType(uri)) }
                 .orEmpty()
             onPlaylistLoaded(uri.displayName(context), content)
         }.onFailure { error ->
-            onError(error.message ?: "Failed to read M3U file.")
+            onError(error.message ?: "Failed to read playlist file.")
         }
     }
 
@@ -37,6 +36,10 @@ internal actual fun rememberLiveTvPlaylistFilePicker(
                     "audio/x-mpegurl",
                     "text/plain",
                     "application/octet-stream",
+                    "application/xspf+xml",
+                    "application/json",
+                    "application/xml",
+                    "text/xml",
                 ),
             )
         }

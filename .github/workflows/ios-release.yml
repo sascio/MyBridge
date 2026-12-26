@@ -143,9 +143,10 @@ jobs:
       IOS_CONFIGURATION: ${{ github.event_name == 'workflow_dispatch' && inputs.configuration || 'Release' }}
       # Kotlin/Native linking needs the large heaps upstream NuvioMobile ships in
       # its gradle.properties; build-ios-ipa.sh applies them to GRADLE_USER_HOME
-      # for this build only.
+      # for this build only. The native compile runs in its own JVM, where
+      # NUVIO_KOTLIN_NATIVE_JVMARGS applies.
       KOTLIN_DAEMON_JVMARGS: -Xmx8192M
-      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx12288M
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx16384M
       NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       # Parity with the Android release job: MDBLIST_CLIENT_ID may also be supplied
       # as its own secret, since runtimeConfigValue() accepts the environment.

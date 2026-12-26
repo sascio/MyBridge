@@ -27,6 +27,7 @@ private enum NuvioComposeHost {
         disablesInteractiveContentPopGesture: Bool = false,
         passesThroughEmptyNavigationBarAreas: Bool = false,
         hidesContainingTabBar: Bool = false,
+        ignoresSideSafeArea: Bool = false,
         verticalBar: VerticalBar? = nil,
         hinge: Hinge? = nil,
         onTabBarControllerAvailable: ((UITabBarController) -> Void)? = nil
@@ -39,6 +40,7 @@ private enum NuvioComposeHost {
             disablesInteractiveContentPopGesture: disablesInteractiveContentPopGesture,
             passesThroughEmptyNavigationBarAreas: passesThroughEmptyNavigationBarAreas,
             hidesContainingTabBar: hidesContainingTabBar,
+            ignoresSideSafeArea: ignoresSideSafeArea,
             verticalBar: verticalBar,
             hinge: hinge,
             onTabBarControllerAvailable: onTabBarControllerAvailable
@@ -52,6 +54,7 @@ final class RootComposeViewController: UIViewController {
     private let disablesInteractiveContentPopGesture: Bool
     private let passesThroughEmptyNavigationBarAreas: Bool
     private let hidesContainingTabBar: Bool
+    private let ignoresSideSafeArea: Bool
     private let hinge: Hinge?
     private let onTabBarControllerAvailable: ((UITabBarController) -> Void)?
     private var immersiveSystemUIObserver: NSObjectProtocol?
@@ -67,6 +70,7 @@ final class RootComposeViewController: UIViewController {
         disablesInteractiveContentPopGesture: Bool,
         passesThroughEmptyNavigationBarAreas: Bool = false,
         hidesContainingTabBar: Bool,
+        ignoresSideSafeArea: Bool,
         verticalBar: VerticalBar?,
         hinge: Hinge?,
         onTabBarControllerAvailable: ((UITabBarController) -> Void)?
@@ -76,6 +80,7 @@ final class RootComposeViewController: UIViewController {
         self.disablesInteractiveContentPopGesture = disablesInteractiveContentPopGesture
         self.passesThroughEmptyNavigationBarAreas = passesThroughEmptyNavigationBarAreas
         self.hidesContainingTabBar = hidesContainingTabBar
+        self.ignoresSideSafeArea = ignoresSideSafeArea
         self.verticalBar = verticalBar
         self.hinge = hinge
         self.onTabBarControllerAvailable = onTabBarControllerAvailable
@@ -163,7 +168,13 @@ final class RootComposeViewController: UIViewController {
     private func updateVerticalBar() {
         let insets = verticalBarInsets
         if let verticalBar {
-            verticalBar.update(start: Double(insets.leading), end: Double(insets.trailing))
+            let safeArea = sideSafeAreaInsets
+            verticalBar.update(
+                start: Double(insets.leading),
+                end: Double(insets.trailing),
+                safeStart: Double(safeArea.leading),
+                safeEnd: Double(safeArea.trailing)
+            )
         } else {
             leadingConstraint?.constant = insets.leading
             trailingConstraint?.constant = -insets.trailing
@@ -182,6 +193,18 @@ final class RootComposeViewController: UIViewController {
         default:
             return .zero
         }
+    }
+
+    private var sideSafeAreaInsets: NSDirectionalEdgeInsets {
+        guard !ignoresSideSafeArea else { return .zero }
+        let insets = view.safeAreaInsets
+        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return NSDirectionalEdgeInsets(
+            top: 0,
+            leading: isRightToLeft ? insets.right : insets.left,
+            bottom: 0,
+            trailing: isRightToLeft ? insets.left : insets.right
+        )
     }
 
     override var childForHomeIndicatorAutoHidden: UIViewController? {
@@ -1282,6 +1305,7 @@ struct DetailComposeView: UIViewControllerRepresentable {
     let usesTabletFloatingTabBar: Bool
     let coordinator: TabNavigationCoordinator
     let appCoordinator: AppNavigationCoordinator
+    let libraryToolbarItem: LibraryToolbarItem
 
     func makeUIViewController(context: Context) -> UIViewController {
         if route is PlayerRoute {
@@ -1331,12 +1355,14 @@ struct DetailComposeView: UIViewControllerRepresentable {
             useNativeTabBar: usesNativeTabBar,
             useTabletFloatingTabBar: usesTabletFloatingTabBar,
             verticalBar: verticalBar,
-            hinge: hinge
+            hinge: hinge,
+            libraryToolbarItem: libraryToolbarItem
         )
         return NuvioComposeHost.wrap(
             controller,
             disablesInteractiveContentPopGesture: true,
             passesThroughEmptyNavigationBarAreas: true,
+            ignoresSideSafeArea: route is PlayerRoute,
             verticalBar: verticalBar,
             hinge: route is PlayerRoute ? hinge : nil
         )
@@ -1427,12 +1453,76 @@ private struct NativeToolbarReadabilityFade: View {
 }
 
 @available(iOS 16.0, *)
+final class NativeToolbarStore: ObservableObject {
+    static let shared = NativeToolbarStore()
+    @Published private(set) var version = 0
+
+    private init() {
+        NativeToolbarActions.shared.addListener { [weak self] in
+            DispatchQueue.main.async { self?.version += 1 }
+        }
+    }
+}
+
+private struct NativeToolbarUIKitButton: UIViewRepresentable {
+    let systemImage: String
+    let label: String
+    let onTap: () -> Void
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+
+        init(onTap: @escaping () -> Void) {
+            self.onTap = onTap
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap)
+    }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
+        button.tintColor = .label
+        configure(button)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.onTap = onTap
+        configure(button)
+    }
+
+    private func configure(_ button: UIButton) {
+        let symbol = UIImage.SymbolConfiguration(pointSize: 17, weight: .regular, scale: .large)
+        button.setImage(UIImage(systemName: systemImage, withConfiguration: symbol), for: .normal)
+        button.accessibilityLabel = label
+    }
+
+    @available(iOS 16.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
+        CGSize(width: 36, height: 36)
+    }
+}
+
 private struct DetailDestinationView: View {
     let wrapper: RouteWrapper
+    @ObservedObject private var toolbarStore = NativeToolbarStore.shared
     let usesNativeTabBar: Bool
     let usesTabletFloatingTabBar: Bool
     @ObservedObject var coordinator: TabNavigationCoordinator
     @ObservedObject var appCoordinator: AppNavigationCoordinator
+    @StateObject private var libraryToolbar = LibraryToolbarModel()
+
+    private var toolbarActions: [NativeToolbarAction] {
+        _ = toolbarStore.version
+        return NativeToolbarActions.shared.actionsFor(owner: wrapper.route)
+    }
 
     private var usesComposeNavigationHeader: Bool {
         wrapper.route is DetailRoute || wrapper.route is StreamRoute
@@ -1453,7 +1543,8 @@ private struct DetailDestinationView: View {
                 usesNativeTabBar: usesNativeTabBar,
                 usesTabletFloatingTabBar: usesTabletFloatingTabBar,
                 coordinator: coordinator,
-                appCoordinator: appCoordinator
+                appCoordinator: appCoordinator,
+                libraryToolbarItem: libraryToolbar.item
             )
             .ignoresSafeArea(
                 .all,
@@ -1471,6 +1562,30 @@ private struct DetailDestinationView: View {
             if usesComposeNavigationHeader {
                 ToolbarItem(placement: .principal) {
                     Color.clear.frame(width: 1, height: 1)
+                }
+            }
+            if !toolbarActions.isEmpty {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    ForEach(toolbarActions, id: \.id) { action in
+                        NativeToolbarUIKitButton(
+                            systemImage: action.systemImage,
+                            label: action.label
+                        ) {
+                            NativeToolbarActions.shared.perform(owner: wrapper.route, actionId: action.id)
+                        }
+                    }
+                }
+            }
+            if libraryToolbar.isVisible {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        libraryToolbar.item.toggle()
+                    } label: {
+                        Label(
+                            libraryToolbar.label,
+                            image: libraryToolbar.isSaved ? "Bookmark" : "Add"
+                        )
+                    }
                 }
             }
         }
@@ -1496,6 +1611,23 @@ private struct DetailDestinationView: View {
             content.navigationSubtitle(wrapper.route.subtitle ?? "")
         } else {
             content
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private final class LibraryToolbarModel: ObservableObject {
+    let item = LibraryToolbarItem()
+    @Published private(set) var isVisible = false
+    @Published private(set) var isSaved = false
+    @Published private(set) var label = ""
+
+    init() {
+        item.observe { [weak self] in
+            guard let self else { return }
+            isVisible = item.isVisible
+            isSaved = item.isSaved
+            label = item.label
         }
     }
 }
