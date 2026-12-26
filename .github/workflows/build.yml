@@ -303,7 +303,48 @@ jobs:
           # Short sha keeps the About footer readable; the run id makes it unique.
           export STREAMBRIDGE_CI_BUILD="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
           echo "CI build stamp: ${STREAMBRIDGE_CI_BUILD}"
-          ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease --stacktrace 2>&1 | tee -a gradle-build.log
+          # Runs 51764369465, 51862028200, and 51867000707 all stalled indefinitely
+          # when :androidApp:packageFullDebug overlapped with release R8/L8/packaging
+          # in the same Gradle daemon. Run each variant sequentially in a fresh
+          # JVM with a bounded watchdog (and thread dump on hang) so a stall fails
+          # fast with diagnostics instead of burning the 240-minute job timeout.
+          run_gradle_variant() {
+            local task="$1"
+            local limit_secs="$2"
+            local log_tmp
+            log_tmp="$(mktemp)"
+            echo "::group::Gradle ${task}"
+            ./gradlew "${task}" --no-daemon --max-workers=2 --console=plain --stacktrace >"${log_tmp}" 2>&1 &
+            local gpid=$!
+            local elapsed=0
+            local status=0
+            while kill -0 "${gpid}" 2>/dev/null; do
+              if [ "${elapsed}" -ge "${limit_secs}" ]; then
+                echo "::error::${task} exceeded ${limit_secs}s; dumping JVM threads and terminating."
+                cat "${log_tmp}" | tee -a gradle-build.log
+                for jpid in $(pgrep -x java || true); do
+                  echo "=== jstack ${jpid} ==="
+                  jstack "${jpid}" 2>&1 | head -n 120 || true
+                done
+                kill -TERM "${gpid}" 2>/dev/null || true
+                sleep 10
+                kill -KILL "${gpid}" 2>/dev/null || true
+                rm -f "${log_tmp}"
+                echo "::endgroup::"
+                return 124
+              fi
+              sleep 15
+              elapsed=$((elapsed + 15))
+            done
+            wait "${gpid}" || status=$?
+            cat "${log_tmp}" | tee -a gradle-build.log
+            rm -f "${log_tmp}"
+            echo "::endgroup::"
+            return "${status}"
+          }
+          ./gradlew --stop >/dev/null 2>&1 || true
+          run_gradle_variant :androidApp:assembleFullDebug 1500
+          run_gradle_variant :androidApp:assembleFullRelease 2100
 
       # Fail before uploading anything if a credential leaked into the build tree.
       # local.properties is gitignored and no artifact step uploads the repo root,
