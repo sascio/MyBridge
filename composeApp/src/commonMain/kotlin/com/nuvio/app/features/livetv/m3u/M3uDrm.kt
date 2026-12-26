@@ -3,6 +3,10 @@ package com.nuvio.app.features.livetv.m3u
 import com.nuvio.app.features.player.PlaybackDrm
 import com.nuvio.app.features.player.PlaybackDrmScheme
 import com.nuvio.app.features.player.parseKodiDrm
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** A resolved request header set, capitalised the way HTTP servers expect. */
 internal fun normalizeHeaderName(key: String): String = when (key.trim().lowercase()) {
@@ -109,10 +113,15 @@ internal data class M3uDrm(
  */
 internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
     val legacy = props["drm_legacy"]?.split('|', limit = 2)
-    val raw = (props["license_key"] ?: legacy?.getOrNull(1)).orEmpty().trim()
-    val type = (props["license_type"] ?: props["drm"] ?: legacy?.firstOrNull())?.lowercase()
+    val drmProp = props["drm"]?.trim()
+    val drmJson = drmProp?.takeIf { it.startsWith("{") }
+    val raw = (props["license_key"]?.takeIf { it.isNotBlank() }
+        ?: legacy?.getOrNull(1)
+        ?: drmJson).orEmpty().trim()
+    val type = (props["license_type"] ?: drmProp?.takeUnless { it.startsWith("{") } ?: legacy?.firstOrNull())?.lowercase()
         ?: when {
             raw.isBlank() -> return null
+            drmJson != null && drmJson.contains("clearkey", ignoreCase = true) -> "clearkey"
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> "unsupported"
             else -> "clearkey"
         }
@@ -130,9 +139,34 @@ internal fun drmFromKodiProps(props: Map<String, String>): M3uDrm? {
     props["license_headers"]?.takeIf { it.isNotBlank() }?.let { parseHeaderPairs(it, headers) }
     return M3uDrm(
         scheme = scheme,
-        // ClearKey keeps the raw "kid:key" text: it is key material, not a URL.
-        license = if (scheme == "clearkey") raw else license,
+        // ClearKey keeps raw "kid:key" pairs, JWK sets, or extracts pairs from Kodi's JSON keyids form.
+        license = if (scheme == "clearkey") {
+            clearKeyLicense(if (raw.startsWith("{")) raw else license)
+        } else {
+            license
+        },
         licenseHeaders = headers,
         manifestType = props["manifest_type"]?.lowercase(),
     )
+}
+
+/**
+ * Normalizes ClearKey declarations: `"kid:key"` pairs (kept as-is), JWK key sets
+ * (`{"keys":[...]}` kept as-is), or Kodi's `{"org.w3.clearkey":{"license":{"keyids":{kid:key}}}}`
+ * (converted to `"kid:key"` pairs).
+ */
+private fun clearKeyLicense(raw: String): String {
+    if (!raw.startsWith("{")) return raw
+    val root = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return raw
+    if (root.containsKey("keys")) return raw
+    val keyids = ((root["org.w3.clearkey"] as? JsonObject)?.get("license") as? JsonObject)
+        ?.get("keyids") as? JsonObject
+        ?: (root["license"] as? JsonObject)?.get("keyids") as? JsonObject
+        ?: root["keyids"] as? JsonObject
+        ?: return raw
+    val pairs = keyids.entries.mapNotNull { (kid, value) ->
+        val key = (value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (kid.isNotBlank() && key != null) "$kid:$key" else null
+    }
+    return pairs.joinToString(",").ifBlank { raw }
 }

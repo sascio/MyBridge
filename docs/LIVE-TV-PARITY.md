@@ -247,3 +247,22 @@ Test fix: `LiveTvFixturePlaybackTest.customGroupCanShowAChannelFromAHiddenProvid
 previously matched the search `OutlinedTextField` containing `"Fixture Sport"` instead of
 the toggleable checkbox row (`expected:<[live:...:1]> but was:<[]>`); it now targets
 `hasText("Fixture Sport") and isToggleable()`.
+
+### Nuvio-One-M 1.1.0-beta11.1 mobile Live TV UI & core additions
+
+Ported from `zoga2o3-ops/Nuvio-One-M` (`1.1.0-beta11.1`, `84d55096d`; `1.1.0-beta11 -> 1.1.0-beta11.1` had zero Live TV file changes) using StreamBridge theme tokens in `commonMain` so Android and iOS share the same layout and behavior:
+
+| Area | File(s) | Scope |
+|---|---|---|
+| Mobile Now & Next hero + monogram fallback + quality badge | `features/livetv/LiveTvNowNextHero.kt` | Gradient Now & Next hero card (channel logo/monogram, current show/category, time range, Play pill, 4dp progress bar, Favorites/Multiview/Guide quick chips), `LiveTvMonogramLogo`, and `liveTvQualityBadge` (`4K`/`FHD`/`HD`/`SD` whole-word match) |
+| Rounded icon-pill section tabs | `features/livetv/LiveTvScreen.kt` (`LiveTvSectionTabs`) | Icon + label pills for Channels, Guide, Sports, On Demand, plus an icon-only Recordings shortcut pill (`live-tv-section:recordings`) |
+| Compact channel rows & 16:10 grid | `features/livetv/LiveTvScreen.kt`, `LiveTvPanelFilterChip.kt` | Horizontal row cards (`66x48dp` monogram logo, separate muted channel number, quality badge, catch-up indicator, inline EPG progress + Next line, direct tap-to-tune, compact favorite + guide buttons), `16:10` grid tiles, `Channels <count>` header with Grid/List toggle, Multiview `SmallFloatingActionButton`, and compact `8dp` filter chips |
+| Kodi JSON ClearKey parsing | `features/livetv/m3u/M3uDrm.kt`, `M3uPlaybackDrmTest.kt` | Parses `drm={"org.w3.clearkey":{"license":{"keyids":{...}}}}`, `license.keyids`, top-level `keyids`, and `drm_legacy` fallback into `"kid:key"` pairs |
+| Catch-up days cap helper | `features/livetv/LiveTvCatchup.kt` | `applyLiveTvCatchupDaysCap(catchup, capDays)` pure helper with unit tests |
+| Recording resume & watched codec | `features/livetv/recording/LiveTvRecordingResumeCodec.kt` | Pure-Kotlin stored-value format (`<pos>,<dur>,<ts>`, `W,<ts>`, `X,<ts>`) and cross-device merge rules (zero JVM APIs), tested in `LiveTvOneMAdditionsTest.kt` |
+
+### Upstream release audit (`2026-12-26`)
+
+- **Nuvio Official `1.1.0-beta.11` (`d1f88ea7`):** Core PRs ported in `84365bb`. Intentionally skipped: `#3138` (StreamBridge's 8 MB stack thread in `PluginRuntime.ios.kt` is stronger) and `#3114` (preserves StreamBridge's `TraktRefreshCoordinator`), plus optional i18n packs and `store-beta.json`. Post-`beta.11` commits on `cmp-rewrite` through `b44e8039` (`bb409992`, `#3026`, `#3101`, `#3044`) are left for a follow-up sync so this release tracks the `beta.11` tag cleanly.
+- **Nuvio Enhanced `1.1.0-beta.11` (`a69544a0`):** Post-`beta.10` fix `54630d1a` is ported. The two Enhanced-only commits in `beta.11` are intentionally not ported: `99e7cffd` (adds "Enhanced" branding to the launch animation, excluded for StreamBridge identity) and `812ba940` (targets upstream Lottie `LaunchAnimation.kt`; StreamBridge uses `StreamBridgeBrandLockup` in `AppIntroContent.kt`).
+- **iOS simulator test fix:** `AppUpdaterRepository.selectUpdate` and `chooseBestApkAsset` accept an optional `packageExtension` parameter (defaulting to `AppUpdaterPlatform.packageExtension`) so `AppUpdaterRepositoryTest` validates both `.apk` and `.ipa` selection on Kotlin/Native.

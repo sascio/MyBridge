@@ -100,6 +100,14 @@ the app.
 - Added low-heap Live TV memory policy, bounded guide cleanup gate, cooperative
   work pacing, playlist retry backoff, multiview initial-channel pane tracking,
   and sports index budget limits.
+- Redesigned the mobile Live TV screen with a Now & Next hero card (quick Play,
+  Favorites, Multiview and Guide actions), rounded icon-pill section tabs,
+  compact filter chips, a compact horizontal channel row layout with monogram
+  logo fallbacks, channel numbers, resolution badges (`4K`/`FHD`/`HD`/`SD`),
+  catch-up indicators, inline EPG progress bars, and a Multiview quick button.
+- Added support for Kodi-style JSON ClearKey `keyids` DRM declarations, a
+  catch-up retention cap helper, and a cross-device recording resume/watched
+  merge codec.
 
 ### Security, stability and tracker fixes
 

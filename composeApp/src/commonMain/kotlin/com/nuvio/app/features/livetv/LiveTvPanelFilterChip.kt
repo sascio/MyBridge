@@ -27,23 +27,18 @@ internal fun LiveTvPanelFilterChip(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
-            .clip(tokens.shapes.chip)
+            .clip(shape)
             .background(if (selected) tokens.colors.overlaySelected else tokens.colors.surface)
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.border(
-                        width = NuvioTokens.Border.thin,
-                        color = tokens.colors.borderSubtle,
-                        shape = tokens.shapes.chip,
-                    )
-                },
+            .border(
+                width = NuvioTokens.Border.thin,
+                color = if (selected) tokens.colors.accent.copy(alpha = 0.55f) else tokens.colors.borderSubtle,
+                shape = shape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -58,8 +53,8 @@ internal fun LiveTvPanelFilterChip(
         if (count != null) {
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) tokens.colors.accent.copy(alpha = 0.75f) else tokens.colors.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) tokens.colors.accent.copy(alpha = 0.8f) else tokens.colors.textMuted,
                 maxLines = 1,
             )
         }

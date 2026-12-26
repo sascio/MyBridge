@@ -51,4 +51,19 @@ class M3uPlaybackDrmTest {
         assertNull(clear.drm)
         assertEquals("mpd", clear.streamType)
     }
+
+    @Test
+    fun kodiJsonClearKeyKeyIdsNormalizeToPairs() {
+        val playlist = """
+            #KODIPROP:inputstream.adaptive.drm={"org.w3.clearkey":{"license":{"keyids":{"$kid":"$key"}}}}
+            #EXTINF:-1,ClearKey JSON
+            https://stream.example.test/clearkey.mpd
+        """.trimIndent()
+        val entry = M3uParser.parse(playlist).channels.single()
+        val drm = assertNotNull(entry.drm)
+        assertEquals("clearkey", drm.scheme)
+        assertEquals("$kid:$key", drm.license)
+        val playback = assertNotNull(parseKodiDrm(drm.scheme, drm.license))
+        assertEquals(mapOf(kid to key), playback.clearKeys)
+    }
 }
