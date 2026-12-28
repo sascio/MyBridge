@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassStyle
+import com.nuvio.app.core.ui.glass.navigationGlassTint
+import com.nuvio.app.core.ui.glass.navigationGlassRim
 import com.nuvio.app.core.ui.glass.SolidGlassBar
 import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
@@ -127,6 +129,8 @@ internal fun FloatingNavigationBar(
     )
     val tokens = MaterialTheme.nuvio
     val accentColor = tokens.colors.accent
+    val solidSelectionPillFill = navigationGlassTint(Color.Black, accentColor, 0.34f)
+    val solidSelectionPillEdge = navigationGlassRim(accentColor).copy(alpha = 0.28f)
     val selectionHighlightBase = tokens.colors.surface.copy(alpha = NuvioTokens.Opacity.medium)
     val selectionHighlightFill = accentColor.copy(alpha = accentColor.alpha * 0.2f)
     val selectionHighlightRim = remember(accentColor) {
@@ -546,12 +550,12 @@ internal fun FloatingNavigationBar(
                                                     drawJellyPill(
                                                         motion.frame,
                                                         items.size,
-                                                        SolidSelectionPillFill,
+                                                        solidSelectionPillFill,
                                                         accentColor.copy(alpha = accentColor.alpha * glowStrength),
                                                     ) { this@drawWithContent.drawContent() }
                                                     drawPath(
                                                         path = jellyPillPath(motion.frame, items.size),
-                                                        color = SolidSelectionPillEdge,
+                                                        color = solidSelectionPillEdge,
                                                         style = Stroke(1.dp.toPx()),
                                                     )
                                                 }
@@ -691,6 +695,3 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
         }
     }
 }
-
-private val SolidSelectionPillFill = Color.Black.copy(alpha = 0.34f)
-private val SolidSelectionPillEdge = Color.White.copy(alpha = 0.28f)
