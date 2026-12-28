@@ -125,8 +125,13 @@ run_with_yaml "production tracking credential gates and optional Trakt" python3 
 run_with_yaml "tracking credentials are decoded into the Android build" python3 scripts/tests/tracking-credential-injection-test.py
 run "APK identity, version and checksums are read from the APK" python3 scripts/tests/apk-identity-report-test.py
 run "the packaged APK is inspected for credential key shapes" python3 scripts/tests/apk-credential-inspect-test.py
+run "fast ARM64 package and signing validation" python3 scripts/tests/fast-arm64-apk-test.py
+run "debug map register-aware credential checks" python3 scripts/tests/debug-credential-inspect-test.py
 run "the packaged APK carries no PublicMetaDB API key" python3 scripts/tests/apk-no-publicmetadb-key-test.py
 run "the unreleased changelog is intact and honest" python3 scripts/tests/unreleased-changelog-test.py
+run "the Live TV emulator preserves test failures" python3 scripts/tests/live-tv-emulator-script-test.py
+run "the Live TV emulator requires executed fixture tests" python3 scripts/tests/live-tv-instrumentation-report-test.py
+run "the Kotlin source preflight catches its own error classes" python3 scripts/tests/kotlin-source-preflight-test.py
 run "commonTest stays compilable for Kotlin/Native" python3 scripts/tests/common-test-portability-test.py
 run "independent preflight asset inspection" python3 scripts/tests/preflight-assets-test.py
 run "iOS production signing and provisioning" python3 scripts/tests/ios-signing-test.py

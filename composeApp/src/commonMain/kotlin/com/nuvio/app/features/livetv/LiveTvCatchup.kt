@@ -30,6 +30,18 @@ data class LiveTvCatchup(
 }
 
 /**
+ * Clamps [catchup]'s archive retention window to [capDays] when [capDays] is positive
+ * and smaller than the playlist's declared days (ported from Nuvio-One-M 1.1.0-beta11).
+ */
+internal fun applyLiveTvCatchupDaysCap(
+    catchup: LiveTvCatchup?,
+    capDays: Int,
+): LiveTvCatchup? {
+    if (catchup == null || capDays <= 0 || catchup.days <= capDays) return catchup
+    return catchup.copy(days = capDays)
+}
+
+/**
  * Whether [programme] can still be replayed from [channel]'s archive at [nowMillis].
  *
  * A programme that has not finished is live, not archived — its end is in the

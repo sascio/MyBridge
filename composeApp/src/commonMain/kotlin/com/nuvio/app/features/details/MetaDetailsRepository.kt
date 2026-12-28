@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -10,6 +11,7 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
+import com.nuvio.app.features.downloads.OfflineMetadataRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -60,7 +62,11 @@ object MetaDetailsRepository {
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
-    private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
+    private val cachedMetaByRequestKey = MetaCacheLru<CachedMetaEntry>(
+        maxEntries = MAX_CACHED_META_ENTRIES,
+        maxWeight = MAX_CACHED_META_VIDEOS,
+        weigh = { entry -> 1 + maxOf(entry.baseMeta.videos.size, entry.metaScreenMeta?.videos?.size ?: 0) },
+    )
 
     fun load(type: String, id: String) {
         log.d { "load() called — type=$type id=$id" }
@@ -121,6 +127,20 @@ object MetaDetailsRepository {
             return
         }
 
+        val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+        val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
+
+        if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
+        if (savedOfflineMeta != null) {
+            if (currentState.meta?.type != type || currentState.meta.id != id) {
+                log.d { "Using saved download metadata while refreshing for type=$type id=$id" }
+                _uiState.value = MetaDetailsUiState(
+                    isLoading = true,
+                    meta = savedOfflineMeta.withUnreleasedFilter(),
+                )
+            }
+        }
+
         if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Skipping reload for current meta type=$type id=$id")
@@ -135,7 +155,9 @@ object MetaDetailsRepository {
         }
 
         activeRequestKey = requestKey
-        _uiState.value = MetaDetailsUiState(isLoading = true)
+        if (savedOfflineMeta == null) {
+            _uiState.value = MetaDetailsUiState(isLoading = true)
+        }
 
         scope.launch {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -155,6 +177,8 @@ object MetaDetailsRepository {
                     )
                     return@launch
                 }
+
+                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta")) return@launch
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
@@ -193,6 +217,8 @@ object MetaDetailsRepository {
                 return@launch
             }
 
+            if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Failed to load meta from all providers")) return@launch
+
             InAppLogger.error("Metadata/MetaDetailsRepository", "Failed to load meta from all providers type=$type id=$id lookup=$metaLookupId")
             _uiState.value = MetaDetailsUiState(
                 errorMessage = getString(Res.string.details_load_failed_all_addons),
@@ -201,19 +227,38 @@ object MetaDetailsRepository {
         }
     }
 
+    /** Publishes saved offline details as the final metadata fallback. */
+    private fun publishSavedOfflineMeta(
+        savedMeta: MetaDetails?,
+        type: String,
+        id: String,
+        requestKey: String,
+        reason: String,
+    ): Boolean {
+        savedMeta ?: return false
+        log.i { "$reason, using saved download metadata type=$type id=$id" }
+        _uiState.value = MetaDetailsUiState(meta = savedMeta.withUnreleasedFilter())
+        activeRequestKey = requestKey
+        return true
+    }
+
     fun peek(type: String, id: String): MetaDetails? {
         val requestKey = "$type:$id"
         val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
         if (currentMeta != null) return currentMeta
 
-        val cachedEntry = cachedMetaByRequestKey[requestKey] ?: return null
-        val cachedMeta = cachedEntry.metaScreenMeta
-            ?.takeIf {
-                cachedEntry.metaScreenSettingsFingerprint ==
-                    buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
-            }
-            ?: cachedEntry.baseMeta
-        return cachedMeta.withUnreleasedFilter()
+        val cachedEntry = cachedMetaByRequestKey[requestKey]
+        if (cachedEntry != null) {
+            val cachedMeta = cachedEntry.metaScreenMeta
+                ?.takeIf {
+                    cachedEntry.metaScreenSettingsFingerprint ==
+                        buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+                }
+                ?: cachedEntry.baseMeta
+            return cachedMeta.withUnreleasedFilter()
+        }
+
+        return OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
     }
 
     suspend fun withPreferredMoreLikeThis(
@@ -231,6 +276,10 @@ object MetaDetailsRepository {
 
     fun clearCachedMetadata() {
         cachedMetaByRequestKey.clear()
+    }
+
+    fun trimCachedMetadata() {
+        cachedMetaByRequestKey.retainOnly(activeRequestKey)
     }
 
     fun clear() {
@@ -259,19 +308,13 @@ object MetaDetailsRepository {
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
         val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
 
-        for (manifest in manifests) {
-            val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+        val meta = resolveMetaFromManifests(type, manifests) { manifest ->
+            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
                 tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
-            }
-            if (result != null) {
-                if (cacheResult) {
-                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
-                }
-                return result
             }
         }
 
-        return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
+        return (meta ?: tryFetchTmdbFallbackMeta(type = type, id = id))?.also { result ->
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
             }
@@ -408,6 +451,8 @@ object MetaDetailsRepository {
     }
 
     private const val FETCH_TIMEOUT_MS = 5_000L
+    private const val MAX_CACHED_META_ENTRIES = 30
+    private const val MAX_CACHED_META_VIDEOS = 1_500
     private const val ADDON_META_TIMEOUT_MS = 10_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
@@ -435,14 +480,14 @@ object MetaDetailsRepository {
                 }
             }
         }
-        var selected: Pair<AddonManifest, MetaDetails>? = null
-        for ((index, attempt) in attempts.withIndex()) {
-            val meta = attempt.await() ?: continue
-            selected = manifests[index] to meta
-            break
+        var baseIndex: Int? = null
+        val resolved = resolveMetaFromManifests(type, manifests.indices.toList()) { index ->
+            attempts[index].await()?.also { if (baseIndex == null) baseIndex = index }
         }
         attempts.forEach { it.cancel() }
-        val (manifest, meta) = selected ?: run {
+        val manifest = baseIndex?.let(manifests::get)
+        val meta = resolved
+        if (manifest == null || meta == null) {
             tmdbWarmup.cancel()
             return@coroutineScope null
         }
@@ -605,6 +650,7 @@ object MetaDetailsRepository {
     ) {
         val cachedEntry = CachedMetaEntry(baseMeta = meta)
         cachedMetaByRequestKey[requestKey] = cachedEntry
+        OfflineMetadataRepository.onMetaLoaded(meta)
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
             _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
@@ -829,6 +875,39 @@ object MetaDetailsRepository {
         return com.nuvio.app.features.simkl.SimklAuthRepository.isAuthenticated.value
     }
 
+    internal suspend fun <T> resolveMetaFromManifests(
+        requestedType: String,
+        manifests: List<T>,
+        fetchMeta: suspend (T) -> MetaDetails?,
+    ): MetaDetails? {
+        val isSeries = normalizeMoreLikeThisType(requestedType) == "series"
+        var preferred: MetaDetails? = null
+        for (manifest in manifests) {
+            val meta = fetchMeta(manifest) ?: continue
+            if (!isSeries) return meta
+            val series = if (meta.type == "series") meta else meta.copy(type = "series")
+            if (series.groupedEpisodesForDisplay().isEmpty()) {
+                if (preferred == null) preferred = meta
+                continue
+            }
+            val first = preferred ?: return series
+            return first.copy(
+                type = "series",
+                name = first.name.ifBlank { series.name },
+                poster = first.poster?.takeIf { it.isNotBlank() } ?: series.poster,
+                background = first.background?.takeIf { it.isNotBlank() } ?: series.background,
+                logo = first.logo?.takeIf { it.isNotBlank() } ?: series.logo,
+                description = first.description?.takeIf { it.isNotBlank() } ?: series.description,
+                imdbId = first.imdbId?.takeIf { it.isNotBlank() } ?: series.imdbId,
+                defaultVideoId = first.defaultVideoId?.takeIf { it.isNotBlank() } ?: series.defaultVideoId,
+                videos = series.videos,
+                seasonPosters = series.seasonPosters + first.seasonPosters,
+                hasScheduledVideos = first.hasScheduledVideos || series.hasScheduledVideos,
+            )
+        }
+        return preferred
+    }
+
     private fun normalizeMoreLikeThisType(value: String?): String? =
         when (value?.trim()?.lowercase()) {
             "movie", "film" -> "movie"
@@ -853,37 +932,40 @@ object MetaDetailsRepository {
     }
 
    
-    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
-        val meta = _uiState.value.meta ?: return emptyList()
-        val videosWithStreams = meta.videos.filter { it.streams.isNotEmpty() }
-        if (videosWithStreams.isEmpty()) return emptyList()
+    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> =
+        _uiState.value.meta?.findEmbeddedStreams(videoId).orEmpty()
+}
 
-        val directMatch = videosWithStreams.firstOrNull { it.id == videoId }
-        if (directMatch != null) return directMatch.streams
+/** Streams the addon embedded in this title's metadata for [videoId], if any. */
+internal fun MetaDetails.findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
+    val videosWithStreams = videos.filter { it.streams.isNotEmpty() }
+    if (videosWithStreams.isEmpty()) return emptyList()
 
-        val parts = videoId.split(":")
-        if (parts.size >= 3) {
-            val season = parts[parts.size - 2].toIntOrNull()
-            val episode = parts[parts.size - 1].toIntOrNull()
-            if (season != null && episode != null) {
-                val episodeMatch = videosWithStreams.firstOrNull { it.season == season && it.episode == episode }
-                if (episodeMatch != null) return episodeMatch.streams
-            }
+    val directMatch = videosWithStreams.firstOrNull { it.id == videoId }
+    if (directMatch != null) return directMatch.streams
+
+    val parts = videoId.split(":")
+    if (parts.size >= 3) {
+        val season = parts[parts.size - 2].toIntOrNull()
+        val episode = parts[parts.size - 1].toIntOrNull()
+        if (season != null && episode != null) {
+            val episodeMatch = videosWithStreams.firstOrNull { it.season == season && it.episode == episode }
+            if (episodeMatch != null) return episodeMatch.streams
         }
-
-        val prefixMatch = videosWithStreams.firstOrNull { it.id.startsWith("$videoId:") }
-        if (prefixMatch != null) return prefixMatch.streams
-
-        if (videoId == meta.id && videosWithStreams.size == 1) {
-            return videosWithStreams.first().streams
-        }
-
-        if (videoId == meta.id && videosWithStreams.isNotEmpty()) {
-            return videosWithStreams.flatMap { it.streams }
-        }
-
-        return emptyList()
     }
+
+    val prefixMatch = videosWithStreams.firstOrNull { it.id.startsWith("$videoId:") }
+    if (prefixMatch != null) return prefixMatch.streams
+
+    if (videoId == id && videosWithStreams.size == 1) {
+        return videosWithStreams.first().streams
+    }
+
+    if (videoId == id && videosWithStreams.isNotEmpty()) {
+        return videosWithStreams.flatMap { it.streams }
+    }
+
+    return emptyList()
 }
 
 /**

@@ -45,7 +45,7 @@ Environment:
 | Enhanced MPVKit overlay | `https://github.com/luqmanfadlli/MPVKit` revision `359a885342d4eeda757f8e1d2c24fb01fe6d39c2`; the reviewed three-file delta is applied from [`scripts/patches/mpvkit-enhanced-0.6.13.patch`](../scripts/patches/mpvkit-enhanced-0.6.13.patch), SHA-256 `cc058085ecfaf65459b71c1d0b3e197cf4f3424a43680a12ebb33f178e0c1c36` |
 | `NUVIO_GRADLE_JVMARGS` | Gradle daemon heap for the iOS build (default `-Xmx12288M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=2048m`) |
 | `NUVIO_KOTLIN_DAEMON_JVMARGS` | Kotlin compile daemon heap (default `-Xmx8192M`) |
-| `NUVIO_KOTLIN_NATIVE_JVMARGS` | Kotlin/Native compiler heap (default `-Xmx12288M`) |
+| `NUVIO_KOTLIN_NATIVE_JVMARGS` | Kotlin/Native compiler heap (default `-Xmx16384M`) |
 
 `scripts/prepare-ios-dependencies.sh` downloads the pinned **Nuvio Engine
 0.1.6** Apple XCFramework (checksum verified) and prepares the MPVKit local Swift
@@ -81,10 +81,17 @@ Kotlin daemon); with it the release link died with
 `GRADLE_USER_HOME/gradle.properties` (a file Gradle gives precedence over the
 project one) before it starts `xcodebuild`, using the heaps upstream NuvioMobile
 ships in its own `gradle.properties`: `org.gradle.jvmargs=-Xmx12288M`,
-`kotlin.daemon.jvmargs=-Xmx8192M`, `kotlin.native.jvmArgs=-Xmx12288M`. The values
+`kotlin.daemon.jvmargs=-Xmx8192M`, `kotlin.native.jvmArgs=-Xmx16384M`. The values
 are also passed to that build as Gradle properties, and can be overridden with
-the three variables in the table above. Android builds never read this profile:
-they use the project's `gradle.properties` unchanged.
+the three variables in the table above. The profile also sets
+`kotlin.native.disableCompilerDaemon=true` so the Kotlin/Native compile runs in
+its own JVM: in-process it ignores `kotlin.native.jvmArgs` and shares the Gradle
+daemon heap. The 0.1.23 port of 1.1.0-beta.9 failed the release compile with
+`Compilation failed: Java heap space` at the older 12288M, so the compiler now
+gets upstream's 16384M (`71a12506`, "bump build memory"). The marker block is
+rewritten on every run, so a runner carrying an older profile cannot keep using
+it. Android builds never read this profile: they use the project's
+`gradle.properties` unchanged.
 
 ## GitHub Actions
 

@@ -103,3 +103,68 @@ order I would take them:
 
 Each needs its own verification pass; batching them blindly is how regressions
 enter a player.
+
+## 1.1.0-beta.9 pass (2026-12-17)
+
+Upstream `1.1.0-beta.9` is `0fd2c2881f4bcd0fbe666003ec098cbf54ed5a68`
+(Enhanced) / `d800aa160f2fce67f4b9bfabc5b86ff1900b9387` (Official `cmp-rewrite`,
+issue #528). The pin in `docs/UPSTREAM.md` is still `1.1.0-beta.4` because this
+pass ports individual commits, not the range.
+
+| Ported | Commits |
+|---|---|
+| External rating provider ordering (settings + per-profile storage + sync key) | `95050f5e7` (`#3007`) |
+| Skip button TV parity (swipe, stable alpha, fixed duration) | `075076af6`, `c82aaaaa6`, `b33a8ff16` |
+| Subtitle font stable content id, libass external ASS track | `e442dcdd3`, `b116919ff`, `92fb0793c` |
+| Position-aware continue-watching resume | `aaceeca8f` |
+| Buffering ring, post-splash status bar, jelly tab font | `1f3b54353`, `fbba9a3ad`, `f60d4fe29` |
+| `nuvio-engine` 0.1.7 → 0.1.9 (Android AAR + iOS pin) | engine release |
+| Torrent/P2P offline downloads (`NuvioStreamMode.DOWNLOAD`, download stream stats, queueing) | `e7256b12c` + engine 0.1.9 |
+| Live TV section refresh progress (spinner, tap guard, completion/failure toast) | `802a45810` |
+| Download speed sampling at 500 ms with ms-precision rates | beta.9 `DownloadSpeeds.kt` |
+| `DownloadItem.bingeGroup` from stream behavior hints | `014d5cee4` |
+| AniList title matching without an id mapping, caught-up airing seeds | `7febde4b8`, `ef0569cfa` |
+| Supporters' gold app icon and per-icon splash/launch art | `5321f0659`, `cfe16f13b`, `fb0254c8f` |
+| Beta.9 base/locale strings, rating-icon PNGs and `strings_cloud_posters.xml` | beta.9 resource tree |
+
+Status after the `ef43385f` integration and its compile fixes — every item the
+earlier pass recorded as "not ported" is now present and wired in the tree
+except the last one:
+
+| Item | Where it lives now |
+|---|---|
+| Seek-bar filmstrip / picture-maker tuning | `SeekPreview*.kt` under `features/player` |
+| Library status sync / tabs | `features/library/LibraryStatus*.kt` + 3 test suites |
+| Trakt snapshot sync rewrite | `features/trakt/Trakt{AddonEpisodeCache,HistoryService,MutationReceipt,RefreshPolicy,SnapshotProjection,SyncEngine,SyncModels,SyncRemote,SyncRepository,SyncStorage,WatchedEpisodeMappings}.kt` + `WatchProgressSourceSettingsOutbox.kt` |
+| Simkl rewatch consent / runs | `SimklRewatch{ConsentRepository,Mode,Runs}.kt`, `RewatchPromptHost`, `RewatchRunPosition` |
+| Tracking completion bar / player run reporting | `TRACKING_COMPLETION_BAR_PERCENT` in `tracking/TrackingWrites.kt`, used by the player runtime |
+| ClearKey add-on DRM | `player/ClearKeyLavfOptions.kt`, `player/ClearKeyDrmSessionManager.kt`, wired in `PlayerEngine.android.kt` / `PlayerEngine.ios.kt` |
+| Subtitle RTL BiDi | `PlayerSubtitleRtlFix.kt` (Android), `PlayerSubtitleSyncRtlFix.*`, `iosApp/iosApp/Player/MPVSubtitleRtlFix.swift` |
+| Smart Downloads | `downloads/SmartDownloadsManager.kt` and the rest of the 14-file set, wired into the player runtime, settings and profile cleanup |
+| Live peer / rate statistics on download rows | `DownloadRows.kt` (`connectedPeers` / `connectedSeeds`) |
+| Server original-file downloads (`34324278e`) | **still absent** — no download path in the tree |
+| Android storage stats for the custom download folder (`c984d208c`) | `DownloadsStorageStats.android.kt` present, no consumer yet |
+| iOS torrent background note (`5c7bfea1c`) | reverted upstream in `284058afd`; not carried, as before |
+
+Also in the beta.9 pass: `DownloadItem.bingeGroup` and the AniList resolver
+below are cherry-picks; `values-pl` only supplied the two new download
+strings (the rest of the locale gaps are tracked separately).
+
+Post-merge cleanup on `arena/944f306e-mybridge`: the `ef43385f` merge dropped the
+consumers of the in-player toolbar customizer (`PlayerToolbarLayout` /
+`PlayerToolbarSidePanel` / `LegacyPlayerButtonsSidePanel`), the five
+`UsenetPlayback` startup markers plus the first-frame and next-release hooks, and
+left duplicate hero and skip-buttons blocks in `HomeRepository.kt` /
+`PlaybackInterfaceSettings.kt`. All restored (`b5b39d28`, `556f946d`).
+`iosApp/iosApp/Player/MetalLayer.swift` also guards `MTLDrawable.addPresentedHandler`
+with `#if !targetEnvironment(simulator)` (`97bcfc16`) because the iOS 26/27
+Simulator SDK no longer declares it.
+
+Deliberately not carried: upstream's split Media3 AARs (`lib-common`,
+`lib-datasource`, `lib-datasource-okhttp`, `lib-extractor`,
+`lib-exoplayer-hls`). StreamBridge pins the Enhanced 1.0.0 Media3 set
+(`composeApp/libs/NOTICE.md`, `scripts/verify-enhanced-media3.py`), which
+rejects those module names; adding `lib-extractor-release.aar` would break that
+gate and overlap the Maven Media3 dependencies. The splash-logo drawables and
+`splash_<icon>.json` files are the beta.9 versions so the launch logo matches
+the selected icon.

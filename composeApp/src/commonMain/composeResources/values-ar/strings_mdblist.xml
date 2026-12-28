@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_mdb_rating_order_description">تُعرض أول 3 تقييمات مفعّلة ومتاحة على الواجهة الرئيسية. حرّك مزوّدًا لتغيير ترتيبها.</string>
+    <string name="settings_mdb_rating_reorder">نقل مزوّد التقييم</string>
     <string name="settings_mdb_ratings_credentials_required">اربط MDBList في قسم التتبع أو أدخل مفتاح API لجلب التقييمات.</string>
     <string name="settings_mdb_ratings_key_override_description">يحل مفتاح API محل حسابك المرتبط في جلب التقييمات. امسحه واحفظ لاستخدام الحساب المرتبط مجددًا.</string>
     <string name="settings_mdb_ratings_connected_account">استخدام الحساب المتصل</string>

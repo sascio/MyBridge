@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -34,9 +35,24 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.nuvio.app.core.ui.nuvio
 
-private val LiquidGlassBarEdgeBrush = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.27f), Color.White.copy(alpha = 0.02f)),
-)
+// Keep the neutral glass recipe for monochrome themes, but mix a little of
+// the active theme's accent into colored themes. Opacity remains the user's
+// configured value (including a completely transparent selection lens).
+private fun Color.isChromatic(): Boolean =
+    maxOf(red, green, blue) - minOf(red, green, blue) > 0.04f
+
+internal fun navigationGlassTint(surface: Color, accent: Color, opacity: Float): Color {
+    val tint = if (accent.isChromatic()) lerp(surface, accent, 0.18f) else surface
+    return tint.copy(alpha = opacity)
+}
+
+internal fun navigationGlassRim(accent: Color): Color =
+    if (accent.isChromatic()) lerp(Color.White, accent, 0.45f) else Color.White
+
+private fun liquidGlassBarEdgeBrush(accent: Color): Brush {
+    val rim = navigationGlassRim(accent)
+    return Brush.verticalGradient(listOf(rim.copy(alpha = 0.27f), rim.copy(alpha = 0.02f)))
+}
 
 /**
  * Invalidate measurements below a stable Backdrop layer when its effective shape key changes.
@@ -122,7 +138,9 @@ internal fun LiquidGlassFrostedBar(
     )
     // Nuvio owns its palette independently from Android/iOS system appearance.
     // Tint the glass with the active Nuvio surface, not the device's light/dark setting.
-    val containerColor = MaterialTheme.nuvio.colors.surface.copy(alpha = safeSettings.tintOpacity)
+    val colors = MaterialTheme.nuvio.colors
+    val containerColor = navigationGlassTint(colors.surface, colors.accent, safeSettings.tintOpacity)
+    val edgeBrush = liquidGlassBarEdgeBrush(colors.accent)
     val cornerRadiusPercent = effectiveLiquidGlassCornerRadiusPercent(safeSettings.cornerRadiusPercent)
     val cornerShape = RoundedCornerShape(cornerRadiusPercent)
 
@@ -165,7 +183,7 @@ internal fun LiquidGlassFrostedBar(
                     val width = 0.75.dp.toPx()
                     val cornerRadius = size.minDimension * (cornerRadiusPercent / 100f)
                     drawRoundRect(
-                        brush = LiquidGlassBarEdgeBrush,
+                        brush = edgeBrush,
                         topLeft = Offset(width / 2, width / 2),
                         size = Size(size.width - width, size.height - width),
                         cornerRadius = CornerRadius((cornerRadius - width / 2).coerceAtLeast(0f)),
@@ -195,7 +213,8 @@ internal fun LiquidGlassSelectionSurface(
         LiquidGlassEffectDefaults.selectionLensLimits,
     )
     // Match the floating glass surface: tint comes from Nuvio's active palette, not system appearance.
-    val containerColor = MaterialTheme.nuvio.colors.surface.copy(alpha = safeSettings.tintOpacity)
+    val colors = MaterialTheme.nuvio.colors
+    val containerColor = navigationGlassTint(colors.surface, colors.accent, safeSettings.tintOpacity)
     Box(
         modifier
             .remeasureOnKeyChange(effectiveLiquidGlassCornerRadiusPercent(safeSettings.cornerRadiusPercent))
@@ -282,21 +301,18 @@ internal fun LiquidGlassIconRefractionSurface(
     )
 }
 
-internal val GlassSurfaceColor = Color(0xFF1C1C1E)
-
 /**
  * A dark fill and a thin top-lit edge: the navigation pill without any backdrop (SOLID material,
  * glass turned off app-wide, or no RenderEffect). The glass version is [LiquidGlassFrostedBar].
  */
 @Composable
 internal fun SolidGlassBar(modifier: Modifier, edgeHighlight: Boolean = true) {
+    val colors = MaterialTheme.nuvio.colors
+    val fill = navigationGlassTint(Color(0xFF1C1C1E), colors.accent, 0.82f)
+    val edge = liquidGlassBarEdgeBrush(colors.accent)
     Box(
         modifier
             .drawWithCache {
-                val fill = GlassSurfaceColor.copy(alpha = 0.82f)
-                val edge = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.27f), Color.White.copy(alpha = 0.02f)),
-                )
                 val width = 0.75.dp.toPx()
                 onDrawBehind {
                     drawRoundRect(fill, cornerRadius = CornerRadius(size.height / 2))

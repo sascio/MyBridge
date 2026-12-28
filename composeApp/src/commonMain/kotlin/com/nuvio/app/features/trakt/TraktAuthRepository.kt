@@ -117,7 +117,6 @@ object TraktAuthRepository : TrackingAuthProvider {
     override fun clearLocalState() {
         devicePollingJob?.cancel()
         devicePollingJob = null
-        TraktWatchedShowSnapshotRepository.clear()
         hasLoaded = false
         currentProfileId = 1
         profileGeneration += 1L
@@ -630,6 +629,8 @@ object TraktAuthRepository : TrackingAuthProvider {
             pendingCodeVerifier = null,
         )
         persist(profileId)
+        TraktSyncRepository.clearCurrentProfile()
+        TraktLibraryRepository.clearCurrentProfile()
         refreshUserSettings(profileId)
         publish(
             isLoading = false,
@@ -664,6 +665,8 @@ object TraktAuthRepository : TrackingAuthProvider {
 
         authState = TraktAuthState()
         persist(profileId)
+        TraktSyncRepository.clearCurrentProfile()
+        TraktLibraryRepository.clearCurrentProfile()
         publish(
             isLoading = false,
             statusMessage = localizedString(Res.string.trakt_disconnected_status),

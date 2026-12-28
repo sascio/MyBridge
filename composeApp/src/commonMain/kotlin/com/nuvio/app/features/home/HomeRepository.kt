@@ -4,6 +4,8 @@ import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.addons.canBeRequestedWith
+import com.nuvio.app.features.addons.requiredGenreDefault
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.reapplyCustomPosterUrls
@@ -314,36 +316,27 @@ object HomeRepository {
             return
         }
 
-        if (snapshot.heroEnabled && !heroSourcesResolved) {
-            _uiState.value = HomeUiState(
-                isLoading = isLoading,
-                heroItems = _uiState.value.heroItems,
-                sections = sections,
-                errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
-            )
-            return
-        }
-
-        val catalogHeroItems = if (snapshot.heroEnabled) {
-            val heroRandom = Random((requestKey?.hashCode() ?: 0).absoluteValue + 1)
+        val heroSourceItems = if (snapshot.heroEnabled) {
             currentDefinitions
                 .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
                 .mapNotNull { definition -> cachedSections[definition.cacheKey] }
                 .map { section -> section.withPosterOverlay().withReleaseFilter() }
                 .flatMap { section -> section.items }
                 .distinctBy { item -> "${item.type}:${item.id}" }
-                .shuffled(heroRandom)
-                .take(HOME_HERO_ITEM_LIMIT)
         } else {
             emptyList()
         }
+        val catalogHeroItems = heroSourceItems
+            .shuffled(Random((requestKey?.hashCode() ?: 0).absoluteValue + 1))
+            .take(HOME_HERO_ITEM_LIMIT)
         lastPublishedCatalogHeroEmpty = snapshot.heroEnabled && catalogHeroItems.isEmpty()
         val visibleHeroItems = _uiState.value.heroItems
         val heroItems = if (snapshot.heroEnabled) {
             if (
                 keepVisibleHeroWhilePending &&
                 visibleHeroItems.isNotEmpty() &&
-                isHeroResolutionPending(isLoading)
+                isHeroResolutionPending(isLoading) &&
+                (catalogHeroItems.isEmpty() || visibleHeroItems.allComeFrom(heroSourceItems))
             ) {
                 visibleHeroItems
             } else {
@@ -377,6 +370,7 @@ object HomeRepository {
             manifestUrl = manifestUrl,
             type = type,
             catalogId = catalogId,
+            genre = genre,
             maxItems = HOME_CATALOG_PREVIEW_FETCH_LIMIT,
             forceRefresh = forceRefresh,
         )
@@ -395,6 +389,7 @@ object HomeRepository {
                     manifestUrl = manifestUrl,
                     contentType = type,
                     catalogId = catalogId,
+                    genre = genre,
                     supportsPagination = supportsPagination,
                 ),
                 items = emptyList(),
@@ -412,6 +407,7 @@ object HomeRepository {
                 manifestUrl = manifestUrl,
                 contentType = type,
                 catalogId = catalogId,
+                genre = genre,
                 supportsPagination = supportsPagination,
             ),
             items = items,
@@ -521,11 +517,14 @@ object HomeRepository {
             else -> {
                 val catalogSource = addonCatalogSource() ?: return emptyList()
                 val resolvedCatalog = addons.findCollectionCatalog(catalogSource) ?: return emptyList()
+                val genre = catalogSource.genre?.takeIf { it.isNotBlank() }
+                    ?: resolvedCatalog.catalog.requiredGenreDefault()
+                if (!resolvedCatalog.catalog.canBeRequestedWith(genre)) return emptyList()
                 fetchCatalogPage(
                     manifestUrl = resolvedCatalog.addon.manifestUrl,
                     type = catalogSource.type,
                     catalogId = catalogSource.catalogId,
-                    genre = catalogSource.genre,
+                    genre = genre,
                     maxItems = HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT,
                     forceRefresh = forceRefresh,
                 )
@@ -606,6 +605,11 @@ private const val HOME_CATALOG_FETCH_TIMEOUT_MS = 30_000L
 private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val HOME_CATALOG_PUBLISH_THROTTLE_MS = 200L
 private const val HOME_SNAPSHOT_SAVE_DELAY_MS = 1_500L
+
+private fun List<MetaPreview>.allComeFrom(sourceItems: List<MetaPreview>): Boolean {
+    val sourceKeys = sourceItems.mapTo(HashSet()) { item -> "${item.type}:${item.id}" }
+    return all { item -> "${item.type}:${item.id}" in sourceKeys }
+}
 
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,

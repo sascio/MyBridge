@@ -34,13 +34,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -89,7 +86,6 @@ import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.features.details.HeroTrailerAudioState
 import com.nuvio.app.features.details.HeroTrailerSurface
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.details.components.DetailIconAction
 import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
@@ -99,8 +95,6 @@ import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.navigation.LocalUseNativeNavigation
-import com.nuvio.app.features.library.LibraryRepository
-import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import kotlinx.coroutines.CoroutineScope
@@ -233,10 +227,13 @@ internal fun HomeHeroSection(
     trailerStartUnmuted: Boolean = false,
     showImdbRating: Boolean = true,
     showMdbListRatings: Boolean = false,
+    ratingOrder: List<String> = emptyList(),
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
+    onArtworkSettled: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
+    val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
 
     val pagerState = key(items.size) {
         rememberPagerState(
@@ -378,20 +375,6 @@ internal fun HomeHeroSection(
             val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
             LaunchedEffect(onActiveArtworkChange, activeArtworkUrl) {
                 onActiveArtworkChange?.invoke(activeArtworkUrl)
-            }
-
-            val libraryUiState by remember {
-                LibraryRepository.ensureLoaded()
-                LibraryRepository.uiState
-            }.collectAsStateWithLifecycle()
-            val isSavedToLibrary = remember(libraryUiState, currentItem.id, currentItem.type) {
-                LibraryRepository.isSaved(currentItem.id, currentItem.type)
-            }
-            val toggleLibrarySaved: () -> Unit = {
-                val item = currentItem.toLibraryItem(savedAtEpochMs = 0L)
-                coroutineScope.launch {
-                    runCatching { LibraryRepository.toggleSaved(item) }
-                }
             }
 
             if (onActiveArtworkChange != null && rememberDynamicArtworkBackgroundEnabled()) {
@@ -544,8 +527,14 @@ internal fun HomeHeroSection(
                                         if (layout.isTablet) Alignment.TopCenter else Alignment.Center,
                                     ),
                                     contentScale = ContentScale.Crop,
-                                    onSuccess = { state -> backdropFocus.onImageLoaded(state.result.image) },
-                                    onError = { backdropFocus.onImageFailed() },
+                                    onSuccess = { state ->
+                                        backdropFocus.onImageLoaded(state.result.image)
+                                        if (isCurrentLayer) currentOnArtworkSettled?.invoke()
+                                    },
+                                    onError = {
+                                        backdropFocus.onImageFailed()
+                                        if (isCurrentLayer) currentOnArtworkSettled?.invoke()
+                                    },
                                 )
                             }
                         }
@@ -642,6 +631,13 @@ internal fun HomeHeroSection(
                                 },
                         )
                     } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(enabled = onItemClick != null) {
+                                    onItemClick?.invoke(currentItem)
+                                },
+                        )
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -678,50 +674,10 @@ internal fun HomeHeroSection(
                                                 layout = layout,
                                                 showImdbRating = showImdbRating,
                                                 showMdbListRatings = showMdbListRatings,
-                                                onItemClick = onItemClick,
+                                                ratingOrder = ratingOrder,
                                             )
                                         }
                                     }
-                                }
-                            }
-
-                            if (!layout.isTablet) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .clickable(enabled = onItemClick != null) {
-                                                onItemClick?.invoke(currentItem)
-                                            },
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        contentColor = MaterialTheme.colorScheme.background,
-                                        shape = RoundedCornerShape(40.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.home_view_details),
-                                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-
-                                    DetailIconAction(
-                                        label = stringResource(
-                                            if (isSavedToLibrary) {
-                                                Res.string.hero_remove_from_library
-                                            } else {
-                                                Res.string.hero_add_to_library
-                                            },
-                                        ),
-                                        icon = if (isSavedToLibrary) Icons.Default.Check else Icons.Default.Add,
-                                        active = isSavedToLibrary,
-                                        progress = 1f,
-                                        size = 52.dp,
-                                        onClick = toggleLibrarySaved,
-                                    )
                                 }
                             }
 
@@ -933,7 +889,7 @@ private fun HeroContentBlock(
     layout: HomeHeroLayout,
     showImdbRating: Boolean,
     showMdbListRatings: Boolean,
-    onItemClick: ((MetaPreview) -> Unit)?,
+    ratingOrder: List<String> = emptyList(),
 ) {
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
@@ -955,10 +911,7 @@ private fun HeroContentBlock(
                 contentDescription = item.name,
                 modifier = Modifier
                     .fillMaxWidth(layout.logoWidthFraction)
-                    .aspectRatio(2.6f)
-                    .clickable(enabled = onItemClick != null) {
-                        onItemClick?.invoke(item)
-                    },
+                    .aspectRatio(2.6f),
                 alignment = if (layout.isTablet) Alignment.CenterStart else Alignment.Center,
                 contentScale = ContentScale.Fit,
                 onError = { logoLoadError = true },
@@ -966,11 +919,7 @@ private fun HeroContentBlock(
         } else {
             Text(
                 text = item.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = onItemClick != null) {
-                        onItemClick?.invoke(item)
-                    },
+                modifier = Modifier.fillMaxWidth(),
                 style = if (layout.isTablet) {
                     MaterialTheme.typography.displaySmall
                 } else {
@@ -1021,6 +970,7 @@ private fun HeroContentBlock(
             isTablet = layout.isTablet,
             showImdbRating = showImdbRating,
             showMdbListRatings = showMdbListRatings,
+            ratingOrder = ratingOrder,
         )
 
         if (synopsis != null) {

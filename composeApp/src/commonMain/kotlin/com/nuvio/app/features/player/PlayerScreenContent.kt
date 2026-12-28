@@ -48,6 +48,7 @@ import nuvio.composeapp.generated.resources.parental_severity_severe
 import nuvio.composeapp.generated.resources.parental_violence
 import nuvio.composeapp.generated.resources.compose_player_tba
 import org.jetbrains.compose.resources.stringResource
+import com.nuvio.app.core.ui.background.LocalAppGlass
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 
@@ -134,7 +135,8 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
             null
         } else {
             rememberPlayerGestureController(
-                restoreBrightness = playerSettingsUiState.touchGesturesEnabled,
+                touchGesturesEnabled = playerSettingsUiState.touchGesturesEnabled,
+                rememberBrightness = playerSettingsUiState.rememberBrightness,
             )
         }
         runtime.playerSettingsUiState = playerSettingsUiState
@@ -212,6 +214,8 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         CompositionLocalProvider(
             LocalLiquidGlassBackdrop provides rememberVideoFrameBackdrop(enabled = !runtime.isMiniPresentation && isLiquidGlassSupported()),
             LocalPlayerControlGlassEnabled provides playerSettingsUiState.playerControlGlassEnabled,
+            LocalPlayerAvoidDisplayCutout provides playerSettingsUiState.avoidDisplayCutout,
+            LocalAppGlass provides null,
         ) {
             runtime.RenderPlayerRuntimeUi(
                 partyPanelWidth = partyPanelWidth,

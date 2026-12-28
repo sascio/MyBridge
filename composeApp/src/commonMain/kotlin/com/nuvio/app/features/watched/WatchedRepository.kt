@@ -1,8 +1,10 @@
 package com.nuvio.app.features.watched
 
+import com.nuvio.app.features.watching.sync.isNuvioSyncEligible
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.media.isEpisodicType
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
@@ -144,7 +146,8 @@ object WatchedRepository {
     private var hasLoaded = false
     private var currentProfileId: Int = 1
     private var profileGeneration: Long = 0L
-    private var activeSource: WatchProgressSource = WatchProgressSource.NUVIO_SYNC
+    internal var activeSource: WatchProgressSource = WatchProgressSource.NUVIO_SYNC
+        private set
     private var sourceGeneration: Long = 0L
     private val itemsStore = WatchedItemsStore()
     private var nuvioFullyWatchedSeriesKeys: Set<String> = emptySet()
@@ -712,7 +715,7 @@ object WatchedRepository {
 
     private fun watchedDeleteTypesCompatible(remoteType: String, localType: String): Boolean {
         if (remoteType.equals(localType, ignoreCase = true)) return true
-        return remoteType.isSeriesLikeWatchedType() && localType.isSeriesLikeWatchedType()
+        return remoteType.isEpisodicType() && localType.isEpisodicType()
     }
 
     private fun itemsForSourceSnapshot(source: WatchProgressSource): List<WatchedItem> =
@@ -855,7 +858,11 @@ object WatchedRepository {
         unmarkWatched(items = items, syncRemote = true)
     }
 
-    private fun unmarkWatched(items: Collection<WatchedItem>, syncRemote: Boolean) {
+    private fun unmarkWatched(
+        items: Collection<WatchedItem>,
+        syncRemote: Boolean,
+        trackerHistorySync: WatchedTrackerHistorySync = WatchedTrackerHistorySync.Mirror,
+    ) {
         ensureLoaded()
         if (items.isEmpty()) return
         val source = activeSource
@@ -897,13 +904,13 @@ object WatchedRepository {
         if (removedItems.isNotEmpty()) {
             publish()
             persist()
-            if (syncRemote) pushDeleteToServer(items = removedItems, source = source)
+            if (syncRemote) pushDeleteToServer(items = removedItems, source = source, trackerHistorySync = trackerHistorySync)
         } else if (source.providerId != null) {
             if (removedExtraKeys) {
                 publish()
                 persist()
             }
-            if (syncRemote) pushDeleteToServer(items = items.toList(), source = source)
+            if (syncRemote) pushDeleteToServer(items = items.toList(), source = source, trackerHistorySync = trackerHistorySync)
         }
     }
 
@@ -936,7 +943,7 @@ object WatchedRepository {
         todayIsoDate: String,
         isEpisodeCompleted: (com.nuvio.app.features.details.MetaVideo) -> Boolean = { false },
     ) {
-        if (!meta.type.isSeriesLikeWatchedType()) return
+        if (!meta.type.isEpisodicType()) return
 
         ensureLoaded()
         val shouldMarkSeriesWatched = reconcileFullyWatchedSeriesState(
@@ -957,7 +964,11 @@ object WatchedRepository {
                 markWatched(seriesWatchedItem)
             }
         } else if (hasSeriesWatchedMarker) {
-            unmarkWatched(seriesWatchedItem)
+            unmarkWatched(
+                items = listOf(seriesWatchedItem),
+                syncRemote = true,
+                trackerHistorySync = WatchedTrackerHistorySync.Skip,
+            )
         }
     }
 
@@ -979,7 +990,7 @@ object WatchedRepository {
         },
         isEpisodeCompleted: (MetaVideo) -> Boolean = { false },
     ): Boolean {
-        if (!meta.type.isSeriesLikeWatchedType()) return false
+        if (!meta.type.isEpisodicType()) return false
 
         val shouldMarkSeriesWatched = calculateFullyWatchedSeriesState(
             meta = meta,
@@ -999,7 +1010,7 @@ object WatchedRepository {
         isEpisodeWatched: (MetaVideo) -> Boolean,
         isEpisodeCompleted: (MetaVideo) -> Boolean,
     ): Boolean {
-        if (!meta.type.isSeriesLikeWatchedType()) return false
+        if (!meta.type.isEpisodicType()) return false
 
         ensureLoaded()
         return meta.hasWatchedAllMainSeasonEpisodes(todayIsoDate) { episode ->
@@ -1012,7 +1023,7 @@ object WatchedRepository {
         type: String,
         isFullyWatched: Boolean,
     ) {
-        if (!type.isSeriesLikeWatchedType()) return
+        if (!type.isEpisodicType()) return
         ensureLoaded()
         updateFullyWatchedSeriesKey(
             key = watchedItemKey(type, id),
@@ -1091,9 +1102,10 @@ object WatchedRepository {
     private fun pushDeleteToServer(
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
+        trackerHistorySync: WatchedTrackerHistorySync,
     ) {
         val profileId = currentProfileId
-        ServerWatched.mirror(items, played = false)
+        if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items, played = false)
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
@@ -1101,6 +1113,7 @@ object WatchedRepository {
                     profileId = profileId,
                     items = items,
                     source = source,
+                    trackerHistorySync = trackerHistorySync,
                 )
             }.onFailure { e ->
                 log.e(e) { "Failed to push watched item delete" }
@@ -1299,15 +1312,14 @@ object WatchedRepository {
         if (items.isEmpty()) return WatchedPushOutcome(nuvioSyncSucceeded = true)
         var nuvioSyncSucceeded = false
         val succeededTrackerProviderIds = linkedSetOf<TrackingProviderId>()
-        if (source.providerId == null) {
-            try {
-                syncAdapter.push(profileId = profileId, items = items)
-                nuvioSyncSucceeded = true
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.e(error) { "Failed to push watched items to Nuvio Sync" }
-            }
+        try {
+            val nuvioItems = items.filter { it.isNuvioSyncEligible() }
+            if (nuvioItems.isNotEmpty()) syncAdapter.push(profileId = profileId, items = nuvioItems)
+            nuvioSyncSucceeded = true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            log.e(error) { "Failed to push watched items to Nuvio Sync" }
         }
 
         if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) {
@@ -1332,19 +1344,20 @@ object WatchedRepository {
         profileId: Int,
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
+        trackerHistorySync: WatchedTrackerHistorySync,
     ) {
         val (serverItems, items) = items.partition(ServerWatched::isServerItem)
         ServerWatched.apply(serverItems, played = false)
         if (items.isEmpty()) return
-        if (source.providerId == null) {
-            try {
-                syncAdapter.delete(profileId = profileId, items = items)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.e(error) { "Failed to delete watched items from Nuvio Sync" }
-            }
+        try {
+            val nuvioItems = items.filter { it.isNuvioSyncEligible() }
+            if (nuvioItems.isNotEmpty()) syncAdapter.delete(profileId = profileId, items = nuvioItems)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            log.e(error) { "Failed to delete watched items from Nuvio Sync" }
         }
+        if (trackerHistorySync == WatchedTrackerHistorySync.Skip) return
 
         TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
             try {
@@ -1436,6 +1449,3 @@ internal fun effectiveWatchedSource(
     requestedSource = requestedSource,
     isProviderAuthenticated = { providerId -> providerId in connectedProviderIds },
 )
-
-private fun String.isSeriesLikeWatchedType(): Boolean =
-    trim().lowercase() in setOf("series", "show", "tv", "tvshow")

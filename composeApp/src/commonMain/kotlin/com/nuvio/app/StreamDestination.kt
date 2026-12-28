@@ -1,9 +1,11 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.cloud.CloudStreamSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +29,8 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetaLookupOutcome
+import com.nuvio.app.features.streams.isLocalDownload
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerLaunch
@@ -42,6 +46,7 @@ import com.nuvio.app.features.usenet.BUILT_IN_USENET_GROUP_ID
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamLaunch
 import com.nuvio.app.features.streams.StreamLaunchStore
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamsRepository
@@ -63,6 +68,8 @@ import com.nuvio.app.features.party.matches
 import com.nuvio.app.features.party.partyMediaKey
 import com.nuvio.app.features.streams.LocalSharedStream
 import com.nuvio.app.features.streams.LocalStreamHighlight
+import com.nuvio.app.features.streams.LocalLastUsedStream
+import com.nuvio.app.features.streams.matches
 import com.nuvio.app.features.streams.SharedStream
 
 private data class PendingP2pStreamOpen(
@@ -160,6 +167,26 @@ internal fun StreamDestination(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
 
+    val launchLogo by produceState(
+        initialValue = launch.logo?.takeIf { it.isNotBlank() }
+            ?: MetaDetailsRepository.peek(
+                type = launch.parentMetaType ?: launch.type,
+                id = launch.parentMetaId ?: effectiveVideoId,
+            )?.logo?.takeIf { it.isNotBlank() },
+        launch.launchKeyForLogo(),
+    ) {
+        if (value != null) return@produceState
+        val metaType = launch.parentMetaType ?: launch.type
+        val metaId = launch.parentMetaId ?: effectiveVideoId
+        // A title already in memory whose meta simply has no logo would only re-request
+        // the same payload. Reach out only when nothing is cached for the launch.
+        if (MetaDetailsRepository.peek(metaType, metaId) != null) return@produceState
+        val lookup = runCatching {
+            MetaDetailsRepository.fetchLightweight(metaType, metaId)
+        }.getOrNull()
+        value = (lookup as? MetaLookupOutcome.Loaded)?.meta?.logo?.takeIf { it.isNotBlank() }
+    }
+
     fun p2pSentinelUrl(infoHash: String, fileIdx: Int?): String =
         "torrent://$infoHash${fileIdx?.let { "?index=$it" }.orEmpty()}"
 
@@ -193,7 +220,7 @@ internal fun StreamDestination(
     ) {
         val infoHash = stream.p2pInfoHash ?: return
         val sentinelUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
-        if (playerSettings.streamReuseLastLinkEnabled) {
+        run {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -228,7 +255,7 @@ internal fun StreamDestination(
             sourceHeaders = emptyMap(),
             sourceResponseHeaders = emptyMap(),
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = launchLogo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
@@ -309,6 +336,7 @@ internal fun StreamDestination(
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
         if (launch.manualSelection) return@LaunchedEffect
+        if (CloudStreamSource.isFocused(effectiveVideoId, launch.parentMetaId)) return@LaunchedEffect
         if (!playerSettings.streamReuseLastLinkEnabled) return@LaunchedEffect
         val cacheKey = StreamLinkCacheRepository.contentKey(
             type = launch.type,
@@ -432,7 +460,7 @@ internal fun StreamDestination(
                 sourceResponseHeaders = sanitizePlaybackResponseHeaders(cached.responseHeaders),
                 externalSubtitles = emptyList(),
                 streamType = cached.streamType,
-                logo = launch.logo,
+                logo = launchLogo,
                 poster = launch.poster,
                 background = launch.background,
                 seasonNumber = launch.seasonNumber,
@@ -470,12 +498,13 @@ internal fun StreamDestination(
                         filename = cached.filename,
                         videoSize = cached.videoSize,
                         bingeGroup = cached.bingeGroup,
+                        clearKeys = cached.clearKeys,
                     ),
                 ),
                 sourceFromLinkCache = true,
                 sourceAutoSelected = true,
             )
-            if (playerSettings.externalPlayerEnabled) {
+            if (playerSettings.externalPlayerEnabled && cached.clearKeys == null) {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
@@ -550,7 +579,13 @@ internal fun StreamDestination(
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
         val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect
-        val stream = if (selectedStream.needsUsenetPreparation) {
+        val stream = if (CloudStreamSource.isCloudStream(selectedStream) && selectedStream.directPlaybackUrl == null) {
+            CloudStreamSource.resolve(selectedStream) ?: run {
+                NuvioToastController.show(getString(Res.string.cloud_library_play_failed))
+                StreamsRepository.skipAutoPlayStream(selectedStream)
+                return@LaunchedEffect
+            }
+        } else if (selectedStream.needsUsenetPreparation) {
             StreamsRepository.setOverlayVisible(true, getString(Res.string.usenet_opening))
             runCatching { UsenetPlayback.prepare(selectedStream, launch.seasonNumber, launch.episodeNumber) }
                 .onFailure { if (it is CancellationException) throw it }
@@ -622,7 +657,7 @@ internal fun StreamDestination(
         autoPlayHandled = true
         val serverResumeMs = serverResumePositionMs(stream)
         // An engine link ends with its session, so it is never kept for reuse.
-        if (playerSettings.streamReuseLastLinkEnabled && UsenetPlayback.isEngineUrl(sourceUrl)) {
+        if (UsenetPlayback.isEngineUrl(sourceUrl)) {
             // The release is kept instead, to open again with today's providers.
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
@@ -633,7 +668,7 @@ internal fun StreamDestination(
             )
             UsenetPlayback.rememberForReuse(cacheKey, selectedStream, resolveLaunchContentLanguage())
         }
-        if (playerSettings.streamReuseLastLinkEnabled && stream.serverTarget == null && !UsenetPlayback.isEngineUrl(sourceUrl)) {
+        if (stream.serverTarget == null && !UsenetPlayback.isEngineUrl(sourceUrl)) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -659,6 +694,7 @@ internal fun StreamDestination(
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
+                clearKeys = stream.behaviorHints.clearKeys,
             )
         }
         val playerLaunch = PlayerLaunch(
@@ -669,7 +705,7 @@ internal fun StreamDestination(
             sourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
             externalSubtitles = stream.externalSubtitles,
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = launchLogo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
@@ -694,7 +730,7 @@ internal fun StreamDestination(
             stream = stream,
             sourceAutoSelected = true,
         )
-        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null) {
+        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null && stream.behaviorHints.clearKeys == null) {
             openExternalPlayback(playerLaunch)
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
@@ -712,7 +748,7 @@ internal fun StreamDestination(
     if (!hasResolvedVideoId) {
         if (showLoadingScreen) {
             StreamLoadingScreen(
-                launch = launch,
+                launch = launch.copy(logo = launchLogo),
                 state = StreamsUiState(),
                 showStatus = playerSettings.showPlayerLoadingStatus,
                 resolvingDebridStream = false,
@@ -737,6 +773,30 @@ internal fun StreamDestination(
         forceInternal: Boolean,
         saveForReuse: Boolean = true,
     ) {
+        if (CloudStreamSource.isCloudStream(stream) && stream.directPlaybackUrl == null) {
+            if (preparingServerStream) return
+            streamRouteScope.launch {
+                preparingServerStream = true
+                val resolved = try {
+                    CloudStreamSource.resolve(stream)
+                } finally {
+                    preparingServerStream = false
+                }
+                if (resolved == null) {
+                    NuvioToastController.show(getString(Res.string.cloud_library_play_failed))
+                    return@launch
+                }
+                openSelectedStream(
+                    stream = resolved,
+                    resolvedResumePositionMs = resolvedResumePositionMs,
+                    resolvedResumeProgressFraction = resolvedResumeProgressFraction,
+                    forceExternal = forceExternal,
+                    forceInternal = forceInternal,
+                    saveForReuse = false,
+                )
+            }
+            return
+        }
         if (stream.needsUsenetPreparation) {
             if (preparingServerStream) return
             streamRouteScope.launch {
@@ -747,7 +807,7 @@ internal fun StreamDestination(
                     UsenetPlayback.prepareWithFallback(session, stream, launch.seasonNumber, launch.episodeNumber) { message ->
                         usenetFallbackMessage = message
                     }.also {
-                        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled) {
+                        if (saveForReuse) {
                             // The release that opened, which fallback may have chosen in place of [stream].
                             val cacheKey = StreamLinkCacheRepository.contentKey(
                                 type = launch.type,
@@ -879,7 +939,7 @@ internal fun StreamDestination(
             return
         }
         val sourceUrl = stream.playableDirectUrl ?: return
-        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled && stream.serverTarget == null) {
+        if (saveForReuse && stream.serverTarget == null && !stream.isLocalDownload) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -905,6 +965,7 @@ internal fun StreamDestination(
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
+                clearKeys = stream.behaviorHints.clearKeys,
             )
         }
         val playerLaunch = PlayerLaunch(
@@ -915,7 +976,7 @@ internal fun StreamDestination(
             sourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
             externalSubtitles = stream.externalSubtitles,
             streamType = stream.streamType,
-            logo = launch.logo,
+            logo = launchLogo,
             poster = launch.poster,
             background = launch.background,
             seasonNumber = launch.seasonNumber,
@@ -940,7 +1001,8 @@ internal fun StreamDestination(
             stream = stream,
         )
 
-        if (!forceInternal && (forceExternal || playerSettings.externalPlayerEnabled)) {
+        // External players cannot be handed ClearKey keys.
+        if (!forceInternal && stream.behaviorHints.clearKeys == null && (forceExternal || playerSettings.externalPlayerEnabled)) {
             streamRouteScope.launch {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
@@ -972,6 +1034,21 @@ internal fun StreamDestination(
     )
     val partySource = party?.media?.takeIf { it.key == contentKey }?.source
     val partySourceLabel = stringResource(Res.string.party_source)
+    val streamLinkCacheChanges by StreamLinkCacheRepository.changes.collectAsStateWithLifecycle()
+    val lastUsedLink = remember(effectiveVideoId, streamLinkCacheChanges) {
+        StreamLinkCacheRepository.lastUsed(
+            StreamLinkCacheRepository.contentKey(
+                type = launch.type,
+                videoId = effectiveVideoId,
+                parentMetaId = launch.parentMetaId,
+                season = launch.seasonNumber,
+                episode = launch.episodeNumber,
+            ),
+        )
+    }
+    val lastUsedMatcher: (StreamItem) -> Boolean = remember(lastUsedLink) {
+        { stream -> lastUsedLink?.matches(stream) == true }
+    }
     val streamHighlight: (StreamItem) -> String? = remember(partySource, partySourceLabel) {
         { stream -> if (partySource?.matches(stream) == true) partySourceLabel else null }
     }
@@ -986,6 +1063,7 @@ internal fun StreamDestination(
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalStreamHighlight provides streamHighlight,
+            LocalLastUsedStream provides lastUsedMatcher,
             LocalSharedStream provides sharedStream,
         ) {
             StreamsScreen(
@@ -995,13 +1073,15 @@ internal fun StreamDestination(
                 parentMetaId = launch.parentMetaId ?: effectiveVideoId,
                 parentMetaType = launch.parentMetaType ?: launch.type,
                 title = launch.title,
-                logo = launch.logo,
+                logo = launchLogo,
                 poster = launch.poster,
                 background = launch.background,
                 seasonNumber = launch.seasonNumber,
                 episodeNumber = launch.episodeNumber,
                 episodeTitle = launch.episodeTitle,
                 episodeThumbnail = launch.episodeThumbnail,
+                // pauseDescription contains the episode overview for this playback launch.
+                episodeOverview = launch.pauseDescription,
                 resumePositionMs = launch.resumePositionMs,
                 resumeProgressFraction = launch.resumeProgressFraction,
                 manualSelection = launch.manualSelection,
@@ -1053,7 +1133,7 @@ internal fun StreamDestination(
         }
         if (showLoadingScreen) {
             StreamLoadingScreen(
-                launch = launch,
+                launch = launch.copy(logo = launchLogo),
                 state = streamsUiState.takeIf { it.requestToken == expectedStreamsRequestToken } ?: StreamsUiState(),
                 showStatus = playerSettings.showPlayerLoadingStatus,
                 resolvingDebridStream = resolvingDebridStream,
@@ -1065,3 +1145,6 @@ internal fun StreamDestination(
         }
     }
 }
+
+private fun StreamLaunch.launchKeyForLogo(): String =
+    "${parentMetaType ?: type}:${parentMetaId ?: videoId}"

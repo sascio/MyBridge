@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_mdb_rating_order_description">Etkin ve kullanılabilir ilk 3 derecelendirme ana sayfa başlığında gösterilir. Sıralarını değiştirmek için bir sağlayıcıyı taşıyın.</string>
+    <string name="settings_mdb_rating_reorder">Derecelendirme sağlayıcısını taşı</string>
     <string name="settings_mdb_ratings_credentials_required">Puanları almak için İzleme bölümünden MDBList'i bağlayın veya bir API anahtarı girin.</string>
     <string name="settings_mdb_ratings_key_override_description">API anahtarı, puanlar için bağlı hesabınızın üzerine yazar. Bağlı hesabı tekrar kullanmak için temizleyip kaydedin.</string>
     <string name="settings_mdb_ratings_connected_account">Bağlı hesap kullanılıyor</string>

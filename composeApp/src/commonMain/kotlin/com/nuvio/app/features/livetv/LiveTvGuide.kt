@@ -1,8 +1,9 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,36 +26,37 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.material3.TextButton
+import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
+import nuvio.composeapp.generated.resources.live_tv_guide_earlier
+import nuvio.composeapp.generated.resources.live_tv_guide_later
+import nuvio.composeapp.generated.resources.live_tv_guide_now
+import nuvio.composeapp.generated.resources.live_tv_guide_archive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.livetv.recording.liveTvRecordingId
 
-internal const val LIVE_TV_GUIDE_SLOT_MILLIS = 30L * 60L * 1000L
-internal const val LIVE_TV_GUIDE_WINDOW_MILLIS = 12L * 60L * 60L * 1000L
 internal val LiveTvGuideDpPerMinute = 4.dp
 internal val LiveTvGuideChannelColumnWidth = 96.dp
 private val LiveTvGuideRowHeight = 64.dp
 private val LiveTvGuideBlockGap = 3.dp
 
-internal fun liveTvGuideWindowStart(nowMillis: Long): Long =
-    (nowMillis / LIVE_TV_GUIDE_SLOT_MILLIS) * LIVE_TV_GUIDE_SLOT_MILLIS - LIVE_TV_GUIDE_SLOT_MILLIS
-
 private fun minutesToDp(millis: Long): Dp = LiveTvGuideDpPerMinute * (millis / 60_000f)
 
 private val LiveTvGuideTimelineWidth: Dp get() = minutesToDp(LIVE_TV_GUIDE_WINDOW_MILLIS)
-
-internal fun liveTvGuideHasPrograms(programs: List<LiveTvEpgProgram>?, windowStart: Long): Boolean {
-    val windowEnd = windowStart + LIVE_TV_GUIDE_WINDOW_MILLIS
-    return programs?.any { it.endMillis > windowStart && it.startMillis < windowEnd } == true
-}
 
 @Composable
 internal fun LiveTvGuideTimeRuler(
@@ -119,6 +121,10 @@ internal fun LazyListScope.liveTvGuideRows(
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
     onProgramClick: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    onProgramDetails: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    onArchiveClick: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    onChannelDetails: (LiveTvChannel) -> Unit,
+    recordingIds: Set<String>,
 ) {
     items(channels, key = { "guide:${it.id}" }) { channel ->
         LiveTvGuideRow(
@@ -128,11 +134,16 @@ internal fun LazyListScope.liveTvGuideRows(
             windowStart = windowStart,
             nowMillis = nowMillis,
             onChannelClick = { onChannelClick(channel) },
+            onChannelDetails = { onChannelDetails(channel) },
+            onArchiveClick = { onArchiveClick(channel, it) },
             onProgramClick = { program -> onProgramClick(channel, program) },
+            onProgramDetails = { program -> onProgramDetails(channel, program) },
+            recordingIds = recordingIds,
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvGuideRow(
     channel: LiveTvChannel,
@@ -141,10 +152,20 @@ private fun LiveTvGuideRow(
     windowStart: Long,
     nowMillis: Long,
     onChannelClick: () -> Unit,
+    onChannelDetails: () -> Unit,
+    onArchiveClick: (LiveTvEpgProgram) -> Unit,
     onProgramClick: (LiveTvEpgProgram) -> Unit,
+    onProgramDetails: (LiveTvEpgProgram) -> Unit,
+    recordingIds: Set<String>,
 ) {
     val tokens = MaterialTheme.nuvio
     val windowEnd = windowStart + LIVE_TV_GUIDE_WINDOW_MILLIS
+    val noListings = stringResource(Res.string.live_tv_epg_no_programs)
+    val blocks = remember(channel, programs, windowStart, nowMillis, noListings) {
+        liveTvGuideBlocks(channel, programs, windowStart, nowMillis, noListings) { programme ->
+            buildLiveTvCatchupUrl(channel, programme, nowMillis) != null
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -156,7 +177,7 @@ private fun LiveTvGuideRow(
                 .width(LiveTvGuideChannelColumnWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onChannelClick)
+                .combinedClickable(onClick = onChannelClick, onLongClick = onChannelDetails)
                 .padding(end = 6.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -206,7 +227,12 @@ private fun LiveTvGuideRow(
                     .width(LiveTvGuideTimelineWidth)
                     .fillMaxHeight(),
             ) {
-                programs.forEach { program ->
+                if (blocks.isEmpty()) {
+                    Text(noListings, color = tokens.colors.textMuted, style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.offset(x = with(LocalDensity.current) { scrollState.value.toDp() }).align(Alignment.CenterStart).padding(start = 8.dp))
+                }
+                blocks.forEach { block ->
+                    val program = block.programme
                     val start = maxOf(program.startMillis, windowStart)
                     val end = minOf(program.endMillis, windowEnd)
                     if (end <= start) return@forEach
@@ -214,6 +240,10 @@ private fun LiveTvGuideRow(
                     if (width <= 0.dp) return@forEach
                     val airing = program.isAiringAt(nowMillis)
                     val past = program.endMillis <= nowMillis
+                    val marks = liveTvTitleMarks(program.title)
+                    // A run that started before the visible window gets a chevron, as the
+                    // reference does, so it's clear the programme isn't beginning here.
+                    val title = (if (program.startMillis < windowStart) "\u2039 " else "") + marks.title
                     Column(
                         modifier = Modifier
                             .offset(x = minutesToDp(start - windowStart))
@@ -221,24 +251,42 @@ private fun LiveTvGuideRow(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (airing) tokens.colors.overlaySelected else tokens.colors.surface)
-                            .clickable { onProgramClick(program) }
+                            .combinedClickable(
+                                onClick = { if (block.archiveOnly) onArchiveClick(program) else onProgramClick(program) },
+                                onLongClick = if (block.archiveOnly) null else ({ onProgramDetails(program) }),
+                            )
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LiveTvGuideBadges(
+                                width = width,
+                                // A finished programme isn't "on live" any more.
+                                live = marks.live && !past,
+                                episode = program.episode?.takeIf { it.length <= 12 },
+                                isNew = marks.isNew,
+                                recording = !block.archiveOnly && liveTvRecordingId(channel.id, program.startMillis) in recordingIds,
+                            )
+                            Text(
+                                text = title,
+                                // fill = false: a short title keeps its natural width instead of
+                                // stretching, so the badges stay beside it (as in the reference).
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(start = if (marks.live || marks.isNew) 6.dp else 0.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = when {
+                                    airing -> tokens.colors.accent
+                                    past -> tokens.colors.textMuted
+                                    else -> tokens.colors.textPrimary
+                                },
+                                fontWeight = if (airing) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
-                            text = program.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = when {
-                                airing -> tokens.colors.accent
-                                past -> tokens.colors.textMuted
-                                else -> tokens.colors.textPrimary
-                            },
-                            fontWeight = if (airing) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = liveTvEpgTimeRange(program),
+                            text = if (block.archiveOnly) stringResource(Res.string.live_tv_guide_archive, liveTvEpgTimeRange(program)) else liveTvEpgTimeRange(program),
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.colors.textMuted.copy(alpha = if (past) 0.6f else 1f),
                             maxLines = 1,
@@ -248,6 +296,26 @@ private fun LiveTvGuideRow(
                 }
                 LiveTvGuideNowLine(windowStart = windowStart, nowMillis = nowMillis)
             }
+        }
+    }
+}
+
+@Composable
+internal fun LiveTvGuideNavigation(
+    range: String,
+    canGoEarlier: Boolean,
+    canGoLater: Boolean,
+    onEarlier: () -> Unit,
+    onLater: () -> Unit,
+    onNow: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Text(range, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.nuvio.colors.textSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onEarlier, enabled = canGoEarlier) { Text(stringResource(Res.string.live_tv_guide_earlier)) }
+            TextButton(onClick = onNow) { Text(stringResource(Res.string.live_tv_guide_now)) }
+            TextButton(onClick = onLater, enabled = canGoLater) { Text(stringResource(Res.string.live_tv_guide_later)) }
         }
     }
 }

@@ -7,10 +7,13 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.nuvio.app.core.credentials.IntegrationCredentials
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.LocalVerticalBarWidth
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.features.profiles.ProfileBiometricAuth
 import com.nuvio.app.features.autosync.AutoSyncPreferencesIos
 import com.nuvio.app.navigation.AppRoute
+import com.nuvio.app.navigation.LibraryToolbarItem
+import com.nuvio.app.navigation.LocalLibraryToolbarItem
 import platform.UIKit.UIColor
 import platform.UIKit.UIViewController
 
@@ -65,20 +68,23 @@ fun ScreenViewController(
     useTabletFloatingTabBar: Boolean = false,
     verticalBar: VerticalBar,
     hinge: Hinge,
+    libraryToolbarItem: LibraryToolbarItem,
 ): UIViewController = nuvioComposeViewController(verticalBar, hinge) {
-    App(
-        initialRoute = route,
-        useNativeNavigation = true,
-        useNativeTabBar = useNativeTabBar,
-        useTabletFloatingTabBar = useTabletFloatingTabBar,
-        ownsAppRuntime = false,
-        bypassAppGate = true,
-        onNavigate = onNavigate,
-        onGoBack = onGoBack,
-        onReplace = onReplace,
-        onActivate = { tab -> onActivate(tab.name) },
-        appGateController = appGateController,
-    )
+    CompositionLocalProvider(LocalLibraryToolbarItem provides libraryToolbarItem) {
+        App(
+            initialRoute = route,
+            useNativeNavigation = true,
+            useNativeTabBar = useNativeTabBar,
+            useTabletFloatingTabBar = useTabletFloatingTabBar,
+            ownsAppRuntime = false,
+            bypassAppGate = true,
+            onNavigate = onNavigate,
+            onGoBack = onGoBack,
+            onReplace = onReplace,
+            onActivate = { tab -> onActivate(tab.name) },
+            appGateController = appGateController,
+        )
+    }
 }
 
 @Suppress("unused")
@@ -126,6 +132,7 @@ private fun nuvioComposeViewController(
         content = {
             CompositionLocalProvider(
                 LocalVerticalBarPadding provides verticalBar.padding,
+                LocalVerticalBarWidth provides verticalBar.width,
                 LocalFold provides hinge.fold,
                 content = content,
             )

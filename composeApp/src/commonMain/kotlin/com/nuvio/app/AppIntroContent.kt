@@ -22,6 +22,14 @@ import kotlinx.coroutines.launch
 
 internal const val AppIntroMinDurationMs = 1300L
 
+/**
+ * StreamBridge branded startup screen.
+ *
+ * The upstream Nuvio release plays a Nuvio-branded Lottie splash
+ * (`files/splash*.json`) here. StreamBridge keeps its own identity: the
+ * StreamBridge mark, wordmark and tagline animate in over the themed
+ * background with the loading indicator underneath.
+ */
 @Composable
 internal fun AppIntroContent(modifier: Modifier = Modifier) {
     val contentAlpha = remember { Animatable(0f) }

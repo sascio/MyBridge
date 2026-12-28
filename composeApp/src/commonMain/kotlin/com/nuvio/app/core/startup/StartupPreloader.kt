@@ -55,9 +55,11 @@ object StartupPreloader {
             step("servers") { ServerRepository.ensureLoaded() }
             step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() }
             step("releaseNotifications") { EpisodeReleaseNotificationsRepository.ensureLoaded() }
-            step("liveTv") { LiveTvRepository.ensureLoaded() }
             step("homeSnapshot") { HomeRepository.preloadSnapshot() }
         }
+        // Live TV owns main-dispatcher jobs and recorder state; do not initialize it
+        // on the IO dispatcher concurrently with profile selection or capture callbacks.
+        step("liveTv") { LiveTvRepository.ensureLoaded() }
         InAppLogger.info(LogTag, "preloaded in ${started.elapsedNow().inWholeMilliseconds}ms")
     }.also { job = it }
 

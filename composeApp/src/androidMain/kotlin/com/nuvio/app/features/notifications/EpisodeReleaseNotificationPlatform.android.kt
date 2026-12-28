@@ -138,7 +138,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
         return granted
     }
 
-    private suspend fun requestNotificationPermission(): Boolean {
+    internal suspend fun requestNotificationPermission(): Boolean {
         val context = appContext ?: return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             ensureNotificationChannel()

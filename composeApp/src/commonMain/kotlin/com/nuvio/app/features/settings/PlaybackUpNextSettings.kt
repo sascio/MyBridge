@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,8 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.player.MAX_STILL_WATCHING_EPISODE_THRESHOLD
+import com.nuvio.app.features.player.MIN_STILL_WATCHING_EPISODE_THRESHOLD
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.streams.StreamAutoPlayMode
+import com.nuvio.app.features.watching.domain.WatchedThresholdSettings
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -62,6 +68,28 @@ internal fun PlaybackUpNextSettings(
                         onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeFallbackEnabled,
                     )
                 }
+                if (settings.streamAutoPlayNextEpisodeEnabled) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_still_watching),
+                        description = stringResource(Res.string.settings_playback_still_watching_description),
+                        checked = settings.stillWatchingEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
+                    )
+                    if (settings.stillWatchingEnabled) {
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSliderRow(
+                            title = stringResource(Res.string.settings_playback_still_watching_threshold),
+                            value = settings.stillWatchingEpisodeThreshold,
+                            valueText = { it.toString() },
+                            valueRange = MIN_STILL_WATCHING_EPISODE_THRESHOLD..MAX_STILL_WATCHING_EPISODE_THRESHOLD,
+                            step = 1,
+                            isTablet = isTablet,
+                            onValueChange = PlayerSettingsRepository::setStillWatchingEpisodeThreshold,
+                        )
+                    }
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_prefer_binge_group),
@@ -81,10 +109,20 @@ internal fun PlaybackUpNextSettings(
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
+                val smartDownloads by remember {
+                    DownloadsSettingsRepository.ensureLoaded()
+                    DownloadsSettingsRepository.smartDownloads
+                }.collectAsStateWithLifecycle()
+                val preloadHandledBySmartDownloads = smartDownloads.autoDownloadNext
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_preload_next_episode),
-                    description = stringResource(Res.string.settings_playback_preload_next_episode_description),
-                    checked = settings.preloadNextEpisodeSources,
+                    description = if (preloadHandledBySmartDownloads) {
+                        stringResource(Res.string.settings_playback_preload_next_episode_smart_downloads)
+                    } else {
+                        stringResource(Res.string.settings_playback_preload_next_episode_description)
+                    },
+                    checked = settings.preloadNextEpisodeSources && !preloadHandledBySmartDownloads,
+                    enabled = !preloadHandledBySmartDownloads,
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setPreloadNextEpisodeSources,
                 )
@@ -207,6 +245,50 @@ internal fun PlaybackUpNextSettings(
                         }
                     }
                 }
+            }
+        }
+        WatchedThresholdSection(isTablet = isTablet)
+    }
+}
+
+@Composable
+private fun WatchedThresholdSection(isTablet: Boolean) {
+    val percent by WatchedThresholdSettings.percent.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { WatchedThresholdSettings.currentPercent() }
+    var showDialog by remember { mutableStateOf(false) }
+    SettingsSection(
+        title = stringResource(Res.string.settings_watched_threshold_section),
+        isTablet = isTablet,
+    ) {
+        SettingsGroup(isTablet = isTablet) {
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_watched_threshold_title),
+                description = stringResource(Res.string.settings_watched_threshold_description, percent),
+                isTablet = isTablet,
+                onClick = { showDialog = true },
+            )
+        }
+    }
+    if (showDialog) {
+        DialogSurface(
+            onDismissRequest = { showDialog = false },
+            title = stringResource(Res.string.settings_watched_threshold_title),
+        ) {
+            WatchedThresholdSettings.options.forEach { option ->
+                DialogOption(
+                    text = stringResource(Res.string.settings_watched_threshold_option, option),
+                    selected = option == percent,
+                    onClick = {
+                        WatchedThresholdSettings.setPercent(option)
+                        showDialog = false
+                    },
+                )
+            }
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_done),
+                    onClick = { showDialog = false },
+                )
             }
         }
     }

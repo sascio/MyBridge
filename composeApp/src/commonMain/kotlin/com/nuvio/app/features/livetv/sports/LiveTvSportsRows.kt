@@ -1,0 +1,222 @@
+package com.nuvio.app.features.livetv.sports
+
+/**
+ * My Teams as rows, ported from the reference `SportsRows`.
+ *
+ * The shape of the page: what is on now and next across everything a viewer follows, then a row
+ * per team and country, a row per league on the top bar, a row per whole league or sport, and one
+ * per name followed. Each row runs left to right in date order and opens on the game that is on
+ * or next, with the results to its left — which is the detail that makes the page usable, since
+ * a row that always opens at the leftmost result buries the game being played.
+ */
+class SportsRow(
+    val key: String,
+    val title: String,
+    val kind: Kind,
+    /** For a team row: whose it is. */
+    val team: FollowedTeam? = null,
+    /** For a league row. */
+    val league: League? = null,
+    val events: List<SportsEvent>,
+    /** Where the row opens: the first game that is not over. */
+    val startIndex: Int = 0,
+) {
+    enum class Kind { UPCOMING, TEAM, LEAGUE, WORD }
+}
+
+/** [heroes]: the big card's games (on now first, then the next ones); left and right go through them. */
+class MyTeamsPage(val heroes: List<SportsEvent>, val rows: List<SportsRow>)
+
+object LiveTvSportsRows {
+
+    private const val HOUR = 3_600_000L
+    private const val DAY = 24 * HOUR
+
+    /** Results kept at the start of a team's row. */
+    private const val RESULTS = 5
+
+    /** How many rows a league's own row may hold, so a busy league like MLB stays usable. */
+    private const val LEAGUE_AHEAD = 60
+
+    /** The keys of My Sports' rows (not Live & Upcoming), in the viewer's order. */
+    fun rowKeys(follows: LiveTvSportsFollows): List<String> {
+        val all = LinkedHashSet<String>()
+        follows.teams.forEach { all += "t:${it.key}" }
+        (follows.pins + follows.leagues).forEach { all += "l:$it" }
+        follows.words.forEach { all += "w:$it" }
+        val placed = follows.order.filter { it in all }
+        return placed + all.filter { it !in placed }
+    }
+
+    /** Sports the viewer follows something in (a team, a whole league, a league on the top bar). */
+    fun followedSports(follows: LiveTvSportsFollows, order: List<Sport>): List<Sport> {
+        val ids = follows.teams.map { it.leagueId } + follows.leagues + follows.pins
+        val sports = ids.mapNotNull { LiveTvSportsCatalog.league(it)?.sport }.toSet()
+        return sports.sortedBy { sport -> order.indexOf(sport).let { if (it < 0) 99 else it } }
+    }
+
+    /**
+     * The rows; with [sport], only that sport's: its teams, its leagues and its games ("Football"
+     * from the top bar shows Arsenal, England and the Premier League, not the NFL).
+     */
+    fun build(
+        known: List<SportsEvent>,
+        follows: LiveTvSportsFollows,
+        now: Long,
+        sport: Sport? = null,
+        isMine: (SportsEvent) -> Boolean,
+    ): MyTeamsPage {
+        if (sport != null) {
+            fun of(id: String) = LiveTvSportsCatalog.league(id)?.sport == sport
+            val narrowed = follows.copy(
+                teams = follows.teams.filter { of(it.leagueId) },
+                leagues = follows.leagues.filter { of(it) }.toSet(),
+                pins = follows.pins.filter { of(it) },
+                // A followed name is not tied to a sport, so it cannot be narrowed: dropping the
+                // rows is what the reference did rather than showing them in every sport.
+                words = emptyList(),
+            )
+            return build(known.filter { of(it.leagueId) }, narrowed, now, null, isMine)
+        }
+        val rows = ArrayList<SportsRow>()
+
+        // ---- Live & Upcoming: everything followed, on now or in the next week
+        val soon = known.filter { ev ->
+            // A league on the top bar counts too: its live games belong up here, not only in its
+            // own row.
+            (isMine(ev) || ev.leagueId in follows.pins) &&
+                (ev.state == GameState.LIVE ||
+                    (ev.state == GameState.PRE && ev.startMs in (now - 3 * HOUR)..(now + 8 * DAY)))
+        }
+            .sortedWith(compareBy<SportsEvent> { if (it.state == GameState.LIVE) 0 else 1 }.thenBy { it.startMs })
+            .take(24)
+        if (soon.isNotEmpty()) {
+            rows += SportsRow("up", "Live & Upcoming", SportsRow.Kind.UPCOMING, events = soon)
+        }
+
+        // Only the followed rows, for this build. The same team id in unrelated sports stays
+        // separate, which is why this is two keys deep.
+        val teamGames = if (follows.teams.isEmpty()) {
+            emptyMap()
+        } else {
+            HashMap<String, MutableMap<String, ArrayList<SportsEvent>>>().apply {
+                follows.teams.forEach { team ->
+                    getOrPut(team.teamId) { HashMap() }
+                        .getOrPut(LiveTvSportsCatalog.teamFamily(team.leagueId)) { ArrayList() }
+                }
+            }
+        }
+        val leagueIds = LinkedHashSet<String>().apply {
+            addAll(follows.pins)
+            addAll(follows.leagues)
+        }
+        val leagueGames = if (leagueIds.isEmpty()) {
+            emptyMap()
+        } else {
+            leagueIds.associateWith { ArrayList<SportsEvent>() }
+        }
+        val wordGames = if (follows.words.isEmpty()) {
+            emptyMap()
+        } else {
+            follows.words.associateWith { ArrayList<SportsEvent>() }
+        }
+
+        if (teamGames.isNotEmpty() || leagueGames.isNotEmpty() || wordGames.isNotEmpty()) {
+            for (ev in known) {
+                if (teamGames.isNotEmpty()) {
+                    val away = ev.away?.team?.id
+                    val home = ev.home?.team?.id
+                    if (away != null) teamGames[away]?.get(LiveTvSportsCatalog.teamFamily(ev.leagueId))?.add(ev)
+                    // The reference's own guard: a game is added once even when both sides share
+                    // an id (a feed quirk in some exhibition and all-star games).
+                    if (home != null && home != away) {
+                        teamGames[home]?.get(LiveTvSportsCatalog.teamFamily(ev.leagueId))?.add(ev)
+                    }
+                }
+                leagueGames[ev.leagueId]?.add(ev)
+                val word = ev.word
+                if (word != null && wordGames.isNotEmpty()) {
+                    for ((followed, games) in wordGames) {
+                        if (word.equals(followed, ignoreCase = true)) games += ev
+                    }
+                }
+            }
+        }
+
+        // ---- a row per team or country
+        for (team in follows.teams) {
+            val games = teamGames[team.teamId]?.get(LiveTvSportsCatalog.teamFamily(team.leagueId)).orEmpty()
+            rows += timeline("t:${team.key}", team.name, SportsRow.Kind.TEAM, games, now, team = team)
+        }
+
+        // ---- a row per top-bar league, then whole leagues and sports followed
+        for (id in leagueIds) {
+            val league = LiveTvSportsCatalog.league(id) ?: continue
+            val all = leagueGames[id].orEmpty()
+            // The last couple of days' results, then every game ahead we have. Capped, so a busy
+            // league stays a row a viewer can get through.
+            val recent = all.filter {
+                it.startMs >= now - 2 * DAY && (it.state == GameState.POST || it.state == GameState.OFF)
+            }
+            val ahead = all.filter {
+                it.state == GameState.LIVE ||
+                    ((it.state == GameState.PRE || it.state == GameState.OFF) && it.startMs >= now - 3 * HOUR)
+            }
+                .sortedBy { it.startMs }
+                .take(LEAGUE_AHEAD)
+            val games = recent + ahead
+            if (games.isEmpty()) continue
+            rows += timeline(
+                "l:$id",
+                league.name,
+                SportsRow.Kind.LEAGUE,
+                games.distinctBy { it.id },
+                now,
+                league = league,
+                results = 8,
+            )
+        }
+
+        // ---- names followed
+        for (word in follows.words) {
+            val games = wordGames[word].orEmpty()
+            if (games.isEmpty()) continue
+            rows += timeline("w:$word", "“$word”", SportsRow.Kind.WORD, games, now)
+        }
+
+        // The big card: games and events at a set time, not a week-long tournament.
+        val heroes = soon.filter {
+            it.hasTime && (it.state == GameState.LIVE || (it.state == GameState.PRE && it.startMs >= now - HOUR))
+        }.take(8)
+
+        // The viewer's order (Arrange My Sports); Live & Upcoming always first.
+        val rank = rowKeys(follows).withIndex().associate { (index, key) -> key to index }
+        val sorted = rows.filter { it.kind == SportsRow.Kind.UPCOMING } +
+            rows.filter { it.kind != SportsRow.Kind.UPCOMING }
+                .sortedBy { rank[it.key] ?: Int.MAX_VALUE }
+        return MyTeamsPage(heroes, sorted)
+    }
+
+    /** Games in date order: the last few results, then what is on and what is next. */
+    private fun timeline(
+        key: String,
+        title: String,
+        kind: SportsRow.Kind,
+        games: List<SportsEvent>,
+        now: Long,
+        team: FollowedTeam? = null,
+        league: League? = null,
+        results: Int = RESULTS,
+    ): SportsRow {
+        val sorted = games.sortedBy { it.startMs }
+        val done = sorted.filter { it.state == GameState.POST || (it.state == GameState.OFF && it.startMs < now) }
+        val doneIds = done.mapTo(HashSet()) { it.id }
+        val ahead = sorted.filter { it.id !in doneIds }
+        val past = done.takeLast(results)
+        // A row with nothing ahead opens on its last result rather than at the start.
+        return SportsRow(
+            key, title, kind, team, league, past + ahead,
+            startIndex = if (ahead.isEmpty()) (past.size - 1).coerceAtLeast(0) else past.size,
+        )
+    }
+}

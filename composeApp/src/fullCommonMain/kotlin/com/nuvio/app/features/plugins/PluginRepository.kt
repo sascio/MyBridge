@@ -81,6 +81,8 @@ actual object PluginRepository {
     private var currentProfileId = 1
     private val activeRefreshJobs = mutableMapOf<String, Job>()
     private val activeRefreshJobsLock = SynchronizedObject()
+    private val refreshLock = SynchronizedObject()
+    private var refreshSession = 0
     private val persistenceGeneration = atomic(0L)
     private val persistenceRevision = atomic(0L)
     private val persistenceLock = SynchronizedObject()
@@ -116,6 +118,7 @@ actual object PluginRepository {
         val preloaded = statePreload.take(effectiveProfileId)
         if (effectiveProfileId == currentProfileId && initialized) return
 
+        synchronized(refreshLock) { refreshSession += 1 }
         cancelActiveRefreshes()
         currentProfileId = effectiveProfileId
         initialized = false
@@ -124,6 +127,7 @@ actual object PluginRepository {
     }
 
     actual fun clearLocalState() {
+        synchronized(refreshLock) { refreshSession += 1 }
         cancelActiveRefreshes()
         persistenceGeneration.incrementAndGet()
         currentProfileId = 1
@@ -257,6 +261,7 @@ actual object PluginRepository {
         if (existingJob?.isActive == true) return
 
         markRefreshing(manifestUrl)
+        val session = synchronized(refreshLock) { refreshSession }
         var refreshJob: Job? = null
         refreshJob = scope.launch {
             try {
@@ -265,36 +270,44 @@ actual object PluginRepository {
                     fetchRepositoryData(manifestUrl, previous)
                 }
 
-                _uiState.update { state ->
-                    if (state.repositories.none { it.manifestUrl == manifestUrl }) return@update state
-                    result.fold(
-                        onSuccess = { (repo, scrapers) ->
-                            val updatedRepos = state.repositories.map { existing ->
-                                if (existing.manifestUrl == manifestUrl) repo else existing
-                            }
-                            state.copy(
-                                repositories = updatedRepos,
-                                scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
-                            )
-                        },
-                        onFailure = { error ->
-                            state.copy(
-                                repositories = state.repositories.map { existing ->
-                                    if (existing.manifestUrl == manifestUrl) {
-                                        existing.copy(
-                                            isRefreshing = false,
-                                            errorMessage = error.message ?: runBlocking { getString(Res.string.plugins_repository_refresh_failed) },
-                                        )
-                                    } else {
-                                        existing
-                                    }
-                                },
-                            )
-                        },
-                    )
+                val applied = synchronized(refreshLock) {
+                    // After a profile switch the state belongs to the next profile, whose plugins this
+                    // would overwrite. That includes a cancelled refresh, which runCatching lets continue.
+                    if (session != refreshSession) return@synchronized false
+                    var matched = false
+                    _uiState.update { state ->
+                        if (state.repositories.none { it.manifestUrl == manifestUrl }) return@update state
+                        matched = true
+                        result.fold(
+                            onSuccess = { (repo, scrapers) ->
+                                val updatedRepos = state.repositories.map { existing ->
+                                    if (existing.manifestUrl == manifestUrl) repo else existing
+                                }
+                                state.copy(
+                                    repositories = updatedRepos,
+                                    scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+                                )
+                            },
+                            onFailure = { error ->
+                                state.copy(
+                                    repositories = state.repositories.map { existing ->
+                                        if (existing.manifestUrl == manifestUrl) {
+                                            existing.copy(
+                                                isRefreshing = false,
+                                                errorMessage = error.message ?: runBlocking { getString(Res.string.plugins_repository_refresh_failed) },
+                                            )
+                                        } else {
+                                            existing
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    if (matched) persist()
+                    matched
                 }
-                persist()
-                if (pushAfterRefresh) {
+                if (applied && pushAfterRefresh) {
                     pushToServer()
                 }
             } finally {

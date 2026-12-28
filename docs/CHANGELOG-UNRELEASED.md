@@ -8,12 +8,71 @@ release for these entries.
 > the eventual release notes are assembled from one place instead of being
 > reconstructed from commit history.
 
+## Live TV: provider checks, add-on resilience, groups and Sports (not released)
+
+- Keep add-on channel catalogs on disk per profile, including offline startup
+  when an installed source's manifest cannot load. Preserve rows during a catalog
+  outage and resolve channel links only when tuned.
+- Add drag and bulk selection to custom-group editing. Give the name, search,
+  channel results and ordering controls a single scroll viewport.
+- Carry Kodi playlist DRM separately from stream credentials. Add Media3
+  ClearKey/Widevine/PlayReady configuration and iOS mpv local ClearKey wiring;
+  unsupported declarations fail explicitly. Add an encrypted playback fixture.
+- Assign XMLTV guide channels and edit logo URLs directly from channel actions,
+  including channels without a working automatic guide match.
+- Pin live scores in the player and open official ESPN, NHL and MLB clips from
+  finished games. The optional `lodalahsun.com` Android check returned no
+  playable channel list; it did not establish playback.
+- Verification: **824 local Kotlin tests** and the offline repository script
+  suite passed. The older Android add-on
+  and encrypted ClearKey playback fixtures passed in separate Android runs, but
+  the runs were red on custom-group selection. Latest Android
+  build, emulator and iOS simulator runs were queued when documented. See
+  [the parity record](LIVE-TV-PARITY.md#current-branch-evidence-through-17a39d0)
+  for the exact run links, scope and limits. No release readiness claim.
+
+## Pending profile and Live TV fixes (not released)
+
+- Refuse profile creation when the authoritative account profile read fails; refresh
+  before choosing a slot, serialize local creation requests, and display errors instead
+  of closing the editor on failure, preventing accidental profile overwrite.
+- Preserve playlist channel numbers in the Live TV disk cache and invalidate older
+  cached channel lists so those numbers can be repopulated from the source.
+- Decode UTF-8 percent-encoded playlist request headers correctly while tolerating
+  malformed escapes and legacy single-byte values.
+- Decode declared Latin-1, Windows-1252 and UTF-16 playlist bodies, including BOMs,
+  while retaining UTF-8 as the default. Added HTTP fixture coverage for redirects,
+  gzip, request headers and relative channel/guide metadata.
+- Require Android's normal certificate trust and hostname verification for playlist
+  downloads instead of silently accepting untrusted TLS certificates. Providers using
+  invalid or self-signed certificates must fix their TLS configuration.
+- Retain a failed add-on's previously loaded channels independently of successful
+  add-on refreshes; distinguish failed catalogues from removed or disabled sources.
+- Preserve configured playlist channels when only one source fails and retain add-on
+  rows during playlist refresh; keep distinct entries sharing a stream URL.
+- Cancel and reload Live TV playlist and guide state when switching profiles; recording
+  state isolation is not yet complete.
+- Add Sports settings for event scores, channel filtering and match ordering; remove
+  notification copy for a reminder function that is not yet available. Refresh all followed
+  competitions even beyond the default suggestion limit, with bounded request concurrency.
+  Keep prior results for individual failed feeds and indicate when they may be stale.
+  Align Sports day boundaries and labels with ordinary daylight-saving changes.
+- Resolve device subtitle languages before filtering the subtitle picker, and show
+  available languages when no preference is configured.
+- Mark expired scheduled recordings as missed rather than capturing a later programme;
+  recording remains incomplete and should not be used for production captures.
+- Add an opt-in GitHub-hosted macOS runner for independent iOS simulator checks;
+  production release workflows continue to use their pinned Apple toolchain.
+- Add a dispatch-only Android emulator fixture for playlist import, channel browsing,
+  two-channel playback and screenshots. It uses local synthetic media and does not
+  establish compatibility with any particular external provider.
+
 ## Status at merge
 
 - Merged into `main`; no release, no tag, no published APK/IPA, no announcement.
 - Android: built and verified in CI (all four ABIs, release and debug).
-- **Device testing: confirmed.** The diagnostic CI build was installed on a
-  device and verified working — see [Device testing](#device-testing) for exactly
+- **Historical diagnostic build:** that CI build was installed on a device and
+  verified working — see [Device testing](#device-testing) for exactly
   what that establishes and what it still leaves open.
 
 ---
@@ -330,12 +389,71 @@ what remains is recorded in
 [`SOURCE-SYNC-MATRIX.md`](SOURCE-SYNC-MATRIX.md), which is an
 internal engineering document rather than release-note text.
 
+## Live TV — the list belongs to the viewer
+
+The visibility and display rules were written and tested but nothing in the app
+could set any of them, so a viewer who wanted one channel hidden, or one name
+changed, had no way to say so. Each rule now has a place to set it:
+
+- **Hide a channel or a group** from the channel sheet's menu. Settings lists
+  what is hidden, with Show per entry and Show all.
+- **Rename a channel, give it a number, rename its group**, and pick its logo,
+  from the same menu. Stored per profile, one record per kind, so setting a
+  number never rewrites a name and a provider renaming its channel does not lose
+  the viewer's name for it.
+- **Order the list** by playlist, number or name, in settings.
+- **Group tags**: a switch per tag scanned from the loaded channels ("US", "4K"),
+  hiding every group whose name carries it. A tag is a whole segment or word,
+  never a substring, so "AR" matches "AR | Arabic" and not "Arena".
+- **Clean names**: words to strip from the edges of channel and group names.
+
+Two things the previous state hid:
+
+- `LiveTvFilterPanelRow` was dead code that the parity document listed as the
+  sorting/filtering panel; the live screen uses `LiveTvChannelControls` and
+  `LiveTvPanelFilterChip`. The dead composables are gone and the document now
+  names the code that runs.
+- A playlist that failed to load reported only its name. The reason now travels
+  with it, so a link that answered with a web page reads as that.
+
+Tests: 11 codec cases (a rename survives the file, a name containing a separator
+comes back whole, an unknown record kind is ignored) and the filter suite is now
+compiled by `scripts/kotlin-test.sh`, which had been running only the sports
+tests — 62 filter cases existed and passed only in CI.
+
+## Live TV Sports — the matching engine
+
+The sports helpers ported over the last weeks were never called: nothing in the app matched a
+game to a channel, so the Sports section could list a scoreboard and nothing else. The engine
+that does the matching now exists, as `LiveTvSportsMatcher`, ported from the reference
+`SportsMatcher` with the same four steps and the same scores:
+
+- **the guide** — a show around kick-off naming both teams (score 100), the description too, a
+  replay or a show far from kick-off excluded;
+- **the channel's own name** — "NFL 03: Bears @ Lions" (95), never a playlist separator row;
+- **the network ESPN lists** — with a sports show on at that time (62 national, 52 local), never
+  FOX News for FOX, and the viewer's own channel for a network (75);
+- **the viewer's own picks** — this game (200), its team (150), its competition (140), and a
+  channel they said is wrong is left out.
+
+Ranking follows the reference: the viewer's picks first, then their preferred groups and their
+own region, then how sure the match is, the picture quality, and the score. Four-channel copies
+(FHD/HD/SD) are grouped. A game the viewer has linked skips the guide search, as the reference
+does, because the link decides the channel. The guide is read through the existing
+`LiveTvSportsGuideScan` and `LiveTvSportsTerms`; a half-hour's finds are kept between searches
+and reused while the guide and that half-hour's games are unchanged.
+
+Tests: 26 cases in `LiveTvSportsMatcherTest`, covering each of the four steps, the exclusions
+(a replay, a distant show, a separator row, FOX News for FOX, a blocked channel) and the
+ranking. `scripts/kotlin-test.sh` is 661 tests, 0 failed.
+
 ## Not done
 
 - No version bump, no tag beyond the existing convention, no published artifact,
   no announcement.
-- Multiview, recording, reminders and parental controls are recorded as blocked
-  in `LIVE-TV-PARITY.md`, with the reason for each.
+- The initial comparison did not include the later multiview, recording,
+  reminders and parental-control work. Their current implementation and verification
+  status is recorded in [Live TV parity](LIVE-TV-PARITY.md).
 
 ## Release readiness
 
@@ -347,3 +465,136 @@ scope of this pass excludes. The full reasoning is in
 [`RELEASE-STATUS-0.1.23.md`](RELEASE-STATUS-0.1.23.md), and the open-issue triage
 is in [`ISSUE-TRIAGE.md`](ISSUE-TRIAGE.md).
 
+
+## Live TV: sports destination and playlist input (in progress)
+
+- The Sports tab opens a dedicated hub with event details, followed leagues and
+  teams, standings, and channel matches. The new route retains full feed team IDs
+  and checks parental locks before starting a channel. This is not yet a full
+  parity implementation: additional sports feeds and controls need implementation;
+  this new destination also needs its own device testing.
+- URL playlist inputs accept a missing scheme (defaulting to HTTP, as in the
+  reference). Explicit HTTPS addresses remain HTTPS.
+- For playlists without a custom User-Agent, HTTP 403/406 and non-playlist web
+  responses can retry using the player User-Agent; an explicitly configured agent
+  is never replaced by this retry. Successful fallback is used for playback too.
+- These changes have model-level tests. The new Compose destination requires a
+  full application build and on-device verification; the lightweight Kotlin
+  harness does not compile Compose.
+
+## External rating provider order
+
+- Let the user reorder the external rating providers (IMDb, TMDB, Rotten Tomatoes,
+  Metacritic, Trakt, Letterboxd, Audience Score, MAL) in Settings → MDBList
+  ratings. The order is stored per profile (Android + iOS) and included in the
+  settings sync payload. The details meta row, tablet hero and home hero now
+  render their ratings in the chosen order, with the previous fixed order as the
+  default.
+- Add `MdbListRatingOrderTest` covering the pure order helpers.
+
+## Player, subtitles and continue-watching fixes (not released)
+
+- Derive imported subtitle font ids from the file's SHA-256 so a synced font choice
+  resolves on every device; migrate legacy random ids to the content id and resolve a
+  saved id to the font's current id.
+- Load external ASS subtitles into libass as an external track instead of reloading the
+  video, keeping the playback buffer; Automatic Subtitle Sync retimes the external track
+  when one is present.
+- Match the skip button to the TV client: swipe to dismiss, stable alpha (no blink) and
+  fixed motion duration so the auto-hide progress keeps moving with system animations
+  off.
+- A completion only makes an in-progress resume stale when the completed episode is at
+  or after the resume's position and was recorded more recently, so a rewatch of an
+  earlier episode no longer hides the resume.
+- Show a single loading circle in the play button while buffering; restore the
+  transparent status bar after the Android splash exits; use the theme's label font
+  family in the jelly navigation tab labels.
+- Declare the certificate-rejection playlist test with a block body so JUnit4 runs it
+  instead of reporting an initialization error.
+
+## Torrent engine, iOS multiview audio and test fixtures (not released)
+
+- Update the native torrent engine to 0.1.9 on Android and iOS. The new engine adds a
+  download stream mode and per-stream peer statistics for the offline download work;
+  existing playback calls are unchanged.
+- Declare the Android/iOS multiview audio seam so the iOS build imports the audio
+  session activation helper explicitly instead of failing to resolve it.
+- Run the self-signed-certificate playlist test against an IPv4 loopback fixture bound
+  to 127.0.0.1, so it reaches the TLS handshake instead of failing to connect on ::1.
+
+## 1.1.0-beta.9 integration (not released)
+
+- Subtitle format badges (SDH, ASS, PGS, VobSub) now show in the subtitle list on
+  both Android engines and the iOS MPV bridge.
+- New **Show End Time** playback setting: the remaining time label beside the seek
+  bar can be shown or hidden.
+- Saved titles and detail pages open from the offline cache when the network is
+  unreachable, and downloaded streams carry a distinct source label.
+- Smart Streams auto-play and ranking wired into the phone and tablet stream screens.
+- iOS audio route changes (headphones, Bluetooth, speaker) are handled by the MPV
+  bridge, and the bridge caches the audio track list per tracks generation.
+- Skip button and the next-episode / movie-recommendation cards share one bottom-end
+  stack, so the cards sit above the skip button instead of covering it.
+- The episode navigator keeps the selected season across configuration changes and
+  the home row-placement tests are restored.
+- Offline torrent downloads: a magnet/torrent stream can be enqueued as a P2P
+  download. The engine opens a download stream in the background, the UI shows
+  the queued/waiting state and live peer/rate statistics, and finished files are
+  merged into the downloads library with the usual subtitle/skip-index options.
+  On Android the scheduler marks the transfer foreground; on iOS it runs through
+  the in-app delegate with range resume (206/416-aware).
+- Live TV: refreshing channels, EPG or Sports spins the section icon, ignores
+  repeat taps and toasts the outcome; strings localized for `id`/`in`/`pl`.
+- Download speed sampling now uses 500 ms samples with millisecond-precision
+  byte deltas and resets the baseline when the byte count moves backwards.
+- Remember the stream's `bingeGroup` on each download item (from
+  `behaviorHints.bingeGroup`).
+- AniList tracking: when a reference has no Anime ID mapping, the resolver
+  searches by title (romaji/english/native/userPreferred + synonyms, ±1 year)
+  and accepts non-anime Simkl cross-ids; caught-up airing anime with progress
+  stay in Continue Watching as next-up seeds.
+- Carried in the same import (earlier recorded as not ported, now present and
+  wired in the tree): Trakt snapshot sync rewrite, Simkl rewatch consent/runs,
+  tracking completion bar/player run reporting, ClearKey add-on DRM, subtitle
+  RTL BiDi, Smart Downloads, and live peer statistics on download rows. The
+  only recorded item still absent is server original-file downloads. See
+  `docs/SOURCE-SYNC-MATRIX.md` for the per-commit list.
+- Android/iOS app icons: add the supporters' gold app icon option (mipmap and
+  Xcode `AppIconGold` set) with its own splash/launch assets, and match the
+  platform splash logo and JSON animation to the chosen icon
+  (`splash_<icon>.json`, per-icon `ic_splash_logo_*` drawables). The Android
+  splash themes move from `values-v31` into `values` so the per-icon themes
+  apply on every API level.
+- Completed the beta.9 base and locale string resources that the import left
+  out: the download filter strings, the `strings_mdblist.xml` rating-order keys
+  for `fr`/`pt-rBR`, the 18 rating artwork PNGs, and the six download strings in
+  the default locale. Fixed duplicated resource keys and merge-corrupted
+  `values-vi`, `values-zh` and `strings_cloud_posters.xml` resource files, and
+  restored StreamBridge branding in `values-pt`.
+
+- Build/CI: the iOS release compile now forks the Kotlin/Native compiler into its
+  own JVM with a 16384M heap, and the iOS memory profile is rewritten on every run
+  instead of only when its marker is absent. In-process compiles share the Gradle
+  daemon heap, so the release compile died with `Compilation failed: Java heap
+  space` on the larger source tree.
+
+## 1.1.0-beta.9 integration — follow-up fixes (not released)
+
+- In-player toolbar customizer: the beta.9 merge kept the fork's 3-state
+  `PlayerToolbarLayout` (bar / overflow / hidden plus alignment) and the
+  toolbar and legacy-button editors but dropped every consumer. The controls,
+  the toolbar/header buttons and the runtime panel state are wired back, and the
+  legacy layout exposes a customize top button again.
+- Restored four wiring sites the merge dropped: the five `UsenetPlayback` prepare /
+  ready / tracks / decoder startup markers and the first-frame and next-release
+  fallback hooks in the player, and the duplicated hero block in `HomeRepository`
+  and duplicated skip-buttons row in `PlaybackInterfaceSettings`.
+- iOS: the Swift app now builds for the Simulator again. The iOS 26/27 Simulator
+  SDK no longer declares `MTLDrawable.addPresentedHandler`, so the capture-path
+  call in `MetalLayer` is guarded with `#if !targetEnvironment(simulator)` (device
+  builds compile unchanged; the Simulator cannot start PiP anyway). The
+  simulator CI step now names the failing `simctl` command instead of only an
+  exit code.
+- The `HomeCatalogSettingsRepositoryTest` row-placement assertion was restored to
+  its intended escaped quotes; the malformed literal had failed the host-test
+  compile before any test ran.

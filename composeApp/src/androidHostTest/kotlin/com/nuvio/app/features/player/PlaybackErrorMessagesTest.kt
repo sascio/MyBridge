@@ -58,6 +58,37 @@ class PlaybackErrorMessagesTest {
     }
 
     @Test
+    fun protectedHttpErrorReportsStatusWithoutLeakingProviderDetails() = runBlocking {
+        val http = HttpDataSource.InvalidResponseCodeException(
+            403, "Forbidden: fixture-secret", null,
+            mapOf("Authorization" to listOf("fixture-secret")),
+            DataSpec(Uri.parse("https://example.invalid/video?token=fixture-secret")),
+            "fixture-secret".encodeToByteArray(),
+        )
+        val error = ExoPlaybackException.createForSource(http, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        assertEquals(
+            "Protected stream could not be played (HTTP 403, stream request) [ERROR_CODE_IO_BAD_HTTP_STATUS]",
+            error.protectedErrorSummary(),
+        )
+        assertEquals(
+            "Protected stream could not be played (HTTP 403, stream request) [ERROR_CODE_IO_BAD_HTTP_STATUS]\n\n" +
+                "The stream source is blocked or restricted. Try a different source.",
+            error.protectedDisplayMessage(),
+        )
+    }
+
+    @Test
+    fun protectedNetworkErrorNeverIncludesRawCause() = runBlocking {
+        val error = ExoPlaybackException.createForSource(
+            IOException("private fixture-secret URL"), PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        )
+        assertEquals(
+            "Protected stream could not be played [ERROR_CODE_IO_NETWORK_CONNECTION_FAILED]",
+            error.protectedDisplayMessage(),
+        )
+    }
+
+    @Test
     fun exoNetworkErrorShowsTheCauseInsteadOfSourceError() = runBlocking {
         val error = ExoPlaybackException.createForSource(
             IOException("Unable to connect to host"),

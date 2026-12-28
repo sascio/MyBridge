@@ -133,22 +133,40 @@ Nuvio-One (Live TV reference)
 =============================
 The Live TV archive ("catch-up") support in
 `composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvCatchup.kt`
-is ported from the Live TV implementation of Nuvio-One,
-https://github.com/zoga2o3-ops/Nuvio-One (GPL-3.0). The algorithm and the URL
-formats it supports follow that implementation; the code was rewritten for
-StreamBridge's Compose Multiplatform `commonMain` (kotlinx-datetime and
-`kotlin.time.Instant` instead of `java.util.Calendar`/`SimpleDateFormat`, no
-Android-only APIs) so it compiles for both Android and iOS.
+and the multiplatform 24/7 series schedule/playback/stall-recovery, memory
+policy, cooperative work pacing, retry backoff, multiview initial-channel
+queue, and sports index budget helpers in:
+
+  composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/series/
+  composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvMemoryPolicy.kt
+  composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/LiveTvPlaylistRetryPolicy.kt
+  composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/multiview/LiveTvMultiviewInitialChannels.kt
+  composeApp/src/commonMain/kotlin/com/nuvio/app/features/livetv/sports/LiveTvSportsChannelIndex.kt
+
+are ported from the Live TV implementation of Nuvio-One,
+https://github.com/zoga2o3-ops/Nuvio-One (GPL-3.0, up through release
+1.2.0-beta.7.6). The algorithms and formats follow that implementation; the
+code was rewritten for StreamBridge's Compose Multiplatform `commonMain`
+(no Android-only APIs) so it compiles for both Android and iOS.
+
+Additional reviewed source deltas from Official NuvioMobile
+(https://github.com/NuvioMedia/NuvioMobile, up through 1.1.0-beta.11 /
+`d1f88ea7`) and NuvioMobile-Enhanced
+(https://github.com/luqmanfadlli/NuvioMobile-Enhanced, up through
+1.1.0-beta.10+ / `54630d1a`) are integrated with StreamBridge identity
+overlays preserved (`com.streambridge.app`, `StreamBridge/<version>`
+User-Agent, updater source `sascio/MyBridge`).
 
 That project's own work remains the copyright of its authors. Porting it here
 does not transfer authorship, and the combined StreamBridge distribution stays
 GPL-3.0.
 
-Historical StreamBridge client (quarantined)
-============================================
-`legacy/streambridge-app/` is the previous independent Android client
-(custom Media3 player, original Compose UI). Those files were
-originally published under the MIT License (see
-`legacy/LICENSE-MIT.txt`). They are **not** on the runtime or CI path.
+Historical StreamBridge client
+==============================
+The previous independent Android client (custom Media3 player, original
+Compose UI) was originally published under the MIT License. Its unbuilt
+source tree was removed from the active checkout as repository cleanup;
+the source remains in Git history. The historical license and attribution
+are retained in `legacy/LICENSE-MIT.txt`.
 
 The combined StreamBridge distribution is GPL-3.0.

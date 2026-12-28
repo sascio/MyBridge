@@ -3,7 +3,9 @@ package com.nuvio.app.features.player
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,8 +43,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
@@ -76,6 +79,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewFilmstripGesture
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -153,6 +157,7 @@ internal fun PlayerControlsShell(
     nightMode: NightMode = NightMode.OFF,
     onNightModeClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
+    onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
     onVideoSettingsClick: (() -> Unit)? = null,
     onCastClick: (() -> Unit)? = null,
@@ -168,12 +173,14 @@ internal fun PlayerControlsShell(
     chapters: List<PlayerChapter> = emptyList(),
     onChaptersClick: (() -> Unit)? = null,
     onLiveChannelsClick: (() -> Unit)? = null,
+    liveTvControls: (@Composable () -> Unit)? = null,
     onDiscTitlesClick: (() -> Unit)? = null,
     qualityLabel: String? = null,
     onQualityClick: (() -> Unit)? = null,
     onOpenInExternalPlayer: (() -> Unit)? = null,
     onSubmitIntroClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)? = null,
+    onCustomizeToolbarClick: (() -> Unit)? = null,
     onStreamInfoClick: () -> Unit = {},
     parentalWarnings: List<ParentalWarning> = emptyList(),
     showParentalGuide: Boolean = false,
@@ -192,7 +199,7 @@ internal fun PlayerControlsShell(
 ) {
     if (foldLayout) {
         FoldControls(
-            title = title,
+            title = if (liveTvControls != null) streamTitle else title,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
             episodeTitle = episodeTitle,
@@ -215,6 +222,7 @@ internal fun PlayerControlsShell(
             onScrubChange = onScrubChange,
             onScrubFinished = onScrubFinished,
             onSubtitleClick = onSubtitleClick ?: {},
+            onSubtitleLongClick = onSubtitleLongClick,
             onAudioClick = onAudioClick ?: {},
             onSourcesClick = onSourcesClick,
             onEpisodesClick = onEpisodesClick,
@@ -234,6 +242,7 @@ internal fun PlayerControlsShell(
             modifier = modifier,
             titleLogo = titleLogo,
             showTitleLogo = showTitleLogo,
+            liveTvControls = liveTvControls,
         )
         return
     }
@@ -318,12 +327,13 @@ internal fun PlayerControlsShell(
                     partyActive = partyActive,
                     onSwitchEngineClick = onSwitchEngineClick,
                     onDiscTitlesClick = onDiscTitlesClick,
+                    onCustomizeToolbarClick = onCustomizeToolbarClick,
                     onBack = onBack,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .windowInsetsPadding(playerToolbarTopInsets(metrics))
-                        .padding(horizontal = metrics.horizontalPadding),
+                        .padding(horizontal = playerControlsHorizontalPadding(metrics)),
                 )
             } else {
                 if (showPlaybackControls) {
@@ -339,10 +349,11 @@ internal fun PlayerControlsShell(
                         isPortraitPlayback = isPortraitPlayback,
                         onPictureInPictureClick = onPictureInPictureClick,
                         onDiscTitlesClick = onDiscTitlesClick,
+                        onCustomizeToolbarClick = onCustomizeToolbarClick,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .windowInsetsPadding(playerToolbarTopInsets(metrics))
-                            .padding(horizontal = metrics.horizontalPadding),
+                            .padding(horizontal = playerControlsHorizontalPadding(metrics)),
                     )
                 }
                 ParentalGuideOverlay(
@@ -350,13 +361,21 @@ internal fun PlayerControlsShell(
                     isVisible = showParentalGuide,
                     onAnimationComplete = onParentalGuideAnimationComplete,
                     contentPadding = PaddingValues(
-                        horizontal = metrics.horizontalPadding + playerTextCutoutPadding(metrics),
+                        horizontal = playerControlsHorizontalPadding(metrics),
                         vertical = metrics.verticalPadding,
                     ),
                     modifier = Modifier.align(Alignment.TopStart),
                 )
             }
 
+            // The middle buttons fade away while you drag the bar (the preview
+            // pictures sit where they are).
+            var barTouched by remember { mutableStateOf(false) }
+            val scrubFadeAlpha by animateFloatAsState(
+                targetValue = if (barTouched && seekPreview != null) 0f else 1f,
+                animationSpec = tween(150),
+                label = "scrubFadeAlpha",
+            )
             if (showPlaybackControls) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (useLegacyLayout) LocalLayoutDirection.current else LayoutDirection.Ltr,
@@ -381,7 +400,8 @@ internal fun PlayerControlsShell(
                         },
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(bottom = centerBottomPadding),
+                            .padding(bottom = centerBottomPadding)
+                            .graphicsLayer { alpha = scrubFadeAlpha },
                     )
                 }
             }
@@ -404,12 +424,14 @@ internal fun PlayerControlsShell(
                     nightMode = nightMode,
                     onNightModeClick = onNightModeClick,
                     onSubtitleClick = onSubtitleClick,
+                    onSubtitleLongClick = onSubtitleLongClick,
                     onAudioClick = onAudioClick,
                     onSourcesClick = onSourcesClick,
                     onEpisodesClick = onEpisodesClick,
                     chapters = chapters,
                     onChaptersClick = onChaptersClick,
                     onLiveChannelsClick = onLiveChannelsClick,
+                    liveTvControls = liveTvControls,
                     qualityLabel = qualityLabel,
                     onQualityClick = onQualityClick,
                     seekPreview = seekPreview,
@@ -418,7 +440,7 @@ internal fun PlayerControlsShell(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(playerTimelineBottomInsets(metrics))
-                        .padding(horizontal = metrics.horizontalPadding),
+                        .padding(horizontal = playerControlsHorizontalPadding(metrics)),
                 )
             }
             if (showPlaybackControls && !useLegacyLayout) {
@@ -428,62 +450,75 @@ internal fun PlayerControlsShell(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(playerTimelineBottomInsets(metrics))
-                        .padding(horizontal = metrics.horizontalPadding),
+                        .padding(horizontal = playerControlsHorizontalPadding(metrics)),
                 ) {
                     if (!hideDetails) {
-                        PlayerTimelineDetails(
-                            modifier = Modifier.padding(horizontal = playerTextCutoutPadding(metrics)),
-                            title = title,
-                            titleLogo = titleLogo,
-                            showTitleLogo = showTitleLogo,
-                            seasonNumber = seasonNumber,
-                            episodeNumber = episodeNumber,
-                            episodeTitle = episodeTitle,
-                            releaseInfo = releaseInfo,
-                            metrics = metrics,
-                            badges = badges,
-                            animeEnhancement = playbackSnapshot.animeEnhancement,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = playerTextCutoutPadding(metrics)),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            PlayerChapterLabel(
-                                chapters = chapters,
-                                positionMs = displayedPositionMs,
+                        // The title/logo fades out while you drag, so the preview
+                        // pictures aren't on top of it. Space is kept, so the bar doesn't move.
+                        Box(Modifier.graphicsLayer { alpha = scrubFadeAlpha }) {
+                            PlayerTimelineDetails(
+                                title = title,
+                                titleLogo = titleLogo,
+                                showTitleLogo = showTitleLogo,
+                                seasonNumber = seasonNumber,
+                                episodeNumber = episodeNumber,
+                                episodeTitle = episodeTitle,
+                                releaseInfo = releaseInfo,
                                 metrics = metrics,
-                                onClick = onChaptersClick?.let { openChapters ->
-                                    {
-                                        onInteraction()
-                                        openChapters()
-                                    }
-                                },
+                                badges = badges,
+                                animeEnhancement = playbackSnapshot.animeEnhancement,
                             )
                         }
-                        PlayerEndTimeLabel(
-                            positionMs = displayedPositionMs,
-                            durationMs = playbackSnapshot.durationMs,
-                            playbackSpeed = playbackSnapshot.playbackSpeed,
-                            isPlaying = playbackSnapshot.isPlaying,
-                            metrics = metrics,
+                    }
+                    if (liveTvControls != null) {
+                        liveTvControls()
+                    } else if (onLiveChannelsClick != null) {
+                        PlayerActionPillButton(label = stringResource(Res.string.compose_player_channels), icon = Icons.Rounded.Tv,
+                            onClick = onLiveChannelsClick)
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .playerEndTimeAnchor(),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                PlayerChapterLabel(
+                                    chapters = chapters,
+                                    positionMs = displayedPositionMs,
+                                    metrics = metrics,
+                                    onClick = onChaptersClick?.let { openChapters ->
+                                        {
+                                            onInteraction()
+                                            openChapters()
+                                        }
+                                    },
+                                )
+                            }
+                            PlayerEndTimeLabel(
+                                positionMs = displayedPositionMs,
+                                durationMs = playbackSnapshot.durationMs,
+                                playbackSpeed = playbackSnapshot.playbackSpeed,
+                                isPlaying = playbackSnapshot.isPlaying,
+                                metrics = metrics,
+                            )
+                        }
+                        PlayerTimeline(
+                            snapshot = playbackSnapshot,
+                            displayedPositionMs = displayedPositionMs,
+                            onScrubChange = onScrubChange,
+                            onScrubFinished = {
+                                onInteraction()
+                                onScrubFinished(it)
+                            },
+                            seekPreview = seekPreview,
+                            onTouchChange = { touched ->
+                                barTouched = touched
+                                onTimelineTouchChange(touched)
+                            },
+                            chapters = chapters,
                         )
                     }
-                    PlayerTimeline(
-                        snapshot = playbackSnapshot,
-                        displayedPositionMs = displayedPositionMs,
-                        onScrubChange = onScrubChange,
-                        onScrubFinished = {
-                            onInteraction()
-                            onScrubFinished(it)
-                        },
-                        seekPreview = seekPreview,
-                        onTouchChange = onTimelineTouchChange,
-                        chapters = chapters,
-                    )
                     PlayerControlActions(
                         playbackSnapshot = playbackSnapshot,
                         displayedPositionMs = displayedPositionMs,
@@ -491,13 +526,14 @@ internal fun PlayerControlsShell(
                         onRuntimeClick = onRuntimeClick,
                         metrics = metrics,
                         resizeMode = resizeMode,
-                        onSubtitleClick = { onSubtitleClick?.invoke() },
+                        onSubtitleClick = onSubtitleClick,
+                        onSubtitleLongClick = onSubtitleLongClick,
                         onAudioClick = { onAudioClick?.invoke() },
                         onSourcesClick = onSourcesClick,
                         onEpisodesClick = onEpisodesClick,
                         onChaptersClick = onChaptersClick,
                         onNextEpisodeClick = onNextEpisodeClick,
-                        onSpeedClick = { onSpeedClick?.invoke() },
+                        onSpeedClick = onSpeedClick,
                         speedPickerVisible = speedPickerVisible,
                         onSpeedSelected = onSpeedSelected,
                         onSpeedPickerDismiss = onSpeedPickerDismiss,
@@ -515,6 +551,7 @@ internal fun PlayerControlsShell(
                         onRateClick = onRateClick,
                         userRating = userRating,
                         onInteraction = onInteraction,
+                        showRuntime = liveTvControls == null,
                     )
                 }
             }
@@ -554,6 +591,7 @@ private fun PlayerHeader(
     partyActive: Boolean,
     onSwitchEngineClick: (() -> Unit)? = null,
     onDiscTitlesClick: (() -> Unit)? = null,
+    onCustomizeToolbarClick: (() -> Unit)? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -774,6 +812,17 @@ private fun PlayerHeader(
                                         )
                                     }
                                 }
+                                LegacyTopButton.CUSTOMIZE_BUTTONS -> {
+                                    if (onCustomizeToolbarClick != null && !isLocked) {
+                                        PlayerHeaderIconButton(
+                                            icon = Icons.Rounded.Tune,
+                                            contentDescription = stringResource(Res.string.settings_playback_toolbar_layout),
+                                            buttonSize = metrics.headerIconSize + 16.dp,
+                                            iconSize = metrics.headerIconSize,
+                                            onClick = onCustomizeToolbarClick,
+                                        )
+                                    }
+                                }
                                 LegacyTopButton.LOCK -> {
                                     PlayerHeaderIconButton(
                                         icon = if (isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
@@ -943,10 +992,19 @@ internal fun PlayPauseControlButton(
 
     Box(
         modifier = Modifier
-            .playerLiquidGlass(
-                shape = CircleShape,
-                refractionHeight = 10.dp,
-                refractionAmount = 14.dp,
+            .then(
+                if (isBuffering && LocalPlayerControlGlassEnabled.current) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(PlayerGlassFallback, CircleShape)
+                        .border(0.75.dp, PlayerGlassRim, CircleShape)
+                } else {
+                    Modifier.playerLiquidGlass(
+                        shape = CircleShape,
+                        refractionHeight = 10.dp,
+                        refractionAmount = 14.dp,
+                    )
+                },
             )
             .clickable(onClick = onClick)
             .padding(metrics.playButtonPadding),
@@ -989,12 +1047,14 @@ private fun ProgressControls(
     nightMode: NightMode = NightMode.OFF,
     onNightModeClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
+    onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
     onSourcesClick: (() -> Unit)? = null,
     onEpisodesClick: (() -> Unit)? = null,
     chapters: List<PlayerChapter> = emptyList(),
     onChaptersClick: (() -> Unit)? = null,
     onLiveChannelsClick: (() -> Unit)? = null,
+    liveTvControls: (@Composable () -> Unit)? = null,
     qualityLabel: String? = null,
     onQualityClick: (() -> Unit)? = null,
     seekPreview: SeekPreviewController? = null,
@@ -1007,68 +1067,74 @@ private fun ProgressControls(
     val sourcesPainter = appIconPainter(AppIconResource.PlayerSource)
 
     Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().offset(y = (-19).dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                PlayerChapterLabel(
-                    chapters = chapters,
+        if (liveTvControls != null) {
+            liveTvControls()
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().offset(y = (-19).dp).padding(horizontal = 12.dp).playerEndTimeAnchor(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    PlayerChapterLabel(
+                        chapters = chapters,
+                        positionMs = displayedPositionMs,
+                        metrics = metrics,
+                        onClick = onChaptersClick,
+                    )
+                }
+                PlayerEndTimeLabel(
                     positionMs = displayedPositionMs,
+                    durationMs = playbackSnapshot.durationMs,
+                    playbackSpeed = playbackSnapshot.playbackSpeed,
+                    isPlaying = playbackSnapshot.isPlaying,
                     metrics = metrics,
-                    onClick = onChaptersClick,
                 )
             }
-            PlayerEndTimeLabel(
-                positionMs = displayedPositionMs,
+            PlayerSeekBar(
                 durationMs = playbackSnapshot.durationMs,
-                playbackSpeed = playbackSnapshot.playbackSpeed,
-                isPlaying = playbackSnapshot.isPlaying,
+                displayedPositionMs = displayedPositionMs,
+                bufferedPositionMs = playbackSnapshot.bufferedPositionMs,
+                chapters = chapters,
                 metrics = metrics,
+                onScrubChange = onScrubChange,
+                onScrubFinished = onScrubFinished,
+                seekPreview = seekPreview,
+                onTouchChange = onTimelineTouchChange,
+                showTimeRow = false,
+                modifier = Modifier.offset(y = (-13).dp).padding(bottom = 8.dp),
             )
         }
-        PlayerSeekBar(
-            durationMs = playbackSnapshot.durationMs,
-            displayedPositionMs = displayedPositionMs,
-            bufferedPositionMs = playbackSnapshot.bufferedPositionMs,
-            chapters = chapters,
-            metrics = metrics,
-            onScrubChange = onScrubChange,
-            onScrubFinished = onScrubFinished,
-            seekPreview = seekPreview,
-            onTouchChange = onTimelineTouchChange,
-            showTimeRow = false,
-            modifier = Modifier.offset(y = (-13).dp).padding(bottom = 8.dp),
-        )
         Box(modifier = Modifier.fillMaxWidth()) {
-            TimePill(
-                text = formatPlaybackTime(displayedPositionMs),
-                fontSize = metrics.timeSize,
-                modifier = Modifier.align(Alignment.TopStart).offset(y = (-17).dp),
-            )
-            TimePill(
-                text = if (showRemainingTime) {
-                    formatPlaybackRemaining(displayedPositionMs, playbackSnapshot.durationMs)
-                } else {
-                    formatPlaybackTime(playbackSnapshot.durationMs)
-                },
-                fontSize = metrics.timeSize,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(y = (-17).dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(
-                            if (showRemainingTime) {
-                                Res.string.compose_player_show_elapsed_time
-                            } else {
-                                Res.string.compose_player_show_remaining_time
-                            },
+            if (liveTvControls == null) {
+                TimePill(
+                    text = formatPlaybackTime(displayedPositionMs),
+                    fontSize = metrics.timeSize,
+                    modifier = Modifier.align(Alignment.TopStart).offset(y = (-17).dp),
+                )
+                TimePill(
+                    text = if (showRemainingTime) {
+                        formatPlaybackRemaining(displayedPositionMs, playbackSnapshot.durationMs)
+                    } else {
+                        formatPlaybackTime(playbackSnapshot.durationMs)
+                    },
+                    fontSize = metrics.timeSize,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(y = (-17).dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(
+                                if (showRemainingTime) {
+                                    Res.string.compose_player_show_elapsed_time
+                                } else {
+                                    Res.string.compose_player_show_remaining_time
+                                },
+                            ),
+                            onClick = onRuntimeClick,
                         ),
-                        onClick = onRuntimeClick,
-                    ),
-            )
+                )
+            }
             val bottomButtons = PlayerSettingsRepository.uiState.collectAsState().value.legacyBottomButtons
             if (bottomButtons.visibleButtons.isNotEmpty()) {
                 Surface(
@@ -1118,6 +1184,7 @@ private fun ProgressControls(
                                                 label = stringResource(Res.string.compose_player_subs),
                                                 painter = subtitlesPainter,
                                                 onClick = onSubtitleClick,
+                                                onLongClick = onSubtitleLongClick,
                                             )
                                         }
                                     }
@@ -1262,9 +1329,15 @@ internal fun PlayerSeekBar(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDragged by interactionSource.collectIsDraggedAsState()
-    ReportTimelineTouch(durationMs > 0L && (isPressed || isDragged), onTouchChange)
+    val isInteracting = durationMs > 0L && (isPressed || isDragged)
+    ReportTimelineTouch(isInteracting, onTouchChange)
+    val filmstrip = rememberSeekPreviewFilmstripGesture(
+        controller = seekPreview,
+        enabled = durationMs > 0L,
+        isInteracting = isInteracting,
+    )
     Column(modifier = modifier) {
-        Box {
+        Box(filmstrip.modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1294,9 +1367,10 @@ internal fun PlayerSeekBar(
             }
             SeekPreviewOverlay(
                 controller = seekPreview,
-                active = durationMs > 0L && (isPressed || isDragged),
+                active = isInteracting,
                 positionMs = displayedPositionMs.coerceIn(0L, seekDurationMs),
                 durationMs = durationMs,
+                strip = filmstrip.isOpen,
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -1583,11 +1657,18 @@ private fun PlayerActionPillButton(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     painter: Painter? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,

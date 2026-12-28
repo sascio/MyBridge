@@ -8,6 +8,20 @@ actual object LiveTvStorage {
     private const val playlistUrlKey = "playlist_url"
     private const val playlistsBlobKey = "playlists_blob"
     private const val favoriteChannelIdsBlobKey = "favorite_channel_ids_blob"
+    private const val parentalSettingsBlobKey = "parental_settings_blob"
+    private const val remindersBlobKey = "reminders_blob"
+    private const val recordingsBlobKey = "recordings_blob"
+    private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
+    private const val customGroupsBlobKey = "live_tv_custom_groups"
+    private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
+    private const val hiddenPlaylistIdsBlobKey = "hidden_playlist_ids_blob"
+    private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
+    private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
+    private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
+    private const val hiddenGroupTagsBlobKey = "hidden_group_tags_blob"
+    private const val channelSortKey = "channel_sort"
+    private const val sportsSettingsBlobKey = "sports_settings_blob"
+    private const val sportsFollowsBlobKey = "sports_follows_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -119,6 +133,165 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setBool(
             enabled,
             forKey = ProfileScopedKey.of(epgAutoDetectEnabledKey),
+        )
+    }
+
+    actual fun loadParentalSettingsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(parentalSettingsBlobKey))
+
+    actual fun saveParentalSettingsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(parentalSettingsBlobKey),
+        )
+    }
+
+    actual fun loadRemindersBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(remindersBlobKey))
+
+    actual fun saveRemindersBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(remindersBlobKey),
+        )
+    }
+
+    actual fun loadRecordingsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(recordingsBlobKey))
+
+    actual fun saveRecordingsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(recordingsBlobKey),
+        )
+    }
+
+    actual fun loadRecordingsBlob(profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(recordingsBlobKey, profileId))
+
+    actual fun saveRecordingsBlob(profileId: Int, blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(recordingsBlobKey, profileId))
+    }
+
+    actual fun loadAddonChannelSourceStatesBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(addonChannelSourceStatesBlobKey),
+        )
+
+    actual fun saveAddonChannelSourceStatesBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(addonChannelSourceStatesBlobKey),
+        )
+    }
+
+    actual fun loadCustomGroupsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(customGroupsBlobKey))
+
+    actual fun saveCustomGroupsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(customGroupsBlobKey))
+    }
+
+    actual fun loadHiddenGroupIdsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(hiddenGroupIdsBlobKey),
+        )
+
+    actual fun saveHiddenGroupIdsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(hiddenGroupIdsBlobKey),
+        )
+    }
+
+    actual fun loadHiddenPlaylistIdsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey))
+
+    actual fun saveHiddenPlaylistIdsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(hiddenPlaylistIdsBlobKey))
+    }
+
+    actual fun loadHiddenChannelIdsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(hiddenChannelIdsBlobKey),
+        )
+
+    actual fun saveHiddenChannelIdsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(hiddenChannelIdsBlobKey),
+        )
+    }
+
+    actual fun loadChannelDisplayOverridesBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelDisplayOverridesBlobKey),
+        )
+
+    actual fun saveChannelDisplayOverridesBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(channelDisplayOverridesBlobKey),
+        )
+    }
+
+    actual fun loadChannelNameCleaningBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelNameCleaningBlobKey),
+        )
+
+    actual fun saveChannelNameCleaningBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(channelNameCleaningBlobKey),
+        )
+    }
+
+    actual fun loadHiddenGroupTagsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(hiddenGroupTagsBlobKey),
+        )
+
+    actual fun saveHiddenGroupTagsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(hiddenGroupTagsBlobKey),
+        )
+    }
+
+    actual fun loadChannelSort(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(channelSortKey),
+        )
+
+    actual fun saveChannelSort(sort: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            sort,
+            forKey = ProfileScopedKey.of(channelSortKey),
+        )
+    }
+
+    actual fun loadSportsSettingsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(sportsSettingsBlobKey),
+        )
+
+    actual fun saveSportsSettingsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(sportsSettingsBlobKey),
+        )
+    }
+
+    actual fun loadSportsFollowsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(
+            ProfileScopedKey.of(sportsFollowsBlobKey),
+        )
+
+    actual fun saveSportsFollowsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            blob,
+            forKey = ProfileScopedKey.of(sportsFollowsBlobKey),
         )
     }
 }

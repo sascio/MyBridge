@@ -1,4 +1,6 @@
 <resources>
+    <string name="settings_mdb_rating_order_description">首页主视觉显示前 3 个已启用且可用的评分。移动提供者以更改排序。</string>
+    <string name="settings_mdb_rating_reorder">移动评分提供者</string>
     <string name="settings_mdb_ratings_credentials_required">请在“追踪”中连接 MDBList，或输入 API 密钥以获取评分。</string>
     <string name="settings_mdb_ratings_key_override_description">填写 API 密钥后将优先于已连接账号用于获取评分。清空并保存即可恢复使用已连接账号。</string>
     <string name="settings_mdb_ratings_connected_account">使用已连接的账号</string>

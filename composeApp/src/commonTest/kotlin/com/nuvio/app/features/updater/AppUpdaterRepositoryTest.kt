@@ -67,10 +67,34 @@ class AppUpdaterRepositoryTest {
         assertEquals("app-arm64-v8a.apk", select(response, UpdateChannel.STABLE)?.assetName)
         assertEquals(
             "app-universal.apk",
-            AppUpdaterRepository.selectUpdate(response, UpdateChannel.STABLE, listOf("armeabi-v7a"))?.assetName,
+            AppUpdaterRepository.selectUpdate(
+                response,
+                UpdateChannel.STABLE,
+                listOf("armeabi-v7a"),
+                packageExtension = "apk",
+            )?.assetName,
+        )
+    }
+
+    @Test
+    fun ipaSelectionMatchesOnlyIpaAssets() {
+        val response = """{
+            "tag_name": "1.2.0", "assets": [
+                {"name": "app-arm64-v8a.apk", "browser_download_url": "https://example.com/arm64.apk"},
+                {"name": "StreamBridge-1.2.0-iOS-unsigned.ipa", "browser_download_url": "https://example.com/app.ipa"}
+            ]
+        }"""
+        assertEquals(
+            "StreamBridge-1.2.0-iOS-unsigned.ipa",
+            AppUpdaterRepository.selectUpdate(
+                response,
+                UpdateChannel.STABLE,
+                emptyList(),
+                packageExtension = "ipa",
+            )?.assetName,
         )
     }
 
     private fun select(response: String, channel: UpdateChannel): AppUpdate? =
-        AppUpdaterRepository.selectUpdate(response, channel, listOf("arm64-v8a"))
+        AppUpdaterRepository.selectUpdate(response, channel, listOf("arm64-v8a"), packageExtension = "apk")
 }

@@ -18,6 +18,17 @@ on:
         type: boolean
   workflow_dispatch:
     inputs:
+      verify_app_shell:
+        description: Build, install and launch the unsigned StreamBridge simulator app after Kotlin tests
+        required: false
+        default: false
+        type: boolean
+      runner:
+        description: Runner for independent verification (release gates use xcode-27)
+        required: false
+        type: choice
+        options: [xcode-27, macos-15]
+        default: xcode-27
       cache_read_only:
         description: Restore shared caches without writing from this run
         required: false
@@ -33,16 +44,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A newer commit must not cancel diagnostics for the previous source revision.
+  group: ios-simulator-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
   ios-simulator-tests:
     name: iOS simulator Kotlin tests
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 180
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.runner == 'macos-15' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_27.1.app/Contents/Developer' }}
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       KOTLIN_DAEMON_JVMARGS: -Xmx8192M
       NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx12288M
@@ -173,15 +185,34 @@ jobs:
           properties_file="${gradle_user_home}/gradle.properties"
           touch "${properties_file}"
           marker="# StreamBridge iOS memory profile (scripts/build-ios-ipa.sh)"
-          if ! grep -qF "${marker}" "${properties_file}"; then
-            {
-              echo ""
-              echo "${marker}"
-              echo "org.gradle.jvmargs=${NUVIO_GRADLE_JVMARGS}"
-              echo "kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}"
-              echo "kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}"
-            } >> "${properties_file}"
+          # Rewrite the block on every run so a stale heap value carried in a
+          # runner's GRADLE_USER_HOME cannot survive a change here.
+          if grep -qF "${marker}" "${properties_file}"; then
+            python3 - "${properties_file}" "${marker}" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          marker = sys.argv[2]
+          keys = ("org.gradle.jvmargs=", "kotlin.daemon.jvmargs=", "kotlin.native.jvmArgs=")
+          kept = []
+          skip_profile = False
+          for line in path.read_text(encoding="utf-8").splitlines():
+              if line == marker:
+                  skip_profile = True
+                  continue
+              if skip_profile and line.startswith(keys):
+                  continue
+              skip_profile = False
+              kept.append(line)
+          path.write_text("\n".join(kept).rstrip("\n") + ("\n" if kept else ""), encoding="utf-8")
+          PY
           fi
+          {
+            echo ""
+            echo "${marker}"
+            echo "org.gradle.jvmargs=${NUVIO_GRADLE_JVMARGS}"
+            echo "kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}"
+            echo "kotlin.native.jvmArgs=${NUVIO_KOTLIN_NATIVE_JVMARGS}"
+          } >> "${properties_file}"
 
       - name: Run iOS simulator Kotlin tests
         env:
@@ -257,6 +288,96 @@ jobs:
           fi
           exit "${status}"
 
+      - name: Build and launch the Swift app on an iOS simulator
+        if: ${{ inputs.verify_app_shell }}
+        env:
+          NUVIO_IOS_DISTRIBUTION: full
+        run: |
+          set -euo pipefail
+          derived="${RUNNER_TEMP}/streambridge-simulator"
+          log="${RUNNER_TEMP}/ios-simulator-app.log"
+          if ! xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -sdk iphonesimulator \
+            -derivedDataPath "$derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS= build 2>&1 | tee "$log"; then
+            python3 - "$log" <<'PY2'
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          errors = [line for line in lines if "error:" in line or line.startswith("** BUILD FAILED")]
+          text = "\n".join((errors or lines[-40:])[:40]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Swift simulator app build::{text[:6500]}")
+          PY2
+            exit 1
+          fi
+
+          # Every simulator command reports its own status and stderr, so a failure
+          # names the command and its message instead of only an exit code.
+          simctl_report() {
+            local label="$1"
+            shift
+            local output status=0
+            output="$(xcrun simctl "$label" "$@" 2>&1)" || status=$?
+            printf '%s: %s\n' "$label" "${output:-ok}"
+            if (( status != 0 )); then
+              local message
+              message="$(printf '%s' "${output:-no output}" | tr '\n' ' ' | cut -c1-900)"
+              echo "::error title=Simulator ${label} failed (exit ${status})::${message}"
+            fi
+            return "$status"
+          }
+
+          app="$derived/Build/Products/Debug-iphonesimulator/StreamBridge.app"
+          if [[ ! -d "$app" ]]; then
+            echo "::error title=Simulator app missing::${app} was not produced; products: $(ls "$derived/Build/Products" 2>/dev/null | tr '\n' ' ')"
+            exit 1
+          fi
+          plist="$app/Info.plist"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")
+          if ! /usr/libexec/PlistBuddy -c 'Print BGTaskSchedulerPermittedIdentifiers' "$plist" | grep -F "${bundle}.live-recordings"; then
+            echo "::error title=Missing background task identifier::${bundle}.live-recordings is not in BGTaskSchedulerPermittedIdentifiers"
+            exit 1
+          fi
+
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          candidates = []
+          for runtime, items in devices.items():
+              match = re.search(r"iOS-(\d+)(?:-(\d+))?", runtime)
+              if not match:
+                  continue
+              version = (int(match.group(1)), int(match.group(2) or 0))
+              for device in items:
+                  if device.get("isAvailable", True) and device["name"].startswith("iPhone"):
+                      candidates.append((version, device["udid"], device["state"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator")
+          booted = [candidate for candidate in candidates if candidate[2] == "Booted"]
+          print((booted or sorted(candidates))[-1][1])
+          ')
+          echo "simulator device: $udid"
+
+          xcrun simctl boot "$udid" || true
+          simctl_report bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time '9:41' || true
+          simctl_report install "$udid" "$app"
+          # simctl launch can answer with a transient NSPOSIXErrorDomain 22/3 on a
+          # just-booted simulator; retry before diagnosing.
+          launch_ok=0
+          for attempt in 1 2 3; do
+            if simctl_report launch "$udid" "$bundle"; then launch_ok=1; break; fi
+            sleep 5
+          done
+          if [[ "$launch_ok" != 1 ]]; then
+            echo "::error title=Simulator launch diagnostics::{$(xcrun simctl list devices 2>&1 | tr '\n' ' ' | cut -c1-900)}"
+            xcrun simctl spawn "$udid" log show --last 90s --style compact --predicate 'process == "StreamBridge"' 2>/dev/null | tail -n 60 || true
+            ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5 || true
+            exit 1
+          fi
+          simctl_report io "$udid" screenshot "${RUNNER_TEMP}/ios-simulator-launch.png"
+          simctl_report terminate "$udid" "$bundle" || true
+
       - name: Upload simulator-test diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -264,6 +385,8 @@ jobs:
           name: iOS-simulator-test-diagnostics-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/ios-simulator-arm64-test.log
+            ${{ runner.temp }}/ios-simulator-app.log
+            ${{ runner.temp }}/ios-simulator-launch.png
             ios-simulator-diagnostics.txt
             composeApp/build/test-results/iosSimulatorArm64Test/**
             composeApp/build/reports/tests/iosSimulatorArm64Test/**

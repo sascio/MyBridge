@@ -104,6 +104,14 @@ internal fun SubtitleAppearanceSettings(
                 valueRange = 0..24, step = 2, isTablet = isTablet, enabled = enabled && style.backgroundColor.alpha > 0,
                 onValueChange = { onStyleChanged(style.copy(appearance = style.appearance.copy(backgroundRadius = it))) },
             )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.subtitle_background_per_line),
+                description = stringResource(Res.string.subtitle_background_per_line_description),
+                checked = style.appearance.backgroundPerLine,
+                enabled = enabled && style.backgroundColor.alpha > 0,
+                isTablet = isTablet,
+                onCheckedChange = { onStyleChanged(style.copy(appearance = style.appearance.copy(backgroundPerLine = it))) },
+            )
         }
         SettingsGroup(isTablet) {
             SettingsSwitchRow(
@@ -140,6 +148,20 @@ internal fun SubtitleAppearanceSettings(
                     isTablet = isTablet,
                     enabled = enabled,
                     onValueChange = { onStyleChanged(style.copy(outlineWidth = it)) },
+                )
+                SettingsSliderRow(
+                    title = stringResource(Res.string.subtitle_outline_blur),
+                    value = style.appearance.outlineBlur,
+                    valueRange = SUBTITLE_OUTLINE_BLUR_MIN..SUBTITLE_OUTLINE_BLUR_MAX,
+                    step = 1,
+                    isTablet = isTablet,
+                    enabled = enabled,
+                    description = stringResource(Res.string.subtitle_outline_blur_description),
+                    onValueChange = { blur ->
+                        onStyleChanged(
+                            style.copy(appearance = style.appearance.copy(outlineBlur = blur)),
+                        )
+                    },
                 )
             }
             SettingsGroupDivider(isTablet)

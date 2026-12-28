@@ -26,7 +26,7 @@ sealed interface AppRoute : NavKey {
 
 @Serializable
 sealed interface SettingsDestinationRoute : AppRoute {
-    override val preferredTabName: String
+    override val preferredTabName: String?
         get() = "Settings"
 }
 
@@ -76,6 +76,9 @@ data class SettingsPageRoute(
 data class HomescreenSettingsRoute(override val title: String = "") : SettingsDestinationRoute
 
 @Serializable
+data class CatalogsSettingsRoute(override val title: String = "") : SettingsDestinationRoute
+
+@Serializable
 data class MetaScreenSettingsRoute(override val title: String = "") : SettingsDestinationRoute
 
 @Serializable
@@ -94,6 +97,12 @@ data class DownloadsRoute(override val title: String = "") : AppRoute {
 }
 
 @Serializable
+data class DownloadsSettingsRoute(override val title: String = "") : SettingsDestinationRoute {
+    override val preferredTabName: String?
+        get() = null
+}
+
+@Serializable
 data class DownloadShowRoute(
     val showId: String,
     override val title: String,
@@ -107,6 +116,12 @@ data class PluginsSettingsRoute(override val title: String = "") : SettingsDesti
 
 @Serializable
 data class CloudStreamSettingsRoute(override val title: String = "") : SettingsDestinationRoute
+
+@Serializable
+data class PluginProviderTestRoute(
+    override val title: String = "",
+    val scraperId: String? = null,
+) : SettingsDestinationRoute
 
 @Serializable
 data class AccountSettingsRoute(override val title: String = "") : SettingsDestinationRoute
@@ -160,6 +175,38 @@ data class CatalogRoute(
     override val title: String = "",
     override val subtitle: String? = null,
 ) : AppRoute
+
+/**
+ * The Live TV multiview grid. No arguments: the grid is session state held by
+ * [com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository], so a
+ * process restart cannot resurrect four half-started streams.
+ */
+/** Recordings management: what has been captured, and what is still scheduled. */
+@Serializable
+data object LiveTvRecordingsRoute : AppRoute {
+    override val title: String = ""
+}
+
+@Serializable
+data object LiveTvMultiviewRoute : AppRoute {
+    override val title: String = ""
+    override val hidesNavigationBar: Boolean
+        get() = true
+}
+
+/**
+ * The Sports page: My Sports, All Events, a game's own page and a league's table.
+ *
+ * No arguments: the day, the filter and the open game are the page's own state, and a channel
+ * key never goes in a route (a route is saved state, and a key can carry a provider's
+ * credentials).
+ */
+@Serializable
+data object LiveTvSportsRoute : AppRoute {
+    override val title: String = ""
+    override val hidesNavigationBar: Boolean
+        get() = true
+}
 
 @Serializable
 data class PlayerRoute(

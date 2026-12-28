@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_mdb_rating_order_description">இயலக்கப்பட்டு கிடைக்கும் முதல் 3 மதிப்பீடுகள் முகப்புத் தலைப்பில் காட்டப்படும். வரிசையை மாற்ற ஒரு வழங்குநரை நகர்த்தவும்.</string>
+    <string name="settings_mdb_rating_reorder">மதிப்பீட்டு வழங்குநரை நகர்த்து</string>
     <string name="settings_mdb_ratings_credentials_required">மதிப்பீடுகளைப் பெற, Tracking பகுதியில் MDBList-ஐ இணைக்கவும் அல்லது API விசையை உள்ளிடவும்.</string>
     <string name="settings_mdb_ratings_key_override_description">மதிப்பீடுகளுக்கு API விசை இணைக்கப்பட்ட கணக்கை மாற்றிப் பயன்படுத்தப்படும். மீண்டும் இணைக்கப்பட்ட கணக்கைப் பயன்படுத்த, விசையை நீக்கி சேமிக்கவும்.</string>
     <string name="settings_mdb_ratings_connected_account">இணைக்கப்பட்ட கணக்கைப் பயன்படுத்துகிறது</string>

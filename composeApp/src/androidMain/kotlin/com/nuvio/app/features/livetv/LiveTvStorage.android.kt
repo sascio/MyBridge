@@ -9,6 +9,20 @@ actual object LiveTvStorage {
     private const val playlistUrlKey = "playlist_url"
     private const val playlistsBlobKey = "playlists_blob"
     private const val favoriteChannelIdsBlobKey = "favorite_channel_ids_blob"
+    private const val parentalSettingsBlobKey = "parental_settings_blob"
+    private const val remindersBlobKey = "reminders_blob"
+    private const val recordingsBlobKey = "recordings_blob"
+    private const val addonChannelSourceStatesBlobKey = "addon_channel_source_states_blob"
+    private const val customGroupsBlobKey = "live_tv_custom_groups"
+    private const val hiddenGroupIdsBlobKey = "hidden_group_ids_blob"
+    private const val hiddenPlaylistIdsBlobKey = "hidden_playlist_ids_blob"
+    private const val hiddenChannelIdsBlobKey = "hidden_channel_ids_blob"
+    private const val channelDisplayOverridesBlobKey = "channel_display_overrides_blob"
+    private const val channelNameCleaningBlobKey = "channel_name_cleaning_blob"
+    private const val hiddenGroupTagsBlobKey = "hidden_group_tags_blob"
+    private const val channelSortKey = "channel_sort"
+    private const val sportsSettingsBlobKey = "sports_settings_blob"
+    private const val sportsFollowsBlobKey = "sports_follows_blob"
     private const val lastWatchedChannelIdKey = "last_watched_channel_id"
     private const val recentChannelIdsBlobKey = "recent_channel_ids"
     private const val channelViewModeKey = "channel_view_mode"
@@ -139,6 +153,147 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(epgAutoDetectEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadParentalSettingsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(parentalSettingsBlobKey), null)
+
+    actual fun saveParentalSettingsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(parentalSettingsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadRemindersBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(remindersBlobKey), null)
+
+    actual fun saveRemindersBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(remindersBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadRecordingsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(recordingsBlobKey), null)
+
+    actual fun saveRecordingsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(recordingsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadRecordingsBlob(profileId: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(recordingsBlobKey, profileId), null)
+
+    actual fun saveRecordingsBlob(profileId: Int, blob: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(recordingsBlobKey, profileId), blob)?.apply()
+    }
+
+    actual fun loadAddonChannelSourceStatesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(addonChannelSourceStatesBlobKey), null)
+
+    actual fun saveAddonChannelSourceStatesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(addonChannelSourceStatesBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadCustomGroupsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(customGroupsBlobKey), null)
+
+    actual fun saveCustomGroupsBlob(blob: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(customGroupsBlobKey), blob)?.apply()
+    }
+
+    actual fun loadHiddenGroupIdsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(hiddenGroupIdsBlobKey), null)
+
+    actual fun saveHiddenGroupIdsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(hiddenGroupIdsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadHiddenPlaylistIdsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey), null)
+
+    actual fun saveHiddenPlaylistIdsBlob(blob: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(hiddenPlaylistIdsBlobKey), blob)?.apply()
+    }
+
+    actual fun loadHiddenChannelIdsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(hiddenChannelIdsBlobKey), null)
+
+    actual fun saveHiddenChannelIdsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(hiddenChannelIdsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelDisplayOverridesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelDisplayOverridesBlobKey), null)
+
+    actual fun saveChannelDisplayOverridesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelDisplayOverridesBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelNameCleaningBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelNameCleaningBlobKey), null)
+
+    actual fun saveChannelNameCleaningBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelNameCleaningBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadHiddenGroupTagsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(hiddenGroupTagsBlobKey), null)
+
+    actual fun saveHiddenGroupTagsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(hiddenGroupTagsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelSort(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelSortKey), null)
+
+    actual fun saveChannelSort(sort: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelSortKey), sort)
+            ?.apply()
+    }
+
+    actual fun loadSportsSettingsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(sportsSettingsBlobKey), null)
+
+    actual fun saveSportsSettingsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(sportsSettingsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadSportsFollowsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(sportsFollowsBlobKey), null)
+
+    actual fun saveSportsFollowsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(sportsFollowsBlobKey), blob)
             ?.apply()
     }
 }

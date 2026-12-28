@@ -82,6 +82,25 @@ val releaseAppVersionCode = streamBridgeProps.getProperty("STREAMBRIDGE_VERSION_
     ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+// Explicit, device-testing-only opt-in. Do not permit this mode on any release task.
+val fastTestArm64 = providers.gradleProperty("streambridge.fastTestArm64")
+    .map(String::toBooleanStrict).getOrElse(false)
+if (fastTestArm64) {
+    require(requestedTaskNames.isNotEmpty() && requestedTaskNames.all { it == "assembleFullDebug" }) {
+        "ARM64 fast-test mode is only for :androidApp:assembleFullDebug; use the regular pipeline for releases."
+    }
+}
+// Only the opt-in test path uses an explicitly generated runner-local key.
+// Never derive it from a production signing secret or alter regular signing.
+val fastTestKeystore = if (fastTestArm64) {
+    require(!requireProductionSigning) { "Fast test cannot use production signing" }
+    providers.environmentVariable("STREAMBRIDGE_FAST_TEST_KEYSTORE").orNull
+        ?.let(::resolveKeystoreFile)
+        ?: error("Fast test requires an existing temporary debug keystore")
+} else null
+val packagedAbis = if (fastTestArm64) listOf("arm64-v8a")
+    else listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+
 /**
  * NDK selection.
  *
@@ -128,6 +147,16 @@ android {
     validatedNdkVersion?.let { ndkVersion = it }
 
     signingConfigs {
+        if (fastTestKeystore != null) {
+            getByName("debug") {
+                storeFile = fastTestKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
         if (hasCompleteReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystore
@@ -148,6 +177,7 @@ android {
         versionCode = releaseAppVersionCode
         versionName = releaseAppVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (fastTestArm64) ndk { abiFilters += packagedAbis }
     }
 
     flavorDimensions += "distribution"
@@ -326,7 +356,7 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     workspace = nativeSources
     sources.from(fileTree(nativeSources) { exclude("target/**", "**/*.md") })
     crate = "aiostreams-native-android"
-    abis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    abis = packagedAbis
     minSdk = libs.versions.android.minSdk.get().toInt()
     ndkVersion = androidComponents.sdkComponents.ndkDirectory.map { it.asFile.name }
     ndk = androidComponents.sdkComponents.ndkDirectory
@@ -414,6 +444,7 @@ dependencies {
 
 // The Usenet engine is a prebuilt PIE executable per ABI, downloaded and verified at build time,
 // or built from source with -PbuildUsenetFromSource=true.
+extra["streambridgePackagedAbis"] = packagedAbis
 extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))

@@ -65,6 +65,13 @@ import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvEpgProgressBar
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.LiveTvParentalAndRemindersRepository
+import com.nuvio.app.features.livetv.LiveTvParentalGate
+import com.nuvio.app.features.livetv.LiveTvPinDialog
+import com.nuvio.app.features.livetv.liveTvGroupIsLocked
+import com.nuvio.app.features.livetv.visibilityRules
+import com.nuvio.app.features.livetv.filter.applyChannelDisplayOverrides
+import com.nuvio.app.features.livetv.filter.liveTvChannelVisibility
 import com.nuvio.app.features.livetv.currentProgram
 import com.nuvio.app.features.livetv.formatLiveTvEpgTime
 import com.nuvio.app.features.livetv.nextProgram
@@ -101,6 +108,16 @@ fun PlayerLiveChannelsPanel(
     }
     val liveTvUiState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
     val favoriteChannelIds = liveTvUiState.favoriteChannelIds
+    val parental by remember {
+        LiveTvParentalAndRemindersRepository.ensureLoaded()
+        LiveTvParentalAndRemindersRepository.parentalSettings
+    }.collectAsStateWithLifecycle()
+    val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
+    var pendingChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
+    val eligibleChannels = remember(channels, liveTvUiState.visibilityRules()) {
+        val allowed = liveTvChannelVisibility(channels, liveTvUiState.visibilityRules()).visible
+        applyChannelDisplayOverrides(allowed, liveTvUiState.displayOverrides, liveTvUiState.nameCleaning)
+    }
     val epgNowMillis = rememberLiveTvEpgNowMillis()
     val colorScheme = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
@@ -120,20 +137,20 @@ fun PlayerLiveChannelsPanel(
     val chooseCategoryLabel = stringResource(Res.string.live_tv_filter_choose_category)
 
     val categoryOptions = remember(
-        channels,
+        eligibleChannels,
         allChannelsLabel,
         favoritesLabel,
         uncategorizedLabel,
     ) {
         buildPlayerLiveChannelCategoryFilterOptions(
-            channels = channels,
+            channels = eligibleChannels,
             allChannelsLabel = allChannelsLabel,
             favoritesLabel = favoritesLabel,
             uncategorizedLabel = uncategorizedLabel,
         )
     }
     val visibleChannels = remember(
-        channels,
+        eligibleChannels,
         favoriteChannelIds,
         filterMode,
         selectedCategoryName,
@@ -141,7 +158,7 @@ fun PlayerLiveChannelsPanel(
         uncategorizedLabel,
     ) {
         filterPlayerLiveChannels(
-            channels = channels,
+            channels = eligibleChannels,
             favoriteChannelIds = favoriteChannelIds,
             filterMode = filterMode,
             selectedCategoryName = selectedCategoryName,
@@ -164,6 +181,18 @@ fun PlayerLiveChannelsPanel(
                 selectedCategoryName = null
             }
         }
+    }
+
+    pendingChannel?.let { channel ->
+        LiveTvPinDialog(
+            groupName = channel.group.orEmpty(),
+            settings = parental,
+            onUnlocked = {
+                pendingChannel = null
+                onChannelSelected(channel)
+            },
+            onDismiss = { pendingChannel = null },
+        )
     }
 
     AnimatedVisibility(
@@ -286,7 +315,14 @@ fun PlayerLiveChannelsPanel(
                                         LiveChannelRow(
                                             channel = channel,
                                             isCurrent = channel.streamUrl == currentStreamUrl,
-                                            onClick = { onChannelSelected(channel) },
+                                            onClick = {
+                                                val original = channels.firstOrNull { it.id == channel.id } ?: channel
+                                                if (liveTvGroupIsLocked(original.group, parental, unlocked)) {
+                                                    pendingChannel = original
+                                                } else {
+                                                    onChannelSelected(channel)
+                                                }
+                                            },
                                             programs = liveTvUiState.epgPrograms[channel.id].orEmpty(),
                                             nowMillis = epgNowMillis,
                                         )

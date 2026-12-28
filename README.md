@@ -7,7 +7,7 @@
 <p align="center"><strong>Your Media, Your Way</strong></p>
 
 <p align="center">
-  Android · iOS (sideload) · GPL-3.0 · version <strong>0.1.22</strong> (122)
+  Android · iOS (sideload) · GPL-3.0 · version <strong>0.1.23</strong> (123)
 </p>
 
 StreamBridge is an independent media client. You connect your own catalogs, addons and
@@ -18,16 +18,16 @@ It ships empty. There are no built-in catalogs, no bundled providers and no reco
 streams: what you see is what you configured. StreamBridge does not host, provide or
 endorse any content. Use it only with material you are legally entitled to access.
 
-## 0.1.22 preparation
+## 0.1.23 preparation
 
 - Android Full requires explicit repository authorization for CloudStream execution;
   a matching hash is not a malware guarantee, and missing hashes are unverified.
   Play Store and iOS do not execute CloudStream DEX. See the
   [upstream review](docs/UPSTREAM-1.0.0-AUDIT.md) for the limits of the 1.0.0 comparison.
-- Version 0.1.22 is under preparation. Published updater metadata remains at the
+- Version 0.1.23 is under preparation. Published updater metadata remains at the
   last release until production artifacts are built and verified.
 
-## Highlights in 0.1.22
+## Highlights in 0.1.23
 
 - **Integrations have an in-app settings page.** Settings → Integrations → *Integration
   credentials* shows each tracking provider with its credential state, whether the device has
@@ -59,7 +59,7 @@ endorse any content. Use it only with material you are legally entitled to acces
   of failing at configuration time when the runner's NDK directory is incomplete or its SDK
   download cache is corrupt.
 
-The planned unsigned iOS asset name is `StreamBridge-0.1.22-iOS-unsigned.ipa`;
+The planned unsigned iOS asset name is `StreamBridge-0.1.23-iOS-unsigned.ipa`;
 the download becomes available only after a verified release is published.
 
 ## Highlights in 0.1.18

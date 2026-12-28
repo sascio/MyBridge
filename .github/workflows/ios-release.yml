@@ -133,19 +133,19 @@ jobs:
     name: iOS IPA (${{ github.event_name == 'workflow_dispatch' && inputs.configuration || 'Release' }})
     needs: [ios_dependencies]
     runs-on: xcode-27
-    # The previous Xcode 26.6 IPA step took 118.9 minutes; keep the 180-minute
-    # ceiling until this runner and the current source have measured timings.
-    # Xcode 27.1 also exposes the availability-guarded fold and vertical-bar APIs.
-    timeout-minutes: 180
+    # Cold Release linking has reached the 180-minute ceiling with Xcode 27.1.
+    # Leave room for compilation and cache upload without weakening the gate.
+    timeout-minutes: 240
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       IOS_CONFIGURATION: ${{ github.event_name == 'workflow_dispatch' && inputs.configuration || 'Release' }}
       # Kotlin/Native linking needs the large heaps upstream NuvioMobile ships in
       # its gradle.properties; build-ios-ipa.sh applies them to GRADLE_USER_HOME
-      # for this build only.
+      # for this build only. The native compile runs in its own JVM, where
+      # NUVIO_KOTLIN_NATIVE_JVMARGS applies.
       KOTLIN_DAEMON_JVMARGS: -Xmx8192M
-      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx12288M
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx16384M
       NUVIO_LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       # Parity with the Android release job: MDBLIST_CLIENT_ID may also be supplied
       # as its own secret, since runtimeConfigValue() accepts the environment.
@@ -173,6 +173,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: false
+          # setup-gradle caches task outputs by default. Runtime config is
+          # compiled into the app, so never write its raw build cache there.
+          # A separate, explicitly secret-free output cache is managed below.
+          gradle-home-cache-excludes: |
+            caches/build-cache-*
+            caches/keyrings
 
       - name: Verify Apple toolchain
         id: toolchain
@@ -192,6 +198,9 @@ jobs:
           xcode_version="${xcode_version// /}"
           xcode_version="${xcode_version//:/-}"
           echo "xcode_version=${xcode_version}" >> "${GITHUB_OUTPUT}"
+          # Include the exact Xcode build and SDK, not just its marketing version.
+          toolchain_hash="$(printf '%s\n%s\n' "${version_output}" "$(xcrun --sdk iphoneos --show-sdk-version)" | shasum -a 256 | awk '{print $1}')"
+          echo "toolchain_hash=${toolchain_hash}" >> "${GITHUB_OUTPUT}"
 
       - name: Cache Kotlin/Native toolchain
         id: konan_cache
@@ -303,6 +312,73 @@ jobs:
           ditto "${extracted}/nuvio-engine/platform/apple/NuvioEngine.xcframework" \
             "${GITHUB_WORKSPACE}/../nuvio-engine/platform/apple/NuvioEngine.xcframework"
           ./scripts/prepare-ios-dependencies.sh
+
+      - name: Determine output cache eligibility
+        id: output_cache_policy
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          # Neither GitHub cache keys nor branch scope are access controls:
+          # fork PRs may restore caches. Generated source and app build products
+          # can contain runtime credentials; archives may contain signing data.
+          if [ ! -s local.properties ] && [ -z "${NUVIO_LOCAL_PROPERTIES_BASE64}" ] && [ -z "${MDBLIST_CLIENT_ID}" ] && [ "${SIGNED}" = false ]; then
+            echo "eligible=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "eligible=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Compiled output caching disabled for credential-bearing or signed builds."
+          fi
+          configuration_slug="$(printf '%s' "${IOS_CONFIGURATION}" | tr '[:upper:]' '[:lower:]')"
+          echo "derived_path=build/ios-derived-full-${configuration_slug}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache pinned SwiftPM binary dependencies
+        id: spm_cache
+        uses: actions/cache@v5
+        with:
+          # Only downloaded public, checksum-pinned MPVKit artifacts; never
+          # cache the entire DerivedData directory of credential-bearing builds.
+          path: ${{ steps.output_cache_policy.outputs.derived_path }}/SourcePackages/artifacts/mpvkit
+          key: ios-spm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain_hash }}-${{ env.IOS_CONFIGURATION }}-${{ hashFiles('scripts/prepare-ios-dependencies.sh', 'scripts/patches/mpvkit-*.patch', 'iosApp/iosApp.xcodeproj/project.pbxproj', 'iosApp/**/Package.resolved') }}
+
+      - name: Restore secret-free Gradle build outputs
+        id: gradle_output_cache
+        if: steps.output_cache_policy.outputs.eligible == 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.gradle/caches/build-cache-*
+          key: ios-gradle-outputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain_hash }}-${{ env.IOS_CONFIGURATION }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', 'settings.gradle.kts', 'composeApp/build.gradle.kts') }}-${{ github.event.pull_request.head.sha || github.sha }}
+          # Gradle validates task input fingerprints before reusing entries.
+          restore-keys: |
+            ios-gradle-outputs-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain_hash }}-${{ env.IOS_CONFIGURATION }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', 'settings.gradle.kts', 'composeApp/build.gradle.kts') }}-
+
+      - name: Restore secret-free Xcode intermediates
+        id: derived_cache
+        if: steps.output_cache_policy.outputs.eligible == 'true'
+        uses: actions/cache@v5
+        with:
+          # Never persist final app bundles, archives, profiles, or signing data.
+          path: |
+            ${{ steps.output_cache_policy.outputs.derived_path }}/Build/Intermediates.noindex
+            ${{ steps.output_cache_policy.outputs.derived_path }}/ModuleCache.noindex
+            ${{ steps.output_cache_policy.outputs.derived_path }}/SwiftPMModuleCache.noindex
+          key: ios-derived-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.toolchain_hash }}-${{ env.IOS_CONFIGURATION }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Report native output cache status
+        env:
+          ELIGIBLE: ${{ steps.output_cache_policy.outputs.eligible }}
+          SPM_HIT: ${{ steps.spm_cache.outputs.cache-hit }}
+          GRADLE_HIT: ${{ steps.gradle_output_cache.outputs.cache-hit }}
+          DERIVED_HIT: ${{ steps.derived_cache.outputs.cache-hit }}
+        run: |
+          {
+            echo "- SwiftPM dependency cache: ${SPM_HIT:-miss} (true = exact hit)"
+            if [ "${ELIGIBLE}" = true ]; then
+              echo "- Gradle build output cache: ${GRADLE_HIT:-miss} (true = exact hit)"
+              echo "- Xcode intermediates cache: ${DERIVED_HIT:-miss} (true = exact hit)"
+            else
+              echo "- Gradle/Xcode compiled output caches: skipped (runtime configuration or signing present)"
+            fi
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
 
       - name: Build StreamBridge IPA
         env:

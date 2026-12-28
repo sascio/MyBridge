@@ -41,13 +41,13 @@ internal actual fun rememberLiveTvPlaylistFilePicker(
                 try {
                     val path = url.path
                     if (path.isNullOrBlank()) {
-                        onError("Unable to resolve selected M3U file path.")
+                        onError("Unable to resolve selected playlist file path.")
                     } else {
                         val content = readUtf8File(path)
                         onPlaylistLoaded(url.lastPathComponent, content)
                     }
                 } catch (error: Throwable) {
-                    onError(error.message ?: "Failed to read M3U file.")
+                    onError(error.message ?: "Failed to read playlist file.")
                 } finally {
                     if (didStartAccess) {
                         url.stopAccessingSecurityScopedResource()
@@ -68,7 +68,7 @@ internal actual fun rememberLiveTvPlaylistFilePicker(
 @OptIn(ExperimentalForeignApi::class)
 private fun readUtf8File(path: String): String {
     val file = platform.posix.fopen(path, "rb")
-        ?: error("Unable to open selected M3U file.")
+        ?: error("Unable to open selected playlist file.")
 
     return try {
         val bytes = mutableListOf<Byte>()
@@ -77,7 +77,7 @@ private fun readUtf8File(path: String): String {
             if (value < 0) break
             bytes += value.toByte()
         }
-        bytes.toByteArray().decodeToString().removePrefix("\uFEFF")
+        decodeLiveTvPlaylistBytes(bytes.toByteArray())
     } finally {
         platform.posix.fclose(file)
     }

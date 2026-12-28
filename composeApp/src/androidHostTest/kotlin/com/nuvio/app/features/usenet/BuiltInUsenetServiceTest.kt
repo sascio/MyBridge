@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import com.nuvio.app.features.debrid.DebridSettings
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.player.skip.SimklIdResolver
@@ -29,6 +30,8 @@ private class FakeMetadata(
     var seasons: suspend () -> Map<Int, Int>? = { null },
     /** A series' details; by default only the [seasons]' episode counts. */
     var details: (suspend () -> UsenetSeriesDetails?)? = null,
+    /** A series' episode, given its TMDB id, season and number. */
+    var episodeOf: suspend (String, Int, Int) -> UsenetEpisodeSummary? = { _, _, _ -> null },
 ) : UsenetMetadataSource {
     var titleLookups = 0
     var seasonLookups = 0
@@ -44,6 +47,8 @@ private class FakeMetadata(
         details?.let { return it() }
         return UsenetSeriesDetails(tmdbId ?: "1", seasons = seasons().orEmpty().map { (number, count) -> UsenetSeasonSummary(number, count) })
     }
+
+    override suspend fun episode(tmdbId: String, season: Int, episode: Int) = episodeOf(tmdbId, season, episode)
 }
 
 /** Metas and Simkl mappings for anime catalog ids, keyed "type:id" and "source:id"; records what was asked. */
@@ -162,6 +167,31 @@ class BuiltInUsenetServiceTest {
         val remux = streams.single { it.title!!.contains("REMUX") }
         assertTrue(remux.badges.isEmpty())
         assertNull(remux.behaviorHints.videoSize)
+    }
+
+    @Test fun `with Debrid formatting on, the formatter's templates name and describe each result`() = runTest {
+        val indexer = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        coEvery { client.search(indexer, any(), any(), any()) } returns
+            listOf(release(indexer, "Movie.2020.2160p.WEB-DL.DV.HDR10.DDP5.1-GRP"))
+        var templates = DebridSettings(streamNameTemplate = "{stream.resolution} {stream.visualTags::join(' ')}",
+            streamDescriptionTemplate = "{stream.audioTags::join(' ')} {stream.audioChannels::join(' ')} • {stream.releaseGroup}")
+        val service = BuiltInUsenetService(client, FakeMetadata(), streamTemplates = { templates })
+        suspend fun result(config: UsenetSourceConfiguration) =
+            service.search(config, "movie", "tt1", null, null).toList().lastGroup().streams.single()
+        val usual = result(config)
+        val formatted = result(config.copy(useStreamFormatter = true))
+        assertEquals("2160p DV HDR10", formatted.name)
+        assertEquals("DD+ 5.1 • GRP", formatted.description)
+        // A template that renders nothing keeps the usual text.
+        templates = templates.copy(streamNameTemplate = "{stream.network}")
+        val blank = result(config.copy(useStreamFormatter = true))
+        assertEquals(usual.name, blank.name)
+        assertEquals("DD+ 5.1 • GRP", blank.description)
+        templates = templates.copy(streamDescriptionTemplate = "")
+        assertEquals(usual.description, result(config.copy(useStreamFormatter = true)).description)
     }
 
     @Test fun `a release that failed for good goes last, labelled, and stays selectable`() = runTest {
@@ -640,6 +670,43 @@ class BuiltInUsenetServiceTest {
             titles(suitsMetadata(search = { null })))
         // Without its year, every result is listed.
         assertEquals(3, titles(suitsMetadata(details = { UsenetSeriesDetails("77548") })).size)
+    }
+
+    @Test fun `a series' bare names posted once only its namesake's episode was out are dropped`() = runTest {
+        val indexer = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        fun posted(title: String, day: String) = release(indexer, title)
+            .copy(publishedAt = java.time.LocalDate.parse(day).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+        coEvery { client.search(indexer, any(), any(), any()) } returns listOf(posted("Dark.Matter.S02E01.1080p.BluRay-ROVERS", "2017-06-25"),
+            posted("Dark.Matter.S02E01.2160p.ATVP.WEB-DL", "2026-10-31"))
+        // Two series of one name, as well known as each other, and a third TMDB barely knows.
+        val show = UsenetSeriesDetails("62425", name = "Dark Matter", firstAirDate = "2015-06-12", votes = 912,
+            countries = setOf("CA"), seasons = listOf(UsenetSeasonSummary(2, 13, "2016-07-01")))
+        val search = listOf(
+            UsenetTitledSeries("196322", "Dark Matter", "Dark Matter", 2024, setOf("US"), 903),
+            UsenetTitledSeries("62425", "Dark Matter", "Dark Matter", 2015, setOf("CA"), 912),
+            UsenetTitledSeries("99", "Dark Matter", "Dark Matter", 2010, setOf("US"), 3))
+        val episodes = mutableMapOf(
+            "62425" to UsenetEpisodeSummary("2016-07-01", "Welcome to Your New Home"),
+            "196322" to UsenetEpisodeSummary("2026-08-27", "A Quiet Life"))
+        val asked = mutableListOf<String>()
+        val metadata = FakeMetadata(details = { show }, episodeOf = { id, season, number ->
+            asked += "$id:$season:$number"
+            episodes[id] ?: throw java.io.IOException("offline")
+        }, title = { found ->
+            val details = found ?: error("TMDB id unavailable")
+            UsenetTitleMetadata(imdbId = "tt4159076", tmdbId = details.tmdbId, tvdbId = "292174", title = details.name,
+                year = 2015, countries = details.countries, votes = details.votes, sameTitleSeries = search)
+        })
+        suspend fun titles() = BuiltInUsenetService(client, metadata).search(config, "series", "tt4159076:2:1", null, null)
+            .toList().lastGroup().streams.map { it.title }.toSet()
+        assertEquals(setOf("Dark.Matter.S02E01.1080p.BluRay-ROVERS"), titles())
+        assertEquals(setOf("196322:2:1", "62425:2:1"), asked.toSet())
+        // Without the namesake's episode, the day a name was posted tells nothing.
+        episodes.remove("196322")
+        assertEquals(2, titles().size)
     }
 
     @Test fun `a series' list never waits for its metadata and is arranged again when it comes`() = runTest {

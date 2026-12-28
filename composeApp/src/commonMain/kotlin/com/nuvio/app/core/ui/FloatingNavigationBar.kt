@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassStyle
+import com.nuvio.app.core.ui.glass.navigationGlassTint
+import com.nuvio.app.core.ui.glass.navigationGlassRim
 import com.nuvio.app.core.ui.glass.SolidGlassBar
 import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
@@ -68,6 +70,7 @@ import com.nuvio.app.core.ui.jelly.JellyMotion
 import com.nuvio.app.core.ui.jelly.JellySelectionSource
 import com.nuvio.app.core.ui.jelly.JellyTabRow
 import com.nuvio.app.core.ui.jelly.JellyTabTargets
+import com.nuvio.app.core.ui.jelly.jellyTabLabelHeight
 import com.nuvio.app.core.ui.jelly.drawJellyGlow
 import com.nuvio.app.core.ui.jelly.drawJellyPill
 import com.nuvio.app.core.ui.jelly.jellyPillPath
@@ -126,6 +129,8 @@ internal fun FloatingNavigationBar(
     )
     val tokens = MaterialTheme.nuvio
     val accentColor = tokens.colors.accent
+    val solidSelectionPillFill = navigationGlassTint(Color.Black, accentColor, 0.34f)
+    val solidSelectionPillEdge = navigationGlassRim(accentColor).copy(alpha = 0.28f)
     val selectionHighlightBase = tokens.colors.surface.copy(alpha = NuvioTokens.Opacity.medium)
     val selectionHighlightFill = accentColor.copy(alpha = accentColor.alpha * 0.2f)
     val selectionHighlightRim = remember(accentColor) {
@@ -210,8 +215,13 @@ internal fun FloatingNavigationBar(
     val currentItems by rememberUpdatedState(items)
     val currentIsRtl by rememberUpdatedState(isRtl)
     val density = LocalDensity.current
+    val iconSize = if (compactSize) 24.dp else 28.dp
+    val labelHeight = jellyTabLabelHeight(items, compactSize)
     val trackHeight = if (inlineLabels) 48.dp + 4.dp * labelFraction
-    else 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
+    else maxOf(
+        48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction,
+        iconSize + labelHeight * labelFraction + 16.dp,
+    )
     val horizontalPadding = 58.dp - 30.dp * labelFraction
     // Inline (tablet) pill: expanded fits icon + label per tab, compact shrinks to icon-only
     // slots instead of keeping most of the expanded width.
@@ -352,7 +362,7 @@ internal fun FloatingNavigationBar(
                                     }
                                 },
                             ) {
-                                JellyTabRow(items, labelFraction, motion, active = false, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels, inactiveColorOverride = defaultIconColorOverride)
+                                JellyTabRow(items, labelHeight, labelFraction, motion, active = false, iconSize = iconSize, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels, inactiveColorOverride = defaultIconColorOverride)
                             }
                             if (liquidGlassIconsBackdrop != null) {
                                 // Capture the active tab row only when explicitly requested.
@@ -387,9 +397,11 @@ internal fun FloatingNavigationBar(
                                         ) {
                                             JellyTabRow(
                                                 items,
+                                                labelHeight,
                                                 labelFraction,
                                                 motion,
                                                 active = false,
+                                                iconSize = iconSize,
                                                 compactSize = compactSize,
                                                 modifier = Modifier.matchParentSize(),
                                                 inlineLabels = inlineLabels,
@@ -415,9 +427,11 @@ internal fun FloatingNavigationBar(
                                         ) {
                                             JellyTabRow(
                                                 items,
+                                                labelHeight,
                                                 labelFraction,
                                                 motion,
                                                 active = true,
+                                                iconSize = iconSize,
                                                 compactSize = compactSize,
                                                 modifier = Modifier.matchParentSize(),
                                                 inlineLabels = inlineLabels,
@@ -536,24 +550,25 @@ internal fun FloatingNavigationBar(
                                                     drawJellyPill(
                                                         motion.frame,
                                                         items.size,
-                                                        SolidSelectionPillFill,
+                                                        solidSelectionPillFill,
                                                         accentColor.copy(alpha = accentColor.alpha * glowStrength),
                                                     ) { this@drawWithContent.drawContent() }
                                                     drawPath(
                                                         path = jellyPillPath(motion.frame, items.size),
-                                                        color = SolidSelectionPillEdge,
+                                                        color = solidSelectionPillEdge,
                                                         style = Stroke(1.dp.toPx()),
                                                     )
                                                 }
                                             },
                                         ),
                                 ) {
-                                    JellyTabRow(items, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels)
+                                    JellyTabRow(items, labelHeight, labelFraction, motion, active = true, iconSize = iconSize, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels)
                                 }
                             }
                         }
                         JellyTabTargets(
                             items,
+                            labelHeight,
                             labelFraction,
                             motion,
                             compactSize,
@@ -680,6 +695,3 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
         }
     }
 }
-
-private val SolidSelectionPillFill = Color.Black.copy(alpha = 0.34f)
-private val SolidSelectionPillEdge = Color.White.copy(alpha = 0.28f)
