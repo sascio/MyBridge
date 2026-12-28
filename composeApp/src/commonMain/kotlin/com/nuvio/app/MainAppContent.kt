@@ -1710,8 +1710,8 @@ internal fun MainAppContent(
             }
         }
 
-        // Multiview: the grid is session state; starting it needs two channels,
-        // which `LiveTvScreen` enforces before calling onOpenMultiview.
+        // Channel context actions stage tiles and open automatically at two channels.
+        // The explicit Multiview shortcuts can also open a fresh session directly.
         val onLiveTvAddToMultiview: (LiveTvChannel) -> Unit = { channel ->
             coroutineScope.launch {
                 val requestedProfile = activePlaybackProfileId

@@ -8,11 +8,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -341,6 +345,78 @@ class LiveTvFixturePlaybackTest {
                 screenshot("multiview-audio-layout.png")
             } finally {
                 compose.runOnUiThread { LiveTvMultiviewRepository.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun whiteThemeSectionTabsAndFreshMultiviewShortcutAreUsable() {
+        FixtureServer(ByteArray(0)).use { server ->
+            val url = "http://127.0.0.1:${server.port}/list.m3u?multiview=1"
+            var openCount = 0
+            var stagedCount = 0
+            try {
+                compose.runOnUiThread {
+                    LiveTvMultiviewRepository.clear()
+                    LiveTvRepository.addPlaylistUrl("Multiview shortcut fixture", url)
+                    compose.activity.setContent {
+                        NuvioTheme {
+                            LiveTvScreen(
+                                onChannelClick = {},
+                                onAddToMultiview = { stagedCount++ },
+                                onOpenMultiview = { openCount++ },
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(60_000) {
+                    LiveTvRepository.uiState.value.channels.count { it.playlistName == "Multiview shortcut fixture" } == 2
+                }
+                // Sample inside the rounded control, away from its external corners.
+                // White theme must contain both a light fill and dark foreground pixels.
+                fun assertContrast(tag: String) {
+                    val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+                    var dark = 0
+                    var light = 0
+                    for (y in pixels.height / 4 until pixels.height * 3 / 4) {
+                        for (x in pixels.width / 4 until pixels.width * 3 / 4) {
+                            val luminance = pixels[x, y].luminance()
+                            if (luminance < 0.2f) dark++
+                            if (luminance > 0.8f) light++
+                        }
+                    }
+                    org.junit.Assert.assertTrue("No readable dark foreground in $tag", dark > 4)
+                    org.junit.Assert.assertTrue("No light accent fill in $tag", light > 4)
+                }
+                val channels = "live-tv-section:channels"
+                val guide = "live-tv-section:guide"
+                val sports = "live-tv-section:sports"
+                val shortcut = "live-tv-multiview-open"
+                compose.onNodeWithTag(channels).assertIsSelected()
+                assertContrast(channels)
+                assertContrast(shortcut)
+                compose.onNodeWithTag(guide).performScrollTo().performClick()
+                compose.onNodeWithTag(guide).assertIsSelected()
+                assertContrast(guide)
+                compose.onNodeWithTag(sports).performScrollTo().performClick()
+                compose.onNodeWithTag(sports).assertIsSelected()
+                assertContrast(sports)
+                compose.onNodeWithTag(channels).performScrollTo().performClick()
+                screenshot("live-tv-white-theme-controls.png")
+                // No tiles exist: an explicit open must navigate immediately, not
+                // silently stage the same fallback channel again.
+                compose.onNodeWithTag(shortcut).performClick()
+                compose.runOnIdle {
+                    assertEquals(1, openCount)
+                    assertEquals(0, stagedCount)
+                    assertEquals(0, LiveTvMultiviewRepository.state.value.size)
+                }
+            } finally {
+                compose.runOnUiThread {
+                    LiveTvMultiviewRepository.clear()
+                    LiveTvRepository.uiState.value.playlists.firstOrNull { it.source == url }
+                        ?.let { LiveTvRepository.removePlaylist(it.id) }
+                }
             }
         }
     }

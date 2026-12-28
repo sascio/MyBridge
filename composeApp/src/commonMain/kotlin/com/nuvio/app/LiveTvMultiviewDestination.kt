@@ -49,15 +49,24 @@ internal fun LiveTvMultiviewDestination(
     val unlocked by LiveTvParentalGate.unlockedGroups.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val owner = ProfileRepository.activeProfileId
-    var picking by remember(owner) { mutableStateOf<MultiviewPick?>(null) }
+    var picking by remember(owner) {
+        mutableStateOf<MultiviewPick?>(if (state.size == 0) MultiviewPick(null) else null)
+    }
+    var hadTiles by remember(owner) { mutableStateOf(state.size > 0) }
     var locked by remember(owner) { mutableStateOf<MultiviewTune?>(null) }
     var tuning by remember(owner) { mutableStateOf(false) }
     LaunchedEffect(owner) {
         LiveTvParentalAndRemindersRepository.ensureLoaded()
         LiveTvRepository.ensureChannelsLoaded()
     }
-    LaunchedEffect(state.size) {
-        if (state.size == 0 && navController.currentRoute is LiveTvMultiviewRoute) onBack()
+    // An explicit open starts an empty grid/picker. Only a previously populated
+    // session should return when its final tile is removed.
+    LaunchedEffect(owner, state.size) {
+        if (state.size > 0) {
+            hadTiles = true
+        } else if (hadTiles && navController.currentRoute is LiveTvMultiviewRoute) {
+            onBack()
+        }
     }
 
     fun rawChannel(id: String): LiveTvChannel? {
@@ -124,7 +133,10 @@ internal fun LiveTvMultiviewDestination(
         onReplace = { picking = MultiviewPick(it) },
         onRetry = { slot -> state.tileAt(slot)?.let { select(it.channel.id, slot) } },
         onCycleAudio = { LiveTvMultiviewRepository.cycleAudio(true) },
-        onClose = { LiveTvMultiviewRepository.clear() },
+        onClose = {
+            LiveTvMultiviewRepository.clear()
+            if (navController.currentRoute is LiveTvMultiviewRoute) onBack()
+        },
         onBack = onBack,
         tuning = tuning,
     )

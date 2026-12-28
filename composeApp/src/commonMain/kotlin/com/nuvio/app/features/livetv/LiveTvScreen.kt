@@ -66,6 +66,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -104,6 +105,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,7 +125,6 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
-import com.nuvio.app.features.livetv.multiview.LiveTvMultiviewRepository
 import com.nuvio.app.features.livetv.recording.LiveTvRecorder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -216,7 +217,7 @@ fun LiveTvScreen(
      * affordance on hosts that cannot decode several streams at once.
      */
     onAddToMultiview: ((LiveTvChannel) -> Unit)? = null,
-    /** Opens the grid once it has at least two channels. */
+    /** Opens the grid, including an empty session where channels can be selected. */
     onOpenMultiview: (() -> Unit)? = null,
     /** Opens recordings management. Null hides the action on hosts without it. */
     onOpenRecordings: (() -> Unit)? = null,
@@ -381,7 +382,6 @@ fun LiveTvScreen(
     val recordings by LiveTvRecorder.recordings.collectAsStateWithLifecycle()
     val seriesRules by LiveTvRecorder.seriesRules.collectAsStateWithLifecycle()
     val recordedKeys = remember(recordings) { recordings.filter { it.isInProgress || it.isPlayable }.mapTo(hashSetOf()) { it.id } }
-    val multiview by LiveTvMultiviewRepository.state.collectAsStateWithLifecycle()
     // Display-name overrides must never change the group used for parental checks.
     var pendingLockedChannel by remember { mutableStateOf<LiveTvChannel?>(null) }
     var pendingLockedGroup by remember { mutableStateOf("") }
@@ -756,7 +756,7 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
-                            val openGrid = onOpenMultiview?.takeIf { multiview.tiles.size >= 2 }
+                            val openGrid = onOpenMultiview
                             val openSportsHub = onOpenSports?.takeIf { section == LiveTvSection.Sports }
                             if (openGrid != null || onOpenRecordings != null || openSportsHub != null) {
                                 LiveTvMoreActions(
@@ -1151,13 +1151,8 @@ fun LiveTvScreen(
                                             isSearchVisible = false
                                             section = LiveTvSection.Guide
                                         },
-                                        onMultiview = if (onOpenMultiview != null && multiview.tiles.size >= 2) {
-                                            onOpenMultiview
-                                        } else if (addToMultiview != null) {
-                                            { addToMultiview(heroChannel) }
-                                        } else {
-                                            null
-                                        },
+                                        onMultiview = onOpenMultiview
+                                            ?: addToMultiview?.let { add -> { add(heroChannel) } },
                                     )
                                     Row(
                                         modifier = Modifier
@@ -1229,26 +1224,17 @@ fun LiveTvScreen(
 
         if (showChannelControls &&
             section == LiveTvSection.Channels &&
-            ((onOpenMultiview != null && multiview.tiles.size >= 2) || addToMultiview != null)
+            onOpenMultiview != null
         ) {
             SmallFloatingActionButton(
-                onClick = {
-                    val openGrid = onOpenMultiview?.takeIf { multiview.tiles.size >= 2 }
-                    if (openGrid != null) {
-                        openGrid()
-                    } else {
-                        val fallback = lastWatchedChannel?.let { last ->
-                            visibleChannels.firstOrNull { it.id == last.id }
-                        } ?: visibleChannels.firstOrNull()
-                        if (fallback != null) addToMultiview?.invoke(fallback)
-                    }
-                },
+                onClick = onOpenMultiview,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 104.dp),
+                    .padding(end = 20.dp, bottom = 104.dp)
+                    .testTag("live-tv-multiview-open"),
                 shape = RoundedCornerShape(14.dp),
                 containerColor = tokens.colors.accent,
-                contentColor = Color.White,
+                contentColor = tokens.colors.onAccent,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.GridView,
@@ -1686,7 +1672,7 @@ private fun LiveTvSectionTabs(
                         shape = shape,
                     )
                     .testTag("live-tv-section:${item.name.lowercase()}")
-                    .clickable { onSelected(item) }
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelected(item) })
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1695,13 +1681,13 @@ private fun LiveTvSectionTabs(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = if (isSelected) Color.White else tokens.colors.accent,
+                    tint = if (isSelected) tokens.colors.onAccent else tokens.colors.accent,
                 )
                 Text(
                     text = stringResource(item.label),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else tokens.colors.textSecondary,
+                    color = if (isSelected) tokens.colors.onAccent else tokens.colors.textSecondary,
                     maxLines = 1,
                 )
             }

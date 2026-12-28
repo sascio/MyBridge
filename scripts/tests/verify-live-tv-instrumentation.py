@@ -9,6 +9,7 @@ EXPECTED = {
     "playlistLoadsAndTwoChannelsPlayInTheRealPlayerSurface",
     "alternateCatalogueFormatsImportAndPlayWithTheirHeaders",
     "referenceCategoryChipsAndInlineSportsKeepAdvancedActionsReachable",
+    "whiteThemeSectionTabsAndFreshMultiviewShortcutAreUsable",
     "addonChannelsLoadAcrossPagesStayVisibleOnFailureAndTuneWithHeaders",
     "kodiClearKeyPlaylistDecodesProtectedVideo",
     "sportsSettingsUpdateTheRealSportsRepository",

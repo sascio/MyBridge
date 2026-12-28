@@ -77,7 +77,8 @@ fun LiveTvMultiviewScreen(
 ) {
     var chosenLayout by rememberSaveable { mutableStateOf<LiveTvMultiviewLayout?>(null) }
     var layoutMenu by remember { mutableStateOf(false) }
-    val layout = chosenLayout?.takeIf { it.paneCount >= state.size } ?: LiveTvMultiviewLayout.forPaneCount(state.size)
+    val layout = chosenLayout?.takeIf { it.paneCount >= state.size }
+        ?: LiveTvMultiviewLayout.forPaneCount(state.size.coerceAtLeast(2))
     val bounds = liveTvMultiviewPaneBounds(layout)
     val audioPermitted = rememberMultiviewCanPlayAudio()
     Column(modifier.fillMaxSize().background(Color.Black)) {
